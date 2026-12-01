@@ -101,6 +101,19 @@ def parse_asset_specs(values: list[str]) -> list[tuple[str, str]] | None:
     return specs
 
 
+def _gradle_cache() -> dict:
+    """Which Gradle user home builds use (shared by default, isolated on request or as a fallback)."""
+    from .workbench import gradle_home_info
+    info = gradle_home_info()
+    result = {"path": str(info["path"]), "mode": info["mode"], "source": info["source"]}
+    if info.get("reason"):
+        result["reason"] = info["reason"]
+    legacy = ROOT / "local/gradle"
+    if info["mode"] == "shared" and legacy.is_dir():
+        result["note"] = f"{legacy} is no longer used by default (set MCFORGE_GRADLE_ISOLATED=1 to use it); it can be deleted"
+    return result
+
+
 def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
     from .project import inspect_project
     info = inspect_project(project) if project else None
@@ -122,7 +135,7 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
             "ready": ready, "java": java, "targets": targets, "git": shutil.which("git"), "rg": shutil.which("rg"),
             "optional_tools": {name: shutil.which(name) for name in OPTIONAL_TOOLS},
             "template": {"verified": True, "commit": template["commit"], "sha256": template["sha256"]},
-            "gradle_cache": str(ROOT / "local/gradle"), "mcp": "not needed; no server registered",
+            "gradle_cache": _gradle_cache(), "mcp": "not needed; no server registered",
             "missing": [] if ready else [f"JDK {required_java} with javac and a resolved project target; run setup-java --major {required_java}, inspect project errors/drift or guide tools"]}
     if info:
         result["target"]["loader"] = info.get("loader", "neoforge")

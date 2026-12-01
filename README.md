@@ -59,7 +59,7 @@ On Linux/macOS use `python -m mcforge ...` from this folder.
 
 `install` copies the toolkit to `%LOCALAPPDATA%\Minecraft-Tools\Minecraft-Forge` (or `~/.local/share/minecraft-forge`) with a launcher (`Minecraft-Forge.cmd` / `Minecraft-Forge`) that runs from any folder; relative paths mean the folder you run it in. Update with `install --force` from a newer copy: the previous install becomes a `Minecraft-Forge.bak-<time>` folder beside it (listed as `backups` in the result; delete the ones you no longer want) and its `local/` cache moves into the new install. To remove it, delete the install folder, its `.bak-*` siblings and, if no other copy uses them, `Minecraft-Tools\jdks`. Nothing else was changed on the machine.
 
-First builds download Minecraft, the loader and libraries into `local/gradle/` and can take several minutes and gigabytes; later builds reuse them.
+First builds download Minecraft, the loader and libraries into your shared Gradle cache (`GRADLE_USER_HOME`, else `~/.gradle`) and can take several minutes and gigabytes; later builds, and other Gradle projects, reuse them. `MCFORGE_GRADLE_ISOLATED=1` keeps a private cache in `local/gradle/` instead (used by CI); `MCFORGE_GRADLE_HOME=DIR` names another folder.
 
 ## A short tour
 

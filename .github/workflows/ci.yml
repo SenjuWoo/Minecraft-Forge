@@ -55,6 +55,8 @@ jobs:
     name: NeoForge 1.21.1 starter (Windows)
     runs-on: windows-latest
     timeout-minutes: 25
+    env:
+      MCFORGE_GRADLE_ISOLATED: '1' # the opt-in isolated Gradle home (local/gradle): CI proves that mode
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

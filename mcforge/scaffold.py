@@ -162,6 +162,11 @@ def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: s
                 if path.name == "settings.gradle":
                     # Normal builds should not silently provision a different JDK.
                     text = _drop_foojay(text)
+                if path.name == "build.gradle":
+                    # The NeoForge MDK's datagen-cache exclude is relative to the project, but resource patterns are
+                    # relative to each source dir, so it never matched: .cache/<hash> (with the datagen run's time)
+                    # went into every jar and two builds of the same sources differed.
+                    text = text.replace('exclude("src/generated/**/.cache")', 'exclude(".cache/**")')
                 if path.name == "build.gradle" and family == "forge-fg":
                     if "forgegradle" in overrides:
                         text = re.sub(r"(id\s+['\"]net\.minecraftforge\.gradle['\"]\s+version\s+)['\"][^'\"]+['\"]",

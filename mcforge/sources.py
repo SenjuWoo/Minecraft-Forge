@@ -31,13 +31,13 @@ def _other_sources(project: Path, family: str, target: dict) -> dict:
     from . import workbench
     minecraft = target["minecraft"]
     if family == "fabric-loom":
-        roots = [project / ".gradle/loom-cache/minecraftMaven", workbench.ROOT / "local/gradle/caches/fabric-loom/minecraftMaven"]
+        roots = [project / ".gradle/loom-cache/minecraftMaven", *(home / "caches/fabric-loom/minecraftMaven" for home in workbench.gradle_homes())]
         wanted = lambda name: name.endswith("-sources.jar") and f"-{minecraft}-" in name
     else:
         version = f"{minecraft}-{target['forge_version']}"
         roots = [project / ".gradle/mavenizer/repo", project / "build/fg_cache",
-                 workbench.ROOT / "local/gradle/caches/forge_gradle/minecraft_user_repo",
-                 workbench.ROOT / "local/gradle/caches/forge_gradle/maven_downloader"]
+                 *(home / "caches/forge_gradle" / sub for home in workbench.gradle_homes()
+                   for sub in ("minecraft_user_repo", "maven_downloader"))]
         wanted = lambda name: name.endswith("-sources.jar") and version in name
     found = []
     for base in roots:

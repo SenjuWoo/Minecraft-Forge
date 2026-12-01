@@ -12,7 +12,7 @@ Bundled: **forge-1.20.1** (Forge 47.4.28, Java 17, ForgeGradle 6.0.54) and **for
 ## ForgeGradle 6 (1.20.1)
 
 - Minecraft is obfuscated: dependencies on other mods go through `implementation fg.deobf("group:name:version")`. `libs --add` writes that form.
-- Official Mojang names (`mapping_channel=official`). First setup decompiles Minecraft; it takes minutes and caches under the toolkit's `local/gradle`.
+- Official Mojang names (`mapping_channel=official`). First setup decompiles Minecraft; it takes minutes and caches in the Gradle user home (shared `~/.gradle` by default; `local/gradle` with `MCFORGE_GRADLE_ISOLATED=1`).
 - Registration: `DeferredRegister` or `RegisterEvent` on the mod bus (`@Mod.EventBusSubscriber(bus = Bus.MOD)`); `add` uses `RegisterEvent` plus `RegistryObject.create(...)` handles so each generated class stands alone.
 - Armor material: an `ArmorMaterial` implementation whose `getName()` is `"modid:name"`; Forge resolves `modid:textures/models/armor/name_layer_1.png`.
 

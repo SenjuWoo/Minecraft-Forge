@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0 - 2026-12-01
+
+Disk use and reproducible builds. No command or option was removed.
+
+- Builds use your shared Gradle cache: `GRADLE_USER_HOME` when set, else `~/.gradle`. Until now every toolkit copy kept its own cache in `local/gradle` (several GB per copy, duplicating the shared cache). Gradle keys its caches by content and version, so the location does not change what a build produces.
+  - `MCFORGE_GRADLE_ISOLATED=1` keeps a private cache in `local/gradle` (CI uses it); `MCFORGE_GRADLE_HOME=DIR` names any other folder.
+  - A shared home that carries its own `gradle.properties` or init scripts is not inherited: builds fall back to `local/gradle` and `doctor` says why.
+  - `doctor` reports the cache in use (`gradle_cache`: path, mode, source) and notes an old `local/gradle` that can be deleted.
+  - `sources` also looks in the shared cache for Fabric Loom and ForgeGradle source jars, then in an old `local/gradle`.
+  - The JDK is chosen as before: the installed JDK of the target's major version (`JAVA_HOME`, Program Files vendors, the per-user JDK folder); Gradle never downloads one.
+- NeoForge projects created by `init` / `quickstart` no longer put the datagen cache (`.cache/<hash>`, which records when data generation ran) into the jar. The MDK's exclude pattern was relative to the project while resource patterns are relative to each source folder, so it never matched and two builds of the same sources differed. Existing projects: change `exclude("src/generated/**/.cache")` to `exclude(".cache/**")` in `build.gradle`.
+
 ## 1.6.0 - 2026-11-26
 
 Lessons from bringing newer Minecraft content into a 1.21.1 NeoForge pack. No command or option was removed.

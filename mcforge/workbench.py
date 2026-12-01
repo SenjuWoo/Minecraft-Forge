@@ -244,6 +244,50 @@ def add_testing_starter(stage: Path, mod_id: str, package: str, *, load_only: bo
 
 
 GRADLE_OPTIONS = ("--stacktrace", "--offline", "--info", "--all", "--rerun-tasks")
+GRADLE_CUSTOM_FILES = ("gradle.properties", "init.gradle", "init.gradle.kts")
+
+
+def _truthy(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def gradle_custom_config(home: Path) -> list[Path]:
+    """Properties and init scripts in a Gradle user home: they change every build outside target inspection."""
+    custom = [home / name for name in GRADLE_CUSTOM_FILES if (home / name).is_file()]
+    if (home / "init.d").is_dir():
+        custom += sorted((home / "init.d").glob("*.gradle*"))
+    return custom
+
+
+def gradle_home_info() -> dict:
+    """The GRADLE_USER_HOME builds use, and why.
+
+    Default: the user's shared Gradle cache (GRADLE_USER_HOME when set, else ~/.gradle), so the toolkit, its installed
+    copy and other Gradle builds download Minecraft, loaders and libraries once. Gradle keys its caches by content
+    and version, so the location does not change build outputs. MCFORGE_GRADLE_HOME names another folder;
+    MCFORGE_GRADLE_ISOLATED=1 uses the toolkit's own local/gradle (CI, or a cache no other build touches). When the
+    shared home carries properties or init scripts, builds fall back to local/gradle instead of inheriting them.
+    """
+    if os.environ.get("MCFORGE_GRADLE_HOME"):
+        return {"path": Path(os.environ["MCFORGE_GRADLE_HOME"]), "mode": "explicit", "source": "MCFORGE_GRADLE_HOME"}
+    isolated = ROOT / "local/gradle"
+    if _truthy(os.environ.get("MCFORGE_GRADLE_ISOLATED")):
+        return {"path": isolated, "mode": "isolated", "source": "MCFORGE_GRADLE_ISOLATED"}
+    shared = Path(os.environ["GRADLE_USER_HOME"]) if os.environ.get("GRADLE_USER_HOME") else Path.home() / ".gradle"
+    custom = gradle_custom_config(shared)
+    if custom:
+        return {"path": isolated, "mode": "isolated", "source": "fallback",
+                "reason": "the shared Gradle home has properties or init scripts: " + ", ".join(str(p) for p in custom)}
+    return {"path": shared, "mode": "shared", "source": "GRADLE_USER_HOME" if os.environ.get("GRADLE_USER_HOME") else "~/.gradle"}
+
+
+def gradle_home() -> Path:
+    return gradle_home_info()["path"]
+
+
+def gradle_homes() -> list[Path]:
+    """The active Gradle home first, then the toolkit's local/gradle (caches prepared before 1.7.0 live there)."""
+    return list(dict.fromkeys([gradle_home(), ROOT / "local/gradle"]))
 
 
 def check_gradle_context(project: Path):
@@ -252,10 +296,7 @@ def check_gradle_context(project: Path):
         key.upper().startswith("ORG_GRADLE_PROJECT_") or key.upper() in {"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"})]
     if overrides:
         raise ValueError("Unresolved Gradle environment overrides; unset for this process: " + ", ".join(sorted(overrides)))
-    cache = ROOT / "local/gradle"
-    custom = [cache / name for name in ("gradle.properties", "init.gradle", "init.gradle.kts") if (cache / name).is_file()]
-    if (cache / "init.d").is_dir():
-        custom += list((cache / "init.d").glob("*.gradle*"))
+    custom = gradle_custom_config(gradle_home())
     if custom:
         raise ValueError("Custom shared Gradle properties/init scripts are outside target inspection; inspect: " + ", ".join(str(p) for p in custom))
     properties = project / "gradle.properties"
@@ -311,7 +352,7 @@ def run_gradle(project: Path, tasks: list[str], java_home: Path | None = None, *
     env = os.environ.copy()
     env["JAVA_HOME"] = str(home)
     env["PATH"] = str(home / "bin") + os.pathsep + env.get("PATH", "")
-    env["GRADLE_USER_HOME"] = str(ROOT / "local/gradle")
+    env["GRADLE_USER_HOME"] = str(gradle_home())
     suffix = ".exe" if os.name == "nt" else ""
     command = [str(home / "bin" / ("java" + suffix)), "-classpath", str(wrapper), "org.gradle.wrapper.GradleWrapperMain",
                "--console=plain", "--no-daemon", f"-Dorg.gradle.java.installations.paths={installations}",
