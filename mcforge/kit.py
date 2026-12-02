@@ -10,6 +10,8 @@ Kits are source the project owns afterwards; nothing is rewritten unless --force
     geomob    a GeckoLib mob skeleton: entity, model, renderer, registration, spawn egg (adds all of the above)
     home      a home for a geomob: a block whose block entity forms the mob and re-forms it, plus a structure
               type that anchors a template to a natural fluid surface (cave lava, the Nether lava sea, water)
+    boss      a boss encounter for a geomob: boss bar, health phases, a data-driven attack table on clip contact
+              ticks, camera shake and fight music (client), advancement, loot and GameTests
 
 `kit PROJECT geomob --mob NAME` names the mob. The generated classes read `gen/<Name>Rig.java` and
 `gen/<Name>Clips.java`; placeholders are written when they do not exist and the asset pipeline
@@ -26,8 +28,26 @@ from .workbench import ROOT, guard_output, read_json
 COMMON = {"bonemath": ["BoneMath.java"], "trace": ["DevTrace.java"],
           "springs": ["BoneMath.java", "DevTrace.java", "SpringBones.java"], "layer": ["SharedBoneLayer.java"],
           "passes": ["CubePasses.java"],
-          "geomob": ["BoneMath.java", "DevTrace.java", "SpringBones.java", "SharedBoneLayer.java", "CubePasses.java"], "home": []}
+          "geomob": ["BoneMath.java", "DevTrace.java", "SpringBones.java", "SharedBoneLayer.java", "CubePasses.java"], "home": [],
+          "boss": []}
 HOME = ("HomeBlock", "HomeBlockEntity", "HomeStructure", "HomePiece", "HomeContent")
+# kit boss: shared classes for every boss of the project (<package>/kit, <package>/kit/client), then the per-mob files.
+BOSS_COMMON = ("BossFight", "AttackMachine", "BossAttackGoal", "BossShake", "BossMusicSource")
+BOSS_CLIENT = ("ScreenShake", "BossMusic")
+BOSS_MOB = ("Entity", "Attacks", "BossContent", "Clips", "BossTests")
+# Clip constants the boss entity and its attack table read from gen/<Pascal>Clips.java.
+BOSS_CLIP_CONSTANTS = ("ATTACK", "ATTACK_TICKS", "ATTACK_CONTACT", "HURT", "DEATH", "DEATH_TICKS", "IDLE", "WALK",
+                       "SLAM", "SLAM_TICKS", "SLAM_CONTACT", "LEAP", "LEAP_TICKS", "LEAP_CONTACT",
+                       "CAST", "CAST_TICKS", "CAST_CONTACT", "PHASE", "PHASE_TICKS")
+# mob/clips.py lines whose exported ticks equal the placeholder's (X_TICKS = round(seconds * 20)).
+BOSS_CLIP_LINES = (
+    ('@clip("slam", 1.6, loop=False, ground=None, events={"contact": [0.85]}, group="action")', "SLAM_TICKS 32, SLAM_CONTACT {17}"),
+    ('@clip("leap", 1.4, loop=False, ground=None, events={"contact": [0.4, 1.1]}, group="action")',
+     "LEAP_TICKS 28, LEAP_CONTACT {8, 22}: take-off, landing"),
+    ('@clip("cast", 1.2, loop=False, ground=None, events={"contact": [0.6]}, group="action")', "CAST_TICKS 24, CAST_CONTACT {12}"),
+    ('@clip("phase", 2.0, loop=False, ground=None, group="action")', "PHASE_TICKS 40: the invulnerable phase transition"),
+)
+EMPTY_LOOT = {"type": "minecraft:entity", "pools": []}
 KITS = tuple(COMMON)
 NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
 GECKOLIB_DEPENDENCY = '''
@@ -49,13 +69,155 @@ def template_files() -> list[str]:
     names = sorted({name for files in COMMON.values() for name in files})
     return [f"templates/kit/common/{name}" for name in names] + [
         f"templates/kit/geomob/{name}.java" for name in ("Entity", "Model", "Renderer", "Content", "Client", "Rig", "Clips")] + [
-        f"templates/kit/home/{name}.java" for name in HOME + ("HomeTests",)]
+        f"templates/kit/home/{name}.java" for name in HOME + ("HomeTests",)] + [
+        f"templates/kit/boss/{name}.java" for name in BOSS_COMMON + BOSS_CLIENT + BOSS_MOB]
 
 
 def _fill(text: str, values: dict[str, str]) -> str:
     for key, value in values.items():
         text = text.replace(f"@{key}@", value)
     return text
+
+
+def _boss_integration(cls: str) -> str:
+    """Numbered steps for wiring the boss kit into an entity the project already changed (the kit leaves it untouched)."""
+    steps = (
+        f"{cls}Entity was changed since kit geomob, so it was left as it is; wire the boss in by hand "
+        f"(the complete reference is the toolkit's templates/kit/boss/Entity.java):",
+        "1. implements BossMusicSource (and Enemy); import the kit classes from <package>.kit",
+        f"2. fields: private static final EntityDataAccessor<Boolean> ENGAGED = SynchedEntityData.defineId({cls}Entity.class, "
+        "EntityDataSerializers.BOOLEAN); "
+        f"private final AttackMachine<{cls}Entity> machine = new AttackMachine<>(this, {cls}Attacks.table(), {cls}Attacks.GAP); "
+        "private final BossFight fight = new BossFight(this, BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_6, "
+        f"new float[] {{0.66f, 0.33f}}, {cls}Clips.PHASE_TICKS, this::onPhase, ENGAGED);",
+        "3. constructor, after super(...): goalSelector.addGoal(2, new BossAttackGoal<>(this, machine, 1.1, () -> !fight.isTransitioning())); "
+        "remove MeleeAttackGoal and the doHurtTarget/attackTick swing (the table's swipe row replaces it)",
+        "4. defineSynchedData: super.defineSynchedData(builder); builder.define(ENGAGED, false);",
+        "5. tick(): super.tick(); if (!level().isClientSide()) fight.tick();  customServerAiStep(): super.customServerAiStep(); machine.tick();",
+        "6. hurt(): first if (fight.blocks(source)) return false; trigger the HURT clip only when !machine.isBusy() && !fight.isTransitioning()",
+        "7. remove(reason): super.remove(reason); fight.end();  startSeenByPlayer / stopSeenByPlayer: call super, then "
+        "fight.startSeenByPlayer(player) / fight.stopSeenByPlayer(player);  setCustomName: super, then fight.syncName();",
+        "8. addAdditionalSaveData: fight.save(tag);  readAdditionalSaveData: fight.load(tag); machine.setPhase(fight.phase());",
+        "9. handleEntityEvent(byte id): if (!BossShake.handle(this, id)) super.handleEntityEvent(id);",
+        f"10. registerControllers: on the \"action\" controller add triggerableAnim(clip, RawAnimation.begin().thenPlay(clip)) for "
+        f"{cls}Clips.HURT, {cls}Clips.PHASE and every attack.clip() of {cls}Attacks.table()",
+        f"11. public AttackMachine<{cls}Entity> machine(), public BossFight fight() (the attack table and the GameTests call them), "
+        f"protected void onPhase(int phase) {{ machine.interrupt(); machine.setPhase(phase); machine.pause({cls}Clips.PHASE_TICKS); "
+        f"triggerAnim(\"action\", {cls}Clips.PHASE); BossShake.send(this, BossShake.HEAVY); }}, "
+        f"bossMusic() returning {cls}BossContent.MUSIC.get(), bossMusicEngaged() returning entityData.get(ENGAGED), "
+        "removeWhenFarAway returning false",
+    )
+    return "\n".join(steps)
+
+
+def _boss_files(project: Path, java: Path, mob: str, values: dict[str, str], force: bool,
+                created: list[str], kept: list[str], notes: list[str]) -> None:
+    """kit boss: the entity and the clip constants (replaced only while untouched), then data that is never overwritten."""
+    cls, mod_id = values["PASCAL"], values["MODID"]
+    geomob, boss = ROOT / "templates/kit/geomob", ROOT / "templates/kit/boss"
+
+    def write(path: Path, text: str) -> None:
+        guard_output(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        created.append(path.relative_to(project).as_posix())
+
+    def write_json(path: Path, value) -> None:
+        write(path, json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+
+    # The entity: an untouched geomob entity becomes the boss variant; a changed one is the project's (numbered steps instead).
+    entity = java / mob / f"{cls}Entity.java"
+    boss_entity = _fill((boss / "Entity.java").read_text(encoding="utf-8"), values)
+    current = entity.read_text(encoding="utf-8") if entity.is_file() else None
+    if current is None or force or current == _fill((geomob / "Entity.java").read_text(encoding="utf-8"), values):
+        write(entity, boss_entity)
+    else:
+        kept.append(entity.relative_to(project).as_posix())
+        if current != boss_entity and "BossFight" not in current:
+            notes.append(_boss_integration(cls))
+    # The clip constants: the geomob placeholder becomes the boss placeholder; pipeline output is never touched.
+    clips = java / "gen" / f"{cls}Clips.java"
+    current = clips.read_text(encoding="utf-8") if clips.is_file() else None
+    boss_clips = _fill((boss / "Clips.java").read_text(encoding="utf-8"), values)
+    if current is None or current == _fill((geomob / "Clips.java").read_text(encoding="utf-8"), values):
+        write(clips, boss_clips)
+        current = boss_clips
+    else:
+        kept.append(clips.relative_to(project).as_posix())
+    missing = [name for name in BOSS_CLIP_CONSTANTS if not re.search(rf"\b{name}\s*=", current)]
+    if current == boss_clips or missing:
+        lines = "\n".join(f"  {line}    -> {result}" for line, result in BOSS_CLIP_LINES)
+        state = (f"gen/{cls}Clips.java lacks {', '.join(missing)}: the boss does not compile until " if missing
+                 else f"gen/{cls}Clips.java is a placeholder with these timings; ")
+        notes.append(f"{state}the asset pipeline writes these clips. In mob/clips.py add (seconds in multiples of 0.05: "
+                     "X_TICKS = round(seconds * 20), X_CONTACT comes from events={\"contact\": [...]}, one entry per hit) "
+                     f"and keep attack (contact) and death:\n{lines}\nthen build_assets.py anim regenerates gen/{cls}Clips.java; "
+                     f"if the timings change, the attack table and the GameTests follow the new constants.")
+    # Data: written only where nothing of the project's is in the way.
+    data = project / "src/main/resources/data" / mod_id
+    assets = project / "src/main/resources/assets" / mod_id
+    title = " ".join(part.capitalize() for part in mob.split("_"))
+    advancement = data / "advancement" / f"slay_{mob}.json"
+    if advancement.exists():
+        kept.append(advancement.relative_to(project).as_posix())
+    else:
+        write_json(advancement, {
+            "parent": "minecraft:adventure/kill_a_mob",
+            "criteria": {"slay": {"trigger": "minecraft:player_killed_entity", "conditions": {"entity": [
+                {"condition": "minecraft:entity_properties", "entity": "this", "predicate": {"type": f"{mod_id}:{mob}"}}]}}},
+            "display": {"icon": {"id": f"{mod_id}:{mob}_spawn_egg"},
+                        "title": {"translate": f"advancements.{mod_id}.slay_{mob}.title"},
+                        "description": {"translate": f"advancements.{mod_id}.slay_{mob}.description"},
+                        "frame": "challenge"},
+            "rewards": {"experience": 100},
+            "requirements": [["slay"]]})
+    loot = data / "loot_table/entities" / f"{mob}.json"
+    try:
+        placeholder = not loot.exists() or json.loads(loot.read_text(encoding="utf-8-sig")) == EMPTY_LOOT
+    except ValueError:
+        placeholder = False
+    if placeholder:
+        write_json(loot, {"type": "minecraft:entity", "pools": [
+            {"rolls": 1, "conditions": [{"condition": "minecraft:killed_by_player"}], "entries": [
+                {"type": "minecraft:item", "name": "minecraft:diamond", "functions": [
+                    {"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": 2, "max": 5}},
+                    {"function": "minecraft:enchanted_count_increase", "enchantment": "minecraft:looting",
+                     "count": {"type": "minecraft:uniform", "min": 0, "max": 1}}]}]},
+            {"rolls": 1, "entries": [
+                {"type": "minecraft:item", "name": "minecraft:experience_bottle", "functions": [
+                    {"function": "minecraft:set_count", "count": {"type": "minecraft:uniform", "min": 4, "max": 8}}]}]}]})
+    else:
+        kept.append(loot.relative_to(project).as_posix())
+    sounds_path = assets / "sounds.json"
+    key = f"music.{mob}"
+    try:
+        sounds = json.loads(sounds_path.read_text(encoding="utf-8-sig")) if sounds_path.is_file() else {}
+    except ValueError:
+        sounds = None
+        notes.append(f"{sounds_path.relative_to(project).as_posix()} is not valid JSON: add the {key} entry by hand "
+                     f"(\"sounds\": [{{\"name\": \"{mod_id}:music/{mob}\", \"stream\": true}}])")
+    if sounds is not None and key not in sounds:
+        sounds[key] = {"sounds": [{"name": f"{mod_id}:music/{mob}", "stream": True}], "subtitle": f"subtitles.{mod_id}.{key}"}
+        existed = sounds_path.is_file()
+        guard_output(sounds_path)
+        sounds_path.parent.mkdir(parents=True, exist_ok=True)
+        sounds_path.write_text(json.dumps(sounds, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        if not existed:
+            created.append(sounds_path.relative_to(project).as_posix())
+    elif sounds is not None:
+        kept.append(sounds_path.relative_to(project).as_posix())
+    if not (assets / "sounds/music" / f"{mob}.ogg").is_file():
+        notes.append(f"the fight music is assets/{mod_id}/sounds/music/{mob}.ogg (a loop, mono or stereo OGG Vorbis); until it "
+                     f"exists the client logs a missing sound and plays nothing; check it with audio-check PROJECT")
+    lang_path = assets / "lang/en_us.json"
+    lang = json.loads(lang_path.read_text(encoding="utf-8-sig")) if lang_path.is_file() else {}
+    before = dict(lang)
+    lang.setdefault(f"advancements.{mod_id}.slay_{mob}.title", f"{title} Defeated")
+    lang.setdefault(f"advancements.{mod_id}.slay_{mob}.description", f"Defeat the {title}")
+    lang.setdefault(f"subtitles.{mod_id}.{key}", f"{title} battle music")
+    if lang != before:
+        lang_path.parent.mkdir(parents=True, exist_ok=True)
+        lang_path.write_text(json.dumps(lang, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
 def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = False, hitbox: tuple[float, float] = (0.7, 1.9)) -> dict:
@@ -104,6 +266,25 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
                          _fill((ROOT / "templates/kit/home/HomeTests.java").read_text(encoding="utf-8"), values), False))
         else:
             notes.append("no test mod with ArenaTests: run tests PROJECT, then kit PROJECT home again for the GameTests")
+    if kit == "boss":
+        if not mob or not NAME.fullmatch(mob):
+            raise ValueError("kit boss needs --mob NAME (the geomob that becomes the boss)")
+        cls = pascal(mob)
+        if not (java / mob / f"{cls}Content.java").is_file():
+            raise ValueError(f"kit boss builds on the mob's registration class: run kit PROJECT geomob --mob {mob} first")
+        values |= {"NAME": mob, "PASCAL": cls}
+        source = ROOT / "templates/kit/boss"
+        for name in BOSS_COMMON:
+            plan.append((java / "kit" / f"{name}.java", _fill((source / f"{name}.java").read_text(encoding="utf-8"), values), False))
+        for name in BOSS_CLIENT:
+            plan.append((java / "kit/client" / f"{name}.java", _fill((source / f"{name}.java").read_text(encoding="utf-8"), values), False))
+        for name in ("Attacks", "BossContent"):
+            plan.append((java / mob / f"{cls}{name}.java", _fill((source / f"{name}.java").read_text(encoding="utf-8"), values), False))
+        tests = project.joinpath("src/gameTest/java", *package.split("."), "testing")
+        if (tests / "ArenaTests.java").is_file():
+            plan.append((tests / f"{cls}BossTests.java", _fill((source / "BossTests.java").read_text(encoding="utf-8"), values), False))
+        else:
+            notes.append("no test mod with ArenaTests: run tests PROJECT, then kit PROJECT boss again for the GameTests")
     created, kept = [], []
     for target, text, placeholder in plan:
         guard_output(target)
@@ -174,10 +355,14 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
                      "structure set and biome tag with the pipeline (build_assets.py world --validate), then prove generation in a "
                      "world with structures on: verify PROJECT --client --world normal (guide worldgen)")
         lock.setdefault("kits", {})[f"home:{mob}"] = {}
+    elif kit == "boss":
+        _boss_files(project, java, mob, values, force, created, kept, notes)
+        lock.setdefault("kits", {})[f"boss:{mob}"] = {}
     else:
         lock.setdefault("kits", {})[kit] = {}
     (project / "mcforge-project.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     return {"project": str(project), "kit": kit, "mob": mob, "created": created, "kept": kept, "notes": notes,
             "next": "devshots PROJECT --subject %s:%s, then verify PROJECT --client" % (mod_id, mob) if kit == "geomob"
                     else "guide worldgen" if kit == "home"
+                    else "verify PROJECT (the boss GameTests), then verify PROJECT --client for shake and music" if kit == "boss"
                     else "call the kit from GeoModel.setCustomAnimations (guide entities); verify PROJECT"}
