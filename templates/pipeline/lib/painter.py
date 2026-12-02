@@ -11,20 +11,53 @@ orientation proof for the client: -Dmcforge.uvtest=true), and media/<mob>.bbmode
 Style rules that held up next to vanilla blocks: hard light bands (3-5 steps per ramp, no gradients, no
 anti-aliasing, no dithering), shadows shifted in hue instead of merely darker, one-texel highlights and creases
 for small relief instead of extra cubes, and 2 texels per pixel so the model sits beside 16x and 32x packs.
+Detail lives in paint, not cubes: trims and panel lines (Ctx.bands), plates and scales (Ctx.cells), emblems and
+eyes (Ctx.stamp), creases one step darker (Ctx.cavity) and worn convex edges one step lighter (Ctx.edge_wear), all
+decided in 3D and applied as whole ramp steps (Ctx.ramp(..., shift=...)), so every result stays on the palette.
+
+Oriented parts: P and N are model-space rest values for every part (rotated with the part's frame), so position
+rules, ambient occlusion and the baked light are right on a tilted limb; Ctx.positions("local") gives the part's own
+frame (rings around a limb, stripes along it).
+
+contexts(geo) builds every painted face's Ctx once per process (normals and AO are the slow part); paint() and
+paint_layer() reuse it. Optional hooks in mob/paint.py: extra_textures(geo, name, base, glow) -> {file stem: RGBA}
+writes more textures on the same UVs (overlays, PBR maps, tone variants), validate_extra() -> [error strings].
 """
 from __future__ import annotations
 
 import base64
 import io
+import itertools
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from PIL import Image
 
 from . import modeltools, palette, paths, sdf
-from .voxel import FACE_AXES, FACES, NORMALS, Cube, face_points
+from .voxel import FACE_AXES, FACES, NORMALS, Cube, face_normal, face_points  # noqa: F401  (Cube kept for mob code)
+
+_OFFSETS27 = np.array(list(itertools.product((-1, 0, 1), repeat=3)), np.int64)
+_STAMP_BLANK = ". "
+
+
+def _hash(q: np.ndarray, seed: int) -> np.ndarray:
+    """Deterministic non-negative int64 hash of integer 3D coordinates (..., 3)."""
+    h = (q[..., 0] * 73856093) ^ (q[..., 1] * 19349663) ^ (q[..., 2] * 83492791) ^ (seed * 2654435761)
+    h = (h ^ (h >> 13)) * 1274126177
+    return (h ^ (h >> 16)) & 0x7FFFFFFF
+
+
+def _unit(v) -> np.ndarray:
+    v = np.asarray(v, float)
+    return v / np.linalg.norm(v)
+
+
+def _direction(d) -> np.ndarray:
+    if isinstance(d, str):
+        return np.asarray({"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[d.lower()], float)
+    return _unit(d)
 
 # Key, fill and rim directions the baked shading uses (model space). The game adds its own two entity lights on
 # top, so the bake stays gentle: it shapes forms, it does not replace lighting.
@@ -42,19 +75,149 @@ class Ctx:
     part: modeltools.Part
     cube: Cube
     face: str
-    P: np.ndarray        # (h, w, 3) rest-pose positions of the texel centres
-    N: np.ndarray        # (h, w, 3) unit normals of the smooth surface
+    P: np.ndarray        # (h, w, 3) rest-pose positions of the texel centres (model space, also on oriented parts)
+    N: np.ndarray        # (h, w, 3) unit normals of the smooth surface (model space)
     ao: np.ndarray       # (h, w) 0.25..1 ambient occlusion from the neighbouring body
     light: np.ndarray    # (h, w) 0..1 baked light (key + fill + sky) times ao
     ramps: dict          # palette ramps as float arrays (steps, 3)
 
-    def ramp(self, name, light=None, thresholds=None):
-        """Quantise light to the steps of a ramp (hard bands). thresholds: ascending cut points in 0..1."""
+    def ramp(self, name, light=None, thresholds=None, shift=None):
+        """Quantise light to the steps of a ramp (hard bands). thresholds: ascending cut points in 0..1.
+        shift: whole ramp steps added per texel (an int array or a bool mask, e.g. `edge_wear() * 1 - cavity() * 1`),
+        clipped to the ramp: relief and wear stay on the palette and keep the hard bands."""
         ramp = self.ramps[name]
         light = self.light if light is None else light
         steps = len(ramp)
         cuts = np.asarray(thresholds if thresholds is not None else [(i + 1) / steps for i in range(steps - 1)])
-        return ramp[np.searchsorted(cuts, light)]
+        index = np.searchsorted(cuts, light)
+        if shift is not None:
+            index = np.clip(index + np.asarray(shift).astype(np.int64), 0, steps - 1)
+        return ramp[index]
+
+    @property
+    def frame(self):
+        return getattr(self.part, "frame", None)
+
+    def positions(self, space="world"):
+        """Texel positions in model space ("world") or in the part's own frame ("local"): use local for patterns that
+        must follow an oriented part (rings around a tilted limb would stair-step in world space). Without a frame
+        both are the same."""
+        if space == "local" and self.frame is not None:
+            return self.frame.to_local(self.P)
+        if space not in ("world", "local"):
+            raise ValueError("space is 'world' or 'local'")
+        return self.P
+
+    def normals(self, space="world"):
+        """N in model space or in the part's own frame (see positions)."""
+        if space == "local" and self.frame is not None:
+            return self.frame.vec_to_local(self.N)
+        return self.N
+
+    def curvature(self, h=0.35):
+        """Mean curvature per texel (1/px; positive on convex edges and bumps, negative in creases) from the
+        Laplacian of the part's smooth shape at the texel's surface point, evaluated in the part's own frame. 3D, not
+        per face: cube faces are only a few texels wide, so in-face differences would just trace the voxel steps.
+        Box parts are flat (zeros); edge_wear handles their edges."""
+        shp = (self.part.normal_shape or self.part.shape) if getattr(self.part, "kind", "box") == "blob" else None
+        if shp is None:
+            return np.zeros(self.P.shape[:-1], np.float32)
+        Q = self.positions("local")
+        NL = self.normals("local")
+        Q = Q - NL * shp(Q[..., 0], Q[..., 1], Q[..., 2])[..., None]
+        f0 = shp(Q[..., 0], Q[..., 1], Q[..., 2])
+        lap = -6.0 * f0
+        for ax in range(3):
+            d = np.zeros(3)
+            d[ax] = h
+            A, B = Q + d, Q - d
+            lap = lap + shp(A[..., 0], A[..., 1], A[..., 2]) + shp(B[..., 0], B[..., 1], B[..., 2])
+        return (lap / (2.0 * h * h)).astype(np.float32)
+
+    def cavity(self, strength=1.0):
+        """Mask of creases and occluded pockets (where two forms meet, under a jaw, between plates): the deepest ambient
+        occlusion (below 0.25 + 0.1 * strength; the baked light already darkens milder occlusion, and voxel faces
+        sit inside their own smooth shape, so a higher cut floods whole parts) or curvature below -0.25 * strength.
+        Use it to push those texels one ramp step darker (`shift=-ctx.cavity()`), the painted crease that replaces a
+        modelled one."""
+        return (self.ao < 0.25 + 0.1 * strength) | (self.curvature() < -0.25 * strength)
+
+    def edge_wear(self, radius=1.6, amount=1.0, seed=0):
+        """Mask of exposed convex edges (rims, ridges, plate corners) to lighten by one ramp step, the worn look of
+        handled surfaces. Blobs: curvature above 1 / radius (tighter edges than radius px); box parts: the outer texel
+        row of every edge shared with another visible face of the cube. amount < 1 keeps that fraction, broken up by
+        stable noise, so the wear reads as chips rather than an outline."""
+        if getattr(self.part, "kind", "box") == "blob":
+            mask = self.curvature() > 1.0 / radius
+        else:
+            h, w = self.P.shape[:2]
+            mask = np.zeros((h, w), bool)
+            u, v = (np.asarray(d, float) for d in FACE_AXES[self.face])
+            have = set(self.cube.uv or self.cube.faces)
+            for vec, sl in ((u, (slice(None), slice(w - 1, w))), (-u, (slice(None), slice(0, 1))),
+                            (v, (slice(h - 1, h), slice(None))), (-v, (slice(0, 1), slice(None)))):
+                if next(f for f, n in NORMALS.items() if tuple(n) == tuple(int(c) for c in vec)) in have:
+                    mask[sl] = True
+        if amount < 1.0:
+            mask &= self.noise(1.0, seed=seed) < amount
+        return mask
+
+    def bands(self, direction, period=None, width=1.0, offset=0.0, space="world"):
+        """Mask of stripes across `direction` ("x", "y", "z" or a vector): texels whose distance along it, minus
+        offset, falls in [0, width) modulo period (a single band when period is None). Trims, belts, panel lines,
+        rings around a limb (space="local" with the limb's axis). Hard-edged: decided at texel centres."""
+        s = self.positions(space) @ _direction(direction) - offset
+        if period:
+            return np.mod(s, period) < width
+        return (s >= 0) & (s < width)
+
+    def cells(self, scale=2.0, seed=0, jitter=0.85, space="world"):
+        """Cellular (Voronoi) pattern in 3D: (cell id int64 (h, w), distance to the nearest cell border in px
+        float32 (h, w)). Scales, plates, cobbles, cracked hide: colour by `id % k`, darken `border < 0.5` for the
+        grooves. scale is the cell size in px; the same position always gets the same cell, across cubes and rebuilds."""
+        Q = self.positions(space) / float(scale)
+        base = np.floor(Q).astype(np.int64)
+        C = base[..., None, :] + _OFFSETS27                       # (h, w, 27, 3)
+        H = _hash(C, seed)
+        J = np.stack([(H >> s) & 1023 for s in (0, 10, 20)], -1) / 1023.0
+        F = C + 0.5 + (J - 0.5) * jitter
+        D2 = ((F - Q[..., None, :]) ** 2).sum(-1)
+        order = np.argsort(D2, axis=-1, kind="stable")[..., :2]
+        i1, i2 = order[..., 0:1], order[..., 1:2]
+        d1 = np.take_along_axis(D2, i1, -1)[..., 0]
+        d2 = np.take_along_axis(D2, i2, -1)[..., 0]
+        F1 = np.take_along_axis(F, i1[..., None], -2)[..., 0, :]
+        F2 = np.take_along_axis(F, i2[..., None], -2)[..., 0, :]
+        border = (d2 - d1) / (2.0 * np.maximum(np.linalg.norm(F2 - F1, axis=-1), 1e-9)) * scale
+        return np.take_along_axis(H, i1, -1)[..., 0], border.astype(np.float32)
+
+    def stamp(self, rows, center, normal, size=0.5, up=(0, 1, 0), depth=1.5, space="world"):
+        """Project a small pixel-art bitmap onto the surface around a 3D point: emblems, runes, buttons, eyes, teeth,
+        scars. rows are strings of equal meaning per character ("." and " " are empty), e.g. ["..XX..", ".X..X."];
+        returns {char: bool mask (h, w)} so a material colours or glows each symbol (rgb[m["X"]] = ramp[0]).
+        The bitmap lies in the plane through center facing `normal`, rows run down along -up, and seen from the
+        normal side its first column is on the viewer's left (a stamp facing the model's front, normal (0, 0, -1),
+        starts at +X). size is px per bitmap pixel: one texel (1 / tpp) maps 1:1 on a face that is flat and aligned,
+        two texels survive curved voxel surfaces. Only texels within `depth` px of the plane whose normal faces the
+        stamp side are hit, so nothing prints through to the back."""
+        grid = [str(r) for r in rows]
+        nr, nc = len(grid), max(len(r) for r in grid)
+        n = _unit(normal)
+        upv = np.asarray(up, float) - n * float(np.asarray(up, float) @ n)
+        if np.linalg.norm(upv) < 1e-6:
+            raise ValueError("stamp: up must not be parallel to normal")
+        upv = upv / np.linalg.norm(upv)
+        right = np.cross(upv, n)
+        q = self.positions(space) - np.asarray(center, float)
+        col = np.floor(q @ right / size + nc / 2.0).astype(np.int64)
+        row = np.floor(-(q @ upv) / size + nr / 2.0).astype(np.int64)
+        inside = (col >= 0) & (col < nc) & (row >= 0) & (row < nr) & (np.abs(q @ n) <= depth) & (self.normals(space) @ n > 0.2)
+        chars = np.array([list(r.ljust(nc, ".")) for r in grid])[np.clip(row, 0, nr - 1), np.clip(col, 0, nc - 1)]
+        out = {}
+        for ch in dict.fromkeys("".join(grid)):
+            if ch not in _STAMP_BLANK:
+                out[ch] = inside & (chars == ch)
+        return out
 
     def flat(self, name, step=-1):
         return np.broadcast_to(self.ramps[name][step], self.P.shape).copy()
@@ -73,15 +236,33 @@ class Ctx:
 class Painter:
     def __init__(self, geo=""):
         self.parts = {p.name: p for p in modeltools.load_parts() if p.geo == geo}
-        blobs = [p.shape for p in self.parts.values() if p.kind == "blob" and not p.local]   # local parts live in another frame
+        # local parts live in another frame; oriented parts join the union in model space (sdf.transformed)
+        blobs = [p.shape if getattr(p, "frame", None) is None else sdf.transformed(p.shape, p.frame)
+                 for p in self.parts.values() if p.kind == "blob" and not p.local]
         self.body = sdf.union(*blobs) if blobs else None
         pal = palette.load()
         self.ramps = {k: np.array([palette.rgb(h) for h in v], np.float32) for k, v in pal["ramps"].items()}
 
-    def normals(self, part, face, P):
+    def normals(self, part, face, P, cube=None):
+        """Model-space shading normals for the texels P (model space) of one face. An oriented part's shape is
+        evaluated in its own frame and the result turned back; `cube` supplies the face's own rotation."""
+        frame = getattr(part, "frame", None)
+        turned = cube is not None and cube.frame is not None
         if part.kind == "box":
-            return np.broadcast_to(np.array(NORMALS[face], np.float32), P.shape).copy()
+            n = face_normal(cube, face) if turned else NORMALS[face]
+            return np.broadcast_to(np.array(n, np.float32), P.shape).copy()
         shp = part.normal_shape or part.shape
+        if frame is not None:
+            fn_world = face_normal(cube, face) if cube is not None else np.asarray(NORMALS[face], float)
+            PL = frame.to_local(P)
+            N = sdf.gradient(shp, PL[..., 0], PL[..., 1], PL[..., 2])
+            Q = PL - N * shp(PL[..., 0], PL[..., 1], PL[..., 2])[..., None]
+            N = sdf.gradient(shp, Q[..., 0], Q[..., 1], Q[..., 2])
+            fn = frame.vec_to_local(fn_world)
+            bad = (N @ fn) < -0.2
+            N[bad] = N[bad] * 0.3 + fn * 0.7
+            N = N / np.linalg.norm(N, axis=-1, keepdims=True)
+            return frame.vec_to_world(N).astype(np.float32)
         N = sdf.gradient(shp, P[..., 0], P[..., 1], P[..., 2])
         # one projection step onto the smooth surface: stepped voxel faces then read as one curved form
         Q = P - N * shp(P[..., 0], P[..., 1], P[..., 2])[..., None]
@@ -111,39 +292,76 @@ def load_faces(geo=""):
     return json.loads((paths.BUILD / f"{modeltools.geo_name(geo)}_faces.json").read_text(encoding="utf-8"))
 
 
-def paint(geo=""):
-    """Paint one geometry. Returns (base RGBA, glow RGBA, faces json)."""
-    from mob import paint as MP
+_CTX_CACHE: dict = {}
+
+
+def contexts(geo=""):
+    """Every painted cube face once: (faces json, [(cube dict, Ctx, (u, v, w, h)), ...]). Normals and AO are the slow
+    part, so the main texture, overlays, PBR maps and tone variants share one pass (cached per geometry for the life
+    of the process; a new model build needs a new process, which build_assets.py gives every command). Oriented parts
+    arrive with model-space P and N like every other part. Materials must not write into ctx arrays in place."""
+    if geo in _CTX_CACHE:
+        return _CTX_CACHE[geo]
     fj = load_faces(geo)
-    W, H = fj["texture"]
     pt = Painter(geo)
-    base = np.zeros((H, W, 4), np.uint8)
-    glow = np.zeros((H, W, 4), np.uint8)
+    out = []
     for c in fj["cubes"]:
-        cube = Cube(c["name"], c["blob"], c["bone"], tuple(c["lo"]), tuple(c["hi"]), list(c["uv"]), c["tpp"], c["mat"], c["uv"])
+        cube = modeltools.cube_from_json(c)
         part = pt.parts[cube.blob]
-        fn = MP.MATERIALS.get(cube.material)
-        if fn is None:
-            raise ValueError(f"part {part.name}: no material {cube.material!r} in mob/paint.py MATERIALS")
         for face, (u, v, w, h) in c["uv"].items():
             P = face_points(cube, face, w, h)
-            N = pt.normals(part, face, P)
+            N = pt.normals(part, face, P, cube)
             ao = pt.ao(P, N) if part.kind == "blob" and not part.local else np.ones((h, w), np.float32)
-            out = fn(Ctx(part, cube, face, P, N, ao, pt.light(N, ao), pt.ramps))
-            rgb, gl = out if isinstance(out, tuple) else (out, None)
-            if rgb.shape[-1] == 4:
-                base[v:v + h, u:u + w] = np.clip(rgb, 0, 255).astype(np.uint8)
-            else:
-                base[v:v + h, u:u + w, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
-                base[v:v + h, u:u + w, 3] = 255
-            if gl is not None:
-                glow[v:v + h, u:u + w] = np.clip(gl, 0, 255).astype(np.uint8)
+            out.append((c, Ctx(part, cube, face, P, N, ao, pt.light(N, ao), pt.ramps), (u, v, w, h)))
+    _CTX_CACHE[geo] = (fj, out)
+    return fj, out
+
+
+def paint(geo="", bones=None, ramps=None):
+    """Paint one geometry. Returns (base RGBA, glow RGBA, faces json). bones: paint only cubes on these bones (every
+    other texel stays transparent); ramps: palette ramps replaced by name ({name: (steps, 3) array}), for tone
+    variants of the same part or prop."""
+    from mob import paint as MP
+    fj, ctxs = contexts(geo)
+    W, H = fj["texture"]
+    base = np.zeros((H, W, 4), np.uint8)
+    glow = np.zeros((H, W, 4), np.uint8)
+    for c, ctx, (u, v, w, h) in ctxs:
+        if bones is not None and c["bone"] not in bones:
+            continue
+        if ramps:
+            ctx = replace(ctx, ramps={**ctx.ramps, **{k: np.asarray(r, np.float32) for k, r in ramps.items()}})
+        fn = MP.MATERIALS.get(ctx.cube.material)
+        if fn is None:
+            raise ValueError(f"part {ctx.part.name}: no material {ctx.cube.material!r} in mob/paint.py MATERIALS")
+        out = fn(ctx)
+        rgb, gl = out if isinstance(out, tuple) else (out, None)
+        if rgb.shape[-1] == 4:
+            base[v:v + h, u:u + w] = np.clip(rgb, 0, 255).astype(np.uint8)
+        else:
+            base[v:v + h, u:u + w, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+            base[v:v + h, u:u + w, 3] = 255
+        if gl is not None:
+            glow[v:v + h, u:u + w] = np.clip(gl, 0, 255).astype(np.uint8)
     # GeckoLib 4.9.3 (GeoGlowingTextureMeta.createImageMask) takes a glowing texel's colour from the BASE texture and
     # only its alpha from the glowmask: a glow colour that lives only in the mask renders as the dark base texel.
     lit = glow[..., 3] > 0
     base[lit, :3] = glow[lit, :3]
     base[lit, 3] = 255
     return base, glow, fj
+
+
+def paint_layer(geo, fn) -> np.ndarray:
+    """An extra RGBA layer on the same UVs as the base texture (overlays such as wet or dirt, labPBR _n/_s maps):
+    fn(cube dict, Ctx) -> (h, w, 4) array or None (that face stays transparent)."""
+    fj, ctxs = contexts(geo)
+    W, H = fj["texture"]
+    out = np.zeros((H, W, 4), np.uint8)
+    for c, ctx, (u, v, w, h) in ctxs:
+        r = fn(c, ctx)
+        if r is not None:
+            out[v:v + h, u:u + w] = np.clip(r, 0, 255).astype(np.uint8)
+    return out
 
 
 def paint_uvtest(fj):
@@ -181,8 +399,10 @@ def bbmodel(name, fj, png: bytes) -> dict:
                 faces[f] = {"uv": [u, v, u + w, v + h], "texture": 0}
             else:
                 faces[f] = {"uv": [0, 0, 0, 0], "texture": None}
+        # an oriented cube turns about its own pivot (Blockbench element origin, rotation in Blockbench degrees)
         e = {"name": c["name"], "type": "cube", "uuid": uid(c["name"]), "box_uv": False, "from": list(c["lo"]), "to": list(c["hi"]),
-             "origin": list(pivots[c["bone"]]), "rotation": [0, 0, 0], "autouv": 0, "color": 0, "faces": faces}
+             "origin": list(c["pivot"]) if "rotation" in c else list(pivots[c["bone"]]),
+             "rotation": list(c["rotation"]) if "rotation" in c else [0, 0, 0], "autouv": 0, "color": 0, "faces": faces}
         elements.append(e)
         groups.setdefault(c["bone"], []).append(e["uuid"])
 
@@ -215,6 +435,11 @@ def run(args) -> int:
         elif mask.exists():
             mask.unlink()
         (paths.TEX / f"{name}_uvtest.png").write_bytes(_png(paint_uvtest(fj)))
+        from mob import paint as MP
+        if hasattr(MP, "extra_textures"):          # overlays, PBR maps, tone variants: the mob's own paint module
+            for fname, arr in MP.extra_textures(geo, name, base, glow).items():
+                (paths.TEX / f"{fname}.png").write_bytes(_png(arr))
+                print(f"texture {fname}: {int((arr[..., 3] > 0).sum())} texels")
         paths.write_json(paths.MEDIA / f"{name}.bbmodel", bbmodel(name, fj, png))
         cols = len(np.unique(base[base[..., 3] > 0][:, :3].reshape(-1, 3), axis=0))
         print(f"texture {name}: {base.shape[1]}x{base.shape[0]}, {cols} colours, glow {'yes' if glow[..., 3].any() else 'no'}")
@@ -254,6 +479,9 @@ def validate(args) -> int:
                 errs.append(f"{name}_glowmask.png size differs from the base texture (GeckoLib rejects it)")
             if not g[..., 3].any():
                 errs.append(f"{name}_glowmask.png has no opaque texel (GeckoLib rejects it)")
+    from mob import paint as MP
+    if hasattr(MP, "validate_extra"):              # mob-specific texture checks
+        errs += MP.validate_extra()
     for n, ramp in pal["ramps"].items():
         if len(ramp) > 6:
             errs.append(f"ramp {n} has {len(ramp)} steps; hard pixel-art ramps use 3-5")
@@ -263,4 +491,4 @@ def validate(args) -> int:
     return 1 if errs else 0
 
 
-__all__ = ["Ctx", "Painter", "paint", "paint_uvtest", "FACE_AXES"]
+__all__ = ["Ctx", "Painter", "contexts", "paint", "paint_layer", "paint_uvtest", "FACE_AXES"]

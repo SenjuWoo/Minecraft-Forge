@@ -175,6 +175,24 @@ def mirror_x(s: Shape) -> Shape:
     return Shape(lambda X, Y, Z: s(-X, Y, Z), _b((-x1, y0, z0), (-x0, y1, z1)))
 
 
+def transformed(s: Shape, frame) -> Shape:
+    """An oriented part's local shape in model space (frame: lib.voxel.Frame): the inverse transform is applied
+    before evaluating s, so ambient occlusion and the body union see the part where GeckoLib draws it. Rotation keeps
+    distances, so the values stay as comparable as the local shape's."""
+    p = np.asarray(frame.pivot, float)
+    R = frame.R
+
+    def f(X, Y, Z):
+        dx, dy, dz = X - p[0], Y - p[1], Z - p[2]
+        # local = R^T (x - pivot) + pivot
+        return s(R[0, 0] * dx + R[1, 0] * dy + R[2, 0] * dz + p[0],
+                 R[0, 1] * dx + R[1, 1] * dy + R[2, 1] * dz + p[1],
+                 R[0, 2] * dx + R[1, 2] * dy + R[2, 2] * dz + p[2])
+    (x0, y0, z0), (x1, y1, z1) = s.bounds
+    corners = frame.to_world(np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], float))
+    return Shape(f, _b(corners.min(0), corners.max(0)))
+
+
 def warp(s: Shape, fn, margin=2.0) -> Shape:
     """Domain warp: fn(X, Y, Z) -> (X', Y', Z') applied before evaluating s (bends, twists, tapers)."""
     def f(X, Y, Z):

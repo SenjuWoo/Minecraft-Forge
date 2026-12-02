@@ -28,8 +28,17 @@ def bone_point(pose, bone: str, rest_point) -> tuple:
 
 def bone_box(bone: str):
     """Rest-pose bounds (lo, hi) of a bone's own cubes."""
-    cubes = A.model().bones[bone]["cubes"]
-    return (tuple(min(c[0][i] for c in cubes) for i in range(3)), tuple(max(c[1][i] for c in cubes) for i in range(3)))
+    b = A.model().bones[bone]
+    cubes, mats = b["cubes"], b.get("cube_mats") or [None] * len(b["cubes"])
+    if all(C is None for C in mats):
+        return (tuple(min(c[0][i] for c in cubes) for i in range(3)), tuple(max(c[1][i] for c in cubes) for i in range(3)))
+    pts = []     # rotated cubes (oriented parts): bounds of their turned corners
+    for (lo, hi, _), C in zip(cubes, mats):
+        for x in (lo[0], hi[0]):
+            for y in (lo[1], hi[1]):
+                for z in (lo[2], hi[2]):
+                    pts.append((x, y, z) if C is None else tuple(float(v) for v in (C @ np.array([x, y, z, 1.0]))[:3]))
+    return tuple(min(p[i] for p in pts) for i in range(3)), tuple(max(p[i] for p in pts) for i in range(3))
 
 
 def _euler_zyx(Q):

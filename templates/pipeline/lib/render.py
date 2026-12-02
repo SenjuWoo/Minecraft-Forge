@@ -1,7 +1,7 @@
 """Offline preview renderer for the GeckoLib model: orthographic numpy rasteriser with the game's entity lighting.
 
 - Geometry in Blockbench space (geo x un-mirrored), bone transforms M = T(pos) T(pivot) Rz Ry Rx S T(-pivot),
-  parent first (GeckoLib's order). Poses are {bone: (rot deg, pos px, scale)} offsets from rest, as the animation
+  parent first (GeckoLib's order); a rotated cube adds T(cube pivot) Rz Ry Rx T(-cube pivot) inside its bone. Poses are {bone: (rot deg, pos px, scale)} offsets from rest, as the animation
   toolkit produces them; visibility is a set of hidden bones (children follow).
 - Per-face UV orientation comes from voxel.FACE_AXES; nearest sampling, alpha cutout at 0.5.
 - Lighting: shade = min(1, 0.6 (max(0, n.L0) + max(0, n.L1)) + 0.4), L0 = (0.2, 1, -0.7), L1 = (-0.2, 1, 0.7)
@@ -54,13 +54,23 @@ class Model:
         for b in geo["bones"]:
             piv = (-b["pivot"][0], b["pivot"][1], b["pivot"][2])
             rot = b.get("rotation", [0, 0, 0])
-            cubes = []
+            cubes, mats = [], []
             for c in b.get("cubes", []):
                 o, s = c["origin"], c["size"]
                 lo = (-o[0] - s[0], o[1], o[2])
                 hi = (-o[0], o[1] + s[1], o[2] + s[2])
                 cubes.append((lo, hi, {f: (uv["uv"][0], uv["uv"][1], uv["uv_size"][0], uv["uv_size"][1]) for f, uv in c["uv"].items()}))
-            self.bones[b["name"]] = {"parent": b.get("parent"), "pivot": piv, "rest": (-rot[0], -rot[1], rot[2]), "cubes": cubes}
+                turn = c.get("rotation")
+                if turn and any(turn):
+                    # cube rotation: T(pivot) Rz Ry Rx T(-pivot) inside the bone, Bedrock layout undone (voxel.Frame)
+                    cp = c.get("pivot", [0, 0, 0])
+                    cp = (-cp[0], cp[1], cp[2])
+                    mats.append(T(*cp) @ R(-turn[0], -turn[1], turn[2]) @ T(-cp[0], -cp[1], -cp[2]))
+                else:
+                    mats.append(None)
+            # "cubes" keeps its (lo, hi, uvs) rows; "cube_mats" is parallel to it (None = not rotated)
+            self.bones[b["name"]] = {"parent": b.get("parent"), "pivot": piv, "rest": (-rot[0], -rot[1], rot[2]), "cubes": cubes,
+                                     "cube_mats": mats}
             self.order.append(b["name"])
         self.tex = self.glow = None
         if texture_path:
@@ -122,8 +132,8 @@ class Model:
         for name in self.order:
             if name in hid or name not in keep:
                 continue
-            M = mats[name]
-            for lo, hi, _ in self.bones[name]["cubes"]:
+            for (lo, hi, _), C in zip(self.bones[name]["cubes"], self.bones[name]["cube_mats"]):
+                M = mats[name] if C is None else mats[name] @ C
                 for x in (lo[0], hi[0]):
                     for y in (lo[1], hi[1]):
                         for z in (lo[2], hi[2]):
@@ -148,8 +158,8 @@ def render(model: Model, yaw=0.0, pitch=10.0, scale=8.0, size=None, pose=None, h
     for name in model.order:
         if name in hid:
             continue
-        M = mats[name]
-        for lo, hi, uvs in model.bones[name]["cubes"]:
+        for (lo, hi, uvs), C in zip(model.bones[name]["cubes"], model.bones[name]["cube_mats"]):
+            M = mats[name] if C is None else mats[name] @ C
             for f, (u, v, w, h) in uvs.items():
                 corners = face_corners(lo, hi, f)
                 P = np.array([M @ np.array([*c, 1.0]) for c, _ in corners])[:, :3] @ Rw.T

@@ -44,9 +44,44 @@ For a second mob, copy `mob/` into another pipeline folder (`minecraft-forge pip
 5. Springs: trace, `springs`, `rig`, rebuild, repeat until `springs --validate` passes.
 6. Sounds last; `sounds --validate` runs the toolkit's `audio-check`.
 
+## Oriented parts
+
+`Part(..., frame=Frame(pivot, rotation))` (`from lib.modeltools import Frame, Part`) builds a part in its own unrotated
+frame and writes every cube it makes with that cube `pivot` and `rotation`, so a tilted limb, tail, ear, horn or plate
+keeps clean steps along its own axis and costs what an upright one costs. `Frame.along(a, b, axis="-y")` is the frame
+pivoting at `a` whose local axis runs toward `b`; author the shape straight from `a` to `frame.local(b)`.
+`frame.mirror()` is the other side (`both()` in `mob/model.py` mirrors it with the shape).
+
+- Everything a framed part is authored with (shape, `normal_shape`, `lo`/`hi`, `hide` face names) is local to it.
+  The painter still hands materials model-space P and N, and AO sees the part where it is drawn.
+- The frame is static rest geometry inside the bone; bone rest rotation and animation apply on top. On a bone whose
+  chain has a rest rotation a framed part needs `local=True` (its frame is then relative to the bone's unrotated
+  frame); `model` refuses it otherwise.
+- Angles that are all multiples of 90 degrees are emitted as plain axis-aligned cubes.
+- `model-check` compares cubes of one rotation frame only. The voxeliser compares faces across frames itself (a
+  rotation about x keeps the east and west faces world-aligned) and `model --validate` fails on such a pair
+  (`frame_clashes` in `build/<mob>_report.json`).
+
+## Paint helpers
+
+On `lib.painter.Ctx`, all decided in 3D and deterministic: `ramp(name, ..., shift=steps)` moves texels by whole ramp
+steps; `cavity(strength)` (deepest occlusion, creases) and `edge_wear(radius, amount, seed)` (convex edges, box
+edges) are masks for that shift; `bands(direction, period, width, offset)` trims and panel lines;
+`cells(scale, seed)` returns (cell id, border distance) for scales, plates and cracks; `stamp(rows, center, normal,
+size)` projects a text-row bitmap and returns a mask per character; `curvature()`; `positions("local")` and
+`normals("local")` give the part's own frame, for patterns that must follow an oriented part.
+
+`painter.contexts(geo)` builds every face's Ctx once per process (normals and AO are the slow part).
+`painter.paint(geo, bones=None, ramps=None)` paints only the cubes on `bones` (the rest stays transparent) and
+replaces palette ramps by name (tone variants); `painter.paint_layer(geo, fn)` builds another RGBA layer on the same
+UVs (overlays, labPBR maps) from `fn(cube dict, ctx) -> (h, w, 4) or None`. Optional hooks: `mob/paint.py`
+`extra_textures(geo, name, base, glow) -> {file stem: RGBA}` (written by `texture`) and `validate_extra() -> [errors]`
+(`texture --validate`); `mob/model.py` `validate_extra() -> [errors]` (`model --validate`).
+
 ## Conventions
 
 Blockbench pixels, y up, front is -Z, +X is the model's own right side; `_l` bones at negative x. Geometry and
 animation JSON are written in Bedrock layout (rotation `[-rx, -ry, rz]`, pivot and position `[-x, y, z]`, cube origin
-`[-x1, y0, z0]`); GeckoLib undoes it at load time. Per-face UV direction lives in `lib/voxel.py` `FACE_AXES`.
+`[-x1, y0, z0]`); GeckoLib undoes it at load time. Bone and cube rotations turn about their pivot as Rz Ry Rx
+(GeckoLib 4.9.3 `RenderUtil.rotateMatrixAroundCube`; see `lib/voxel.py` `Frame`). Per-face UV direction lives in `lib/voxel.py` `FACE_AXES`.
 `minecraft-forge guide entities` and `guide api` hold the measured facts behind these.

@@ -100,6 +100,16 @@ class PipelineLessons(Temp):
         old = '("tail", "hips", (0, 11, 3)),'
         self.assertIn(old, text)
         rig.write_text(text.replace(old, '("tail", "hips", (0, 11, 3), (45, 10, 5)),'), encoding="utf-8")
+        # the example's tail parts are oriented (frame=): under a bone with a rest rotation they must be local=True
+        refused = self.build("model", ok=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("must set local=True", refused.stdout + refused.stderr)
+        model = self.pipe / "mob/model.py"
+        source = model.read_text(encoding="utf-8")
+        for frame in ("frame=f_tail)", "frame=f_tip)"):
+            self.assertIn(frame, source)
+            source = source.replace(frame, frame[:-1] + ", local=True)")
+        model.write_text(source, encoding="utf-8")
         self.build("all", "--validate")
         geo = json.loads((self.project / "src/main/resources/assets/probe/geo/entity/cave_stalker.geo.json").read_text(encoding="utf-8"))
         bones = {b["name"]: b for b in geo["minecraft:geometry"][0]["bones"]}
