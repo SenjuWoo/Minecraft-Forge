@@ -144,7 +144,7 @@ class Ctx:
         """Mask of creases and occluded pockets (where two forms meet, under a jaw, between plates): the deepest ambient
         occlusion (below 0.25 + 0.1 * strength; the baked light already darkens milder occlusion, and voxel faces
         sit inside their own smooth shape, so a higher cut floods whole parts) or curvature below -0.25 * strength.
-        Use it to push those texels one ramp step darker (`shift=-ctx.cavity()`), the painted crease that replaces a
+        Use it to push those texels one ramp step darker (`shift=ctx.cavity() * -1`: the mask is boolean, so unary minus raises), the painted crease that replaces a
         modelled one."""
         return (self.ao < 0.25 + 0.1 * strength) | (self.curvature() < -0.25 * strength)
 
