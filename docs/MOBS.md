@@ -30,6 +30,17 @@ Project layout that every finished project used: `source/` (the Gradle project),
 
 Several mobs in one mod share one pipeline: `pipeline PROJECT --mob second --add` creates `mobs/second/` beside `mob/` and lists it in pipeline.json `mobs`. Each command runs once per mob in its own process (`--mob a,b` selects); per-mob `build/<mob>/`, `media/<mob>/`, optional `mobs/<mob>/palette.json` and `spring_gains.json`; plan and release run once. Shared rig families or clip libraries go in a package of your own that both mob packages import. One fix point for 13 golems beat 13 pipeline copies.
 
+## Measure the bar first
+
+`study JAR [JAR...]` reads finished mods (the ones the owner names as the quality target, or the best of their kind in the pack) and prints what each ships: geo models with cube and bone counts, clips per file with keyframes and lengths, entity textures and their largest size, sound events and music, particle definitions, mob, goal and projectile classes, mobs that own a boss bar, animation controllers, render layers, camera shake, structures, loot tables and advancements. It reads archive entries and class headers; nothing is executed. `--json` gives every model and clip.
+
+Use it before the checklist, and read the numbers as a budget, not a score:
+
+- **Encounter before geometry.** Across the boss mods measured, what separates them from an ordinary mob is the fight: a boss bar, 5 to 19 attack goals, phases keyed to health, telegraphed attacks with their own clips, camera shake, music, an arena structure, loot and advancements. Their models are small (100 to 550 cubes) and mostly rotated cubes with painted detail.
+- **Cube count is not quality.** A model of thousands of axis-aligned cubes reads as stair-steps on every slanted form and costs frame time; one rotated cube per limb segment with detail in the texture reads cleaner. Spend cubes on silhouette (horns, plates, weapons), paint the rest.
+- **Clips per boss**: idle, walk, hurt, death, an intro, a phase change and one clip per attack (8 to 14 attacks in the references), with sound or particle keyframes on the contact frames.
+- Write the measured row of the closest reference into the project's plan next to your own target, then compare with `study` on your built JAR before release.
+
 ## Order of work
 
 Risk first, art last. Each line is a stage with its own proof.
