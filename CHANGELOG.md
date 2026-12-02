@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.0 - 2026-12-01
+
+Server tick lag. No command or option was removed.
+
+- New `lag` (read-only): for high FPS with slow or frozen mobs, crops and machines.
+  - `--log LOG` (latest.log, debug.log or a launcher console paste) reads the "Can't keep up!" lines with the rule that writes them (more than 2 s behind and 300 completed ticks since the last warning, then the backlog is forgiven): each warning window gets its completed ticks and average TPS, and a backlog far above what a steady overload builds is reported as freezes.
+  - `--profile FILE.sparkprofile` splits the server thread into tick work, chunk waits inside the tick, chunk waits between ticks (tasks another thread queued with an off-thread getChunk) and idle, and lists the heaviest mods inside the tick. Average MSPT leaves the between-ticks time out, which is how a server shows 15-30 ms MSPT while freezing for 20 s.
+  - `--dumps DIR` reads jstack / jcmd thread dumps taken during freezes and names the code that makes the server thread generate chunks for another thread (the first mod frame below `ServerChunkCache.getChunkOffThread`).
+  - `--instance PATH` adds CPU threads, Distant Horizons and C2ME thread counts, render and simulation distance and commonly tick-heavy mods, reported as leads, not measurements.
+- New `guide performance`: telling tick lag from frame-rate lag, reading the warnings, measuring (world copy, spark, thread dumps, ticks per wall second next to MSPT), and the causes found so far. Measured: a worldgen feature that asks the server level's StructureManager from a generation thread froze a 1.21.1 pack for 11-21 s every half minute under Distant Horizons' FEATURES generation; a mixin that answers from the generation region brought it to a steady 20 TPS.
+- `plan` routes tick-lag phrasings (TPS, tick rate, "can't keep up", lag, MSPT) to `lag` without creating a project.
+- `guide libraries`: the Distant Horizons thread settings there were measured on frame rate; it now says to check TPS as well.
+
 ## 1.7.0 - 2026-12-01
 
 Disk use and reproducible builds. No command or option was removed.

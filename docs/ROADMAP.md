@@ -41,6 +41,10 @@
 
 - `guide backport` (newer Minecraft content in an older pack as one mod), `packcompat` (a resource pack's newer-format models rewritten into an overlay pack), the class-version check in `links` (classes compiled for a newer Java than the instance runs), plan routes for both.
 
+## Added in 1.8.0
+
+- `lag` and `guide performance`: server tick lag from logs, spark profiles, thread dumps and the instance thread budget.
+
 ## Added in 1.7.0
 
 - Builds use the shared Gradle cache by default (`MCFORGE_GRADLE_ISOLATED=1` for a private one); NeoForge jars no longer carry the datagen cache file, so rebuilds are byte-identical.

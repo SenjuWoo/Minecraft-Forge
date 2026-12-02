@@ -9,6 +9,16 @@ from __future__ import annotations
 import re
 
 ROUTES = [
+    (("tps", "tickrate", "tick rate", "tick lag", "ticks behind", "can't keep up", "cant keep up", "mspt", "server lag",
+      "server overloaded", "mobs freeze", "mobs lag", "mob lag", "ai lags", "ai lag", "lag spike", "low tps"), "server tick lag",
+     ["lag --log LOG  (latest.log or the launcher console: freezes vs steady overload, average TPS per warning window)",
+      "lag --profile FILE.sparkprofile  (spark profiler start --thread *, stop --save-to-file)",
+      "lag --dumps DIR  (jstack PID taken every few seconds during a freeze: names the mod that blocks the server thread)",
+      "lag --instance INSTANCE  (thread budget, distances, tick-heavy mods)", "guide performance"], "performance",
+     ["High FPS with slow mobs is the server thread, not rendering; frame-rate settings do not touch it",
+      "Average MSPT hides freezes: chunk waits between ticks are outside the tick time",
+      "An off-thread getChunk makes the server thread generate that chunk synchronously; the caller is in the thread dump",
+      "Measure before and after on a copy of the affected world with the player where the lag happens"]),
     (("shader", "shaderpack", "iris", "optifine", "glsl"), "shader pack",
      ["pack NEW_PATH --kind shader --name NAME --minecraft VERSION"], "packs",
      ["Shader packs are not mods: no loader, no Gradle", "The toolkit cannot compile GLSL; load the pack in a client and read the log"]),
@@ -107,7 +117,7 @@ ROUTES = [
      ["Another Minecraft version is a port: new template, new API, new tests", "Update candidates are not compatibility proof"]),
 ]
 MISSING_MODELS = "resource pack models the game cannot read"
-PACK_FIXES = {MISSING_MODELS, "silent exit while loading"}
+PACK_FIXES = {MISSING_MODELS, "silent exit while loading", "server tick lag"}
 LOADER_WORDS = {"neoforge": "neoforge", "neo forge": "neoforge", "fabric": "fabric", "quilt": "fabric", "forge": "forge"}
 
 

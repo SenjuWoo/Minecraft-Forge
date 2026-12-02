@@ -1,5 +1,11 @@
 # Decisions
 
+## 1.8.0
+
+- `lag` reads evidence and never changes a pack: tick-lag fixes are per pack and per mod, and the one that mattered (a worldgen feature asking the server level from a generation thread) needed a mod patch, not a setting. Configuration rows are printed as leads, not findings.
+- Freezes are judged from the vanilla warning rule (2 s behind, 300 completed ticks between warnings), read in the 1.21.1 sources, not from a fixed TPS threshold: the same 21 s backlog is a steady 8 TPS after 300 ticks and a freeze after 800.
+- Thread dumps over a second profiler: a sampling profile of the server thread shows that it waits for a chunk, only the other threads' stacks show who asked. `jstack` ships with every JDK and attaches read-only.
+
 ## 1.0.0
 
 - One provider layer driven by data (`vendor/targets.json`), not a class per loader: every family differs only in template rewrites, pin reading and verification steps. Official templates stay the source of truth; the toolkit never reimplements loader build logic.

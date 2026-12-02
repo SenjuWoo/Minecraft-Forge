@@ -60,7 +60,7 @@ Two audits of a 221-mod 1.21.1 NeoForge pack (Sodium 0.8.13, Iris 1.8.14, Distan
 
 **Distant Horizons generation.**
 - `pauseIfMovingQuickly = false`: otherwise DH stops generating exactly when you fly into new terrain.
-- `numberOfThreads = 12` and `threadRunTimeRatio = "1.0"` on a 16-thread CPU: DH's generator did 60% more work and its LODs covered the missing chunks on the return leg at sprint-flight speed (before: open walls at the edge of the generated strip).
+- `numberOfThreads = 12` and `threadRunTimeRatio = "1.0"` on a 16-thread CPU (measured on frame rate and LOD coverage only; check server TPS too, `guide performance`): DH's generator did 60% more work and its LODs covered the missing chunks on the return leg at sprint-flight speed (before: open walls at the edge of the generated strip).
 - With custom worldgen (Tectonic, BWG, TerraBlender): `generatorPlan = "CHUNKS_ONLY"` (the surface estimate guesses wrong and real LODs replace it later: terrain popping) and `enableCaveCulling = false` (it drops visible terrain below the cull height).
 - `showUpdateQueueOverloadedChatWarning = true` while tuning: DH says in chat when its chunk update queue overflows (holes in LODs).
 - Real chunk generation (the vanilla worker pool) is the slowest part in new terrain: under 2 of 13 workers busy. C2ME addresses that; it is an alpha for 1.21.1 NeoForge.

@@ -30,7 +30,7 @@ from .workbench import ROOT, check_java, default_launcher, guard_output, init_pr
 GUIDES = {"workflow": "WORKFLOW.md", "neoforge": "NEOFORGE.md", "fabric": "FABRIC.md", "forge": "FORGE.md", "content": "CONTENT.md",
           "assets": "ASSETS.md", "libraries": "LIBRARIES.md", "launchers": "LAUNCHERS.md", "packs": "PACKS.md",
           "tools": "TOOLS.md", "testing": "TESTING.md", "entities": "ENTITIES.md", "audio": "AUDIO.md", "api": "API.md",
-          "mobs": "MOBS.md", "worldgen": "WORLDGEN.md", "backport": "BACKPORT.md"}
+          "mobs": "MOBS.md", "worldgen": "WORLDGEN.md", "backport": "BACKPORT.md", "performance": "PERFORMANCE.md"}
 LOCAL_GUIDE = __import__("re").compile(r"[a-z0-9][a-z0-9_-]{0,40}")
 
 
@@ -333,6 +333,13 @@ def parser() -> argparse.ArgumentParser:
     link.add_argument("--java", type=int, help="Java feature version the game runs on (class versions, multi-release JARs); default: "
                       "the instance's Java path, else the Java its Minecraft version requires; 21 for --mods-dir")
     link.add_argument("--json", action="store_true", help="print the full JSON report instead of the summary")
+    lag = commands.add_parser("lag", help="server tick lag (slow mob AI, crops, machines at high FPS): read Can't-keep-up lines, a spark "
+                              "profile, thread dumps and the instance's thread budget; names freezes and their cause (read-only)")
+    lag.add_argument("--log", type=Path, help="latest.log, debug.log or a launcher console paste")
+    lag.add_argument("--profile", type=Path, help="spark .sparkprofile (spark profiler start --thread *, stop --save-to-file)")
+    lag.add_argument("--dumps", type=Path, nargs="+", help="jstack / jcmd Thread.print dumps (files or folders) taken during freezes")
+    lag.add_argument("--instance", type=Path, help="instance folder: CPU threads, Distant Horizons and C2ME threads, distances, tick-heavy mods")
+    lag.add_argument("--json", action="store_true", help="print the full JSON report instead of the summary")
     jar = commands.add_parser("jar", help="inspect mod IDs, versions, sides and dependency declarations")
     jar.add_argument("path", type=Path)
     jar.add_argument("--hash", action="store_true")
@@ -556,6 +563,16 @@ def main(argv=None) -> int:
             else:
                 print("\n".join(summary_lines(result)))
             return 1 if blocking(result) else 0
+        elif args.command == "lag":
+            from .lag import run as lag_run, summary_lines as lag_lines
+            if not (args.log or args.profile or args.dumps or args.instance):
+                raise ValueError("lag needs at least one of --log, --profile, --dumps, --instance")
+            result = lag_run(args.log, args.profile, args.instance, args.dumps)
+            if args.json:
+                emit(result)
+            else:
+                print("\n".join(lag_lines(result)))
+            return 0
         elif args.command == "jar":
             result = inspect_jar(args.path, args.hash)
             emit(result)

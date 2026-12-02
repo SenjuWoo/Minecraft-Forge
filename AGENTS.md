@@ -16,6 +16,7 @@ Local mod workbench for **NeoForge, Fabric and Forge**. Read `STATE.md` for curr
 | Need | Command / guide |
 |---|---|
 | Installed reality | `instances [--launcher L] [--root DIR]`, `inventory --instance PATH [--hash] [--links]`, `links --instance PATH \| --mods-dir DIR [--java N] [--json]` (NoSuchMethodError / AbstractMethodError between mods, and classes compiled for a newer Java than the instance runs (`java_too_new`: a silent exit at load), before launch; exit 1 on problems), `jar PATH [--hash]` |
+| Server tick lag (high FPS, slow mobs) | `lag [--log LOG] [--profile FILE.sparkprofile] [--dumps DIR...] [--instance PATH] [--json]`: Can't-keep-up windows with average TPS and a freeze verdict, the server thread split (tick work / chunk waits inside and between ticks / idle), the mod that blocks it from thread dumps, thread-budget leads - `guide performance` |
 | New mod | `quickstart` / `init PATH --mod-id ID --package dev.owner.mod --name "Name" [--loader L --minecraft V] [--fetch]` |
 | Content | `add PATH KIND NAME [--style S] [--tier T] [--repair ITEM] [--shape S] [--hostile]` - `guide content` |
 | Character mob (GeckoLib, NeoForge 1.21.1) | `pipeline PATH --mob NAME [--add]` (`--add`: another mob sharing one lib; asset generators: rig, model, texture, cubes, animation, sheets, sounds, audio, springs, release; project commands in `mob/commands.py`), `kit PATH geomob\|home\|springs\|layer\|passes\|bonemath\|trace [--mob NAME]` (`home`: a block that forms the mob, a fluid-anchored structure type, GameTests - `guide worldgen`), `devlog PATH [--rules FILE] [--gate G]` - `guide mobs`, `guide api` |
@@ -33,7 +34,7 @@ Local mod workbench for **NeoForge, Fabric and Forge**. Read `STATE.md` for curr
 | Deploy | `deploy PATH --instance DIR [--apply] [--allow-mismatch] [--allow-running] [--unverified]` - `guide launchers` |
 | Everything | `capabilities` (generated JSON of every command and option) |
 
-Guides, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mobs|worldgen|api|backport|assets|audio|libraries|launchers|packs|tools|testing`. `guide list` also names private guides kept on this machine (`local/guides/*.md` beside the toolkit or folders in `MCFORGE_GUIDES`; never packaged): read the ones that match the task.
+Guides, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mobs|worldgen|api|backport|assets|audio|libraries|launchers|packs|performance|tools|testing`. `guide list` also names private guides kept on this machine (`local/guides/*.md` beside the toolkit or folders in `MCFORGE_GUIDES`; never packaged): read the ones that match the task.
 
 ## Rules
 
