@@ -17,9 +17,11 @@ from __future__ import annotations
 
 from collections import defaultdict
 import datetime as dt
+import json
 import os
 from pathlib import Path
 import re
+import zipfile
 
 from . import spark
 
@@ -161,6 +163,16 @@ def _clock(t: float) -> str:
 TICK_FRAMES = ("MinecraftServer.tickServer", "IntegratedServer.tickServer", "DedicatedServer.tickServer")
 WAIT_FRAME = "MinecraftServer.waitUntilNextTick"
 CHUNK_WAIT = ("ServerChunkCache.getChunkBlocking",)
+TICK_PARTS = ("ServerLevel.tickNonPassenger", "ServerLevel.tickChunk", "Level.tickBlockEntities", "ServerChunkCache.tick",
+              "ServerLevel.tickCustomSpawners", "PersistentEntitySectionManager.tick", "ServerLevel.runBlockEvents",
+              "ServerFunctionManager.tick", "LevelTicks.tick", "PlayerList.tick", "ServerConnectionListener.tick")
+FUNCTION_TICK = "ServerFunctionManager.tick"
+FUNCTIONS = "datapack functions"
+SELECTOR_FRAMES = ("EntitySelector.findEntities", "EntitySelector.findPlayers")
+SAVE_FRAME = "Entity.saveWithoutId"
+# A mixin handler merged into a platform class keeps its mod in the method name: handler$abc000$modid$name.
+MERGED = re.compile(r"^(?:handler|redirect|wrapOperation|wrapMethod|wrapWithCondition|modify\w*|localvar|constant|args)"
+                    r"\$[a-z0-9]{3,}\$([a-z0-9_]+)\$")
 IDLE_LEAVES = ("Unsafe.park", "LockSupport.parkNanos", "LockSupport.park", "Thread.sleep", "Thread.sleep0", "Object.wait",
                "Thread.yield", "Thread.onSpinWait")
 
@@ -174,12 +186,14 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
     src = data["class_sources"]
     cats = defaultdict(float)
     tick_mods, wait_mods = defaultdict(float), defaultdict(float)
-    tick_frames = defaultdict(float)
-    total = 0.0
-    # (node, in_tick, in_wait, chunk_wait, mods already counted on this path, frame below tickChildren)
-    stack = [(n, False, False, False, frozenset(), None) for n in spark.roots(th)]
+    tick_frames, own = defaultdict(float), defaultdict(float)
+    mod_ids = set(src.values())
+    total = nbt_ms = 0.0
+    # (node, in_tick, in_wait, chunk_wait, mods already counted on this path, frame below tickChildren,
+    #  nearest mod frame above, inside a tick function, inside an entity selector, inside the selector's entity save)
+    stack = [(n, False, False, False, frozenset(), None, None, False, False, False) for n in spark.roots(th)]
     while stack:
-        node, in_tick, in_wait, chunk, seen, below = stack.pop()
+        node, in_tick, in_wait, chunk, seen, below, owner, in_fn, in_sel, in_save = stack.pop()
         name = spark.frame(node)
         kids = spark.children(th, node)
         in_tick = in_tick or name in TICK_FRAMES
@@ -189,12 +203,13 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
         if mod and mod not in seen:
             (tick_mods if in_tick else wait_mods)[mod] += node["t"]
             seen = seen | {mod}
-        if in_tick and below is None and name in ("ServerLevel.tickNonPassenger", "ServerLevel.tickChunk",
-                                                   "Level.tickBlockEntities", "ServerChunkCache.tick",
-                                                   "ServerLevel.tickCustomSpawners", "PersistentEntitySectionManager.tick",
-                                                   "ServerLevel.runBlockEvents", "ServerFunctionManager.tick",
-                                                   "PlayerList.tick", "ServerConnectionListener.tick"):
+        merged = MERGED.match(node["m"])
+        owner = mod or (merged.group(1) if merged and merged.group(1) in mod_ids else None) or owner
+        if in_tick and below is None and name in TICK_PARTS:
             below = name
+        in_fn = in_fn or name == FUNCTION_TICK
+        in_save = in_save or (in_sel and name == SAVE_FRAME)
+        in_sel = in_sel or name in SELECTOR_FRAMES
         self_t = max(0.0, node["t"] - sum(k["t"] for k in kids))
         if self_t:
             total += self_t
@@ -202,6 +217,11 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
             if in_tick:
                 key = "tick: waiting for a chunk" if chunk else "tick: work"
                 tick_frames[below or "other tick work"] += self_t
+                # Work a datapack function asked for is the function's, whatever mod frames the lookup passes through.
+                if in_fn or owner:
+                    own[FUNCTIONS if in_fn else owner] += self_t
+                if in_save and in_fn:
+                    nbt_ms += self_t
             elif in_wait:
                 key = ("between ticks: waiting for a chunk (off-thread getChunk tasks)" if chunk
                        else "between ticks: idle" if idle else "between ticks: tasks")
@@ -209,7 +229,7 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
                 key = "other"
             cats[key] += self_t
         for k in kids:
-            stack.append((k, in_tick, in_wait, chunk, seen, below))
+            stack.append((k, in_tick, in_wait, chunk, seen, below, owner, in_fn, in_sel, in_save))
     total = total or 1.0
     pct = lambda d: [[k, round(100 * v / total, 1)] for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:top] if v]
     meta = data["meta"]
@@ -217,7 +237,8 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
     return {"thread": thread, "sampled_ms": round(total), "seconds": secs, "ticks": meta.get("ticks"),
             "avg_tps": round(meta["ticks"] / secs, 1) if secs and meta.get("ticks") else None,
             "split_percent": pct(cats), "tick_parts_percent": pct(tick_frames),
-            "mods_in_tick_percent": pct(tick_mods), "mods_between_ticks_percent": pct(wait_mods)}
+            "mods_in_tick_percent": pct(tick_mods), "mods_between_ticks_percent": pct(wait_mods),
+            "mods_own_work_percent": pct(own), "nbt_selector_percent": round(100 * nbt_ms / total, 1)}
 
 
 # --- thread dumps -------------------------------------------------------------------------------------------
@@ -295,9 +316,75 @@ def read_instance(instance: Path) -> dict:
     mods = inst / "mods"
     names = sorted(p.name.lower() for p in mods.glob("*.jar")) if mods.is_dir() else []
     out["mods"] = len(names)
+    out["tick_functions"] = tick_functions(sorted(mods.glob("*.jar"))) if mods.is_dir() else []
     out["tick_heavy_present"] = {k: v for k, v in TICK_HEAVY.items() if any(n.startswith(k) or f"-{k}" in n or f"_{k}" in n
                                                                             for n in names)}
     return out
+
+
+TICK_TAG = re.compile(r"data/minecraft/tags/functions?/tick\.json")
+CALL = re.compile(r"\bfunction\s+([a-z0-9_.-]+:[a-z0-9_./-]+)")
+TYPED = re.compile(r"(?:^|,)\s*type\s*=\s*[^!\s]")
+MAX_FUNCTION_BYTES = 1024 * 1024
+MAX_FUNCTIONS_PER_JAR = 200
+
+
+def _selectors(line: str):
+    """(selector letter, bracket text) of every @x[...] in a command line."""
+    at = 0
+    while (at := line.find("@", at)) >= 0:
+        kind, start = line[at + 1:at + 2], at + 2
+        at += 1
+        if not kind or kind not in "aeprs" or line[start:start + 1] != "[":
+            continue
+        depth = 0
+        for end in range(start, len(line)):
+            depth += line[end] in "[{"
+            depth -= line[end] in "]}"
+            if depth == 0:
+                yield kind, line[start + 1:end]
+                break
+
+
+def tick_functions(jars) -> list[dict]:
+    """Functions the minecraft:tick tag runs every tick (and the functions they call) that select entities by nbt=.
+    untyped counts @e selectors with nbt= and no positive type= filter: those serialise every loaded entity."""
+    rows = []
+    for jar in jars:
+        try:
+            with zipfile.ZipFile(jar) as archive:
+                names = {info.filename: info for info in archive.infolist()}
+                queue = []
+                for name, info in names.items():
+                    if TICK_TAG.fullmatch(name) and info.file_size <= MAX_FUNCTION_BYTES:
+                        values = json.loads(archive.read(name)).get("values", [])
+                        queue += [v.get("id") if isinstance(v, dict) else v for v in values]
+                done = set()
+                while queue and len(done) < MAX_FUNCTIONS_PER_JAR:
+                    fid = queue.pop(0)
+                    if not isinstance(fid, str) or fid in done or fid.startswith("#") or ":" not in fid:
+                        continue
+                    done.add(fid)
+                    namespace, path = fid.split(":", 1)
+                    info = (names.get(f"data/{namespace}/function/{path}.mcfunction")
+                            or names.get(f"data/{namespace}/functions/{path}.mcfunction"))
+                    if info is None or info.file_size > MAX_FUNCTION_BYTES:
+                        continue
+                    nbt = untyped = 0
+                    for line in archive.read(info).decode("utf-8", "replace").splitlines():
+                        line = line.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        queue += CALL.findall(line)
+                        for kind, body in _selectors(line):
+                            if "nbt=" in body and kind != "s":
+                                nbt += 1
+                                untyped += kind == "e" and not TYPED.search(body)
+                    if nbt:
+                        rows.append({"jar": Path(jar).name, "function": fid, "nbt_selectors": nbt, "untyped": untyped})
+        except (OSError, ValueError, KeyError, AttributeError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
+            continue
+    return rows
 
 
 def _num(v) -> float | None:
@@ -334,10 +421,24 @@ def findings(log: dict | None, prof: dict | None, inst: dict | None, dumps: dict
         rows.append({"what": "a tick waits for chunk generation", "evidence": f"{tick_chunk}% in getChunkBlocking inside the tick",
                      "fix": "something in the tick loads unloaded chunks (structure search, mob pathing to far targets, "
                             "a mod scanning terrain); the mods_in_tick list names it"})
+    functions = dict(prof.get("tick_parts_percent") or []).get(FUNCTION_TICK, 0) if prof else 0
+    if functions >= 10:
+        rows.append({"what": "datapack tick functions take a large share of the server thread",
+                     "evidence": f"{FUNCTION_TICK} {functions}%; entity serialisation for nbt= selectors "
+                                 f"{prof.get('nbt_selector_percent', 0)}%",
+                     "fix": "lag --instance PATH lists the tick functions with nbt= selectors. A selector with nbt= "
+                            "serialises every candidate entity each tick: put type=, tag= or distance= before it, "
+                            "or remove the pack or mod that ships the function"})
     if prof and split.get("tick: work", 0) >= 60:
-        top = ", ".join(f"{m} {p}%" for m, p in prof["mods_in_tick_percent"][:5])
+        top = ", ".join(f"{m} {p}%" for m, p in (prof.get("mods_own_work_percent") or prof["mods_in_tick_percent"])[:5])
         rows.append({"what": "tick work is the limit", "evidence": f"tick work {split['tick: work']}%; heaviest mods: {top}",
                      "fix": "reduce what ticks: entity counts (census), simulation distance, the heaviest mod's settings"})
+    untyped = [row for row in (inst or {}).get("tick_functions", []) if row["untyped"]]
+    if untyped:
+        rows.append({"what": "tick functions select entities by nbt= without a type filter (lead, not a measurement)",
+                     "evidence": ", ".join(f"{row['jar']} {row['function']} ({row['untyped']} selector(s))" for row in untyped[:6]),
+                     "fix": "each such selector serialises every loaded entity and player every tick; a spark profile "
+                            f"shows the cost under {FUNCTION_TICK}. Remove the mod or add type= to the selector"})
     if inst:
         cpu = inst.get("cpu_threads") or 0
         dh = inst.get("distant_horizons") or {}
@@ -388,7 +489,12 @@ def summary_lines(result: dict) -> list[str]:
     if prof and "split_percent" in prof:
         out.append(f"profile: {prof['thread']} {prof['seconds']} s, {prof['ticks']} ticks, {prof['avg_tps']} TPS")
         out += [f"  {p:5.1f}%  {k}" for k, p in prof["split_percent"]]
-        out.append("  heaviest mods in the tick: " + ", ".join(f"{m} {p}%" for m, p in prof["mods_in_tick_percent"][:8]))
+        if prof.get("tick_parts_percent"):
+            out.append("  tick parts: " + ", ".join(f"{k} {p}%" for k, p in prof["tick_parts_percent"][:6]))
+        if prof.get("mods_own_work_percent"):
+            out.append("  work by the nearest mod frame: " + ", ".join(f"{m} {p}%" for m, p in prof["mods_own_work_percent"][:8]))
+        out.append("  mods on the stack (inclusive; a mod that wraps a platform call shows the work it wraps): "
+                   + ", ".join(f"{m} {p}%" for m, p in prof["mods_in_tick_percent"][:8]))
     elif prof:
         out.append(f"profile: {prof.get('error')}")
     dumps = result.get("dumps")

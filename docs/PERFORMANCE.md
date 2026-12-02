@@ -45,12 +45,20 @@ between ticks - running tasks other threads queued, including chunk loads - is o
 2. spark: `/spark profiler start --thread * --interval 10`, play, `/spark profiler stop --save-to-file`, then
    `lag --profile config/spark/<file>.sparkprofile`. spark already runs a server-thread-only background profiler;
    stop it first or the saved file is that one. `lag` splits the server thread into tick work, chunk waits inside the
-   tick, chunk waits between ticks and idle, and lists the heaviest mods inside the tick.
+   tick, chunk waits between ticks and idle, then the tick itself into its parts (entities, scheduled block and fluid
+   ticks, chunk ticks, datapack functions, players) and into work per mod.
+   - "work by the nearest mod frame" charges each sample to the closest mod on its stack, counting mixin handlers
+     merged into game classes (`handler$abc000$modid$name`), and charges everything a datapack function asked for
+     to "datapack functions".
+   - "mods on the stack" is inclusive time. A mod that only wraps a game call (an entity getter, the level tick)
+     appears there with all the work it wraps: in one measured pack a physics mod showed 54% inclusive while its own
+     code used under 1%. Read the first list for the cause and the second for who is involved.
 3. Thread dumps during a freeze: the JDK's `jstack PID` (or `jcmd PID Thread.print`) every 2-3 s for a minute, then
    `lag --dumps FOLDER`. A profile shows that the server thread waits; only a dump of the other threads shows who it
    waits for. `jstack` attaches read-only and ships with the JDK the instance runs.
 4. `lag --instance INSTANCE`: CPU threads, Distant Horizons and C2ME thread counts, render and simulation distance,
-   mods that are commonly heavy on the tick. These are leads, not measurements.
+   mods that are commonly heavy on the tick, and the tick functions in `mods/` that select entities by `nbt=`. These
+   are leads, not measurements.
 5. Change one thing, repeat the same run, compare.
 
 ## Causes and fixes
@@ -71,6 +79,17 @@ built, average MSPT 15-30 ms the whole time.
   call's owner and descriptor with `javap -c` on the class first. Report it upstream.
 - Workarounds while waiting: pre-generate the area (Chunky), DH `chunkGeneratorMode` below FEATURES, or a data pack
   that empties the feature. Fewer generator threads only make freezes rarer.
+
+**Tick functions with `nbt=` selectors (measured, NeoForge 1.21.1, 2026-12).** A mod that is a data pack in a JAR
+put two commands in its `minecraft:tick` function that select with `@e[nbt={...}]` and no `type=`. An NBT test
+serialises the whole entity (`Entity.saveWithoutId`), so every loaded entity and the player (recipe book, every mod's
+attachments and capability data) were written to NBT twice per tick: 49.9% of the server thread, 15.9 TPS at 63 ms
+MSPT. Without the mod, same world and position: 19.3 TPS at 42 ms.
+- Signature: tick parts show `ServerFunctionManager.tick` high and `lag` reports the share spent in entity
+  serialisation for selectors; `lag --instance` names the JAR and function.
+- Fix: selectors filter in order, so `type=`, `tag=` or `distance=` before `nbt=` cuts the candidates; a function
+  that needs one item should tag it once and select the tag. For an installed mod: remove it, or shadow the function
+  with a data pack. A typed scan over dropped items still cost 8.5% of the tick in the same pack.
 
 **Thread budget (lead).** Distant Horizons generator threads x `threadRunTimeRatio` plus C2ME workers near the CPU
 thread count leave the server and render threads competing with background generation; on Windows the integrated
