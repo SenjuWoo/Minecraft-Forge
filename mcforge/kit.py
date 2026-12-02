@@ -83,7 +83,8 @@ def _boss_integration(cls: str) -> str:
     """Numbered steps for wiring the boss kit into an entity the project already changed (the kit leaves it untouched)."""
     steps = (
         f"{cls}Entity was changed since kit geomob, so it was left as it is; wire the boss in by hand "
-        f"(the complete reference is the toolkit's templates/kit/boss/Entity.java):",
+        f"(the complete reference is the toolkit's templates/kit/boss/Entity.java). {cls}Attacks and the boss GameTests call "
+        f"machine() and fight(), so the project does not compile until these steps are done:",
         "1. implements BossMusicSource (and Enemy); import the kit classes from <package>.kit",
         f"2. fields: private static final EntityDataAccessor<Boolean> ENGAGED = SynchedEntityData.defineId({cls}Entity.class, "
         "EntityDataSerializers.BOOLEAN); "

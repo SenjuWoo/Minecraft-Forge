@@ -80,6 +80,14 @@ public final class @PASCAL@BossTests {
             helper.assertFalse(boss.machine().start(@PASCAL@Attacks.SWIPE, target), "a second attack started while the slam ran");
             helper.assertTrue(boss.machine().isBusy(), "the machine is not busy after starting");
         });
+        // Wall-clock bracket around the contact tick (one tick of slack each side for the entity/test tick order):
+        // nothing has landed shortly before it, exactly one contact shortly after it.
+        helper.runAfterDelay(2 + @PASCAL@Clips.SLAM_CONTACT[0] - 2, () -> {
+            helper.assertTrue(boss.machine().contactsFired() == 0, "the slam landed before its contact tick");
+            helper.assertTrue(target.getHealth() == target.getMaxHealth(), "the target was hurt before the contact tick");
+        });
+        helper.runAfterDelay(2 + @PASCAL@Clips.SLAM_CONTACT[0] + 3, () ->
+                helper.assertTrue(boss.machine().contactsFired() == 1, "the slam has not landed just after its contact tick"));
         helper.runAfterDelay(2 + @PASCAL@Clips.SLAM_TICKS + 4, () -> {
             helper.assertFalse(boss.machine().isBusy(), "the machine is still busy after the clip");
             helper.assertTrue(boss.machine().contactsFired() == 1, "contacts fired: " + boss.machine().contactsFired());
