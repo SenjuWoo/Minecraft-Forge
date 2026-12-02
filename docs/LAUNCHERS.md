@@ -41,6 +41,53 @@ Two launcher behaviours that bite automated pack work (seen on ATLauncher, 2026-
 - The launcher rewrites `instance.json` from memory, so it can re-enable a mod you disabled on disk and can overwrite edits made while it runs. Close it before editing an instance; its own `disabledmods/` folder plus `"disabled": true` in `instance.json` is the supported way to turn a mod off.
 - A running game keeps its JARs locked (Windows); moving or deleting `mods/` then fails halfway. Wait for the process to exit, and verify the mod set by hash afterwards.
 
+## Preflight (a pack that crashes, or a mod set about to change)
+
+```powershell
+.\Minecraft-Forge.ps1 preflight --instance "<instance folder>"            # exit 1 only when something is predicted to stop the launch
+.\Minecraft-Forge.ps1 preflight --mods-dir "<copy of mods with the change>" --minecraft 1.21.1 --loader-version 21.1.x
+.\Minecraft-Forge.ps1 preflight --instance "<instance folder>" --json     # every row; --all prints every row as text
+```
+
+One read-only pass over `mods/` (class headers, mixin configs, metadata; nothing is extracted or run), about 20 s for
+330 JARs. It reports, in the order the game fails:
+
+| Part | What it reads | Rows |
+|---|---|---|
+| Last launch | the newest `logs/latest.log` and crash reports | the verdict of that launch (crash, mod-loading failure, failed world join with the channel and the first mod frame) and which older crash reports are stale. A failure older than the last change to `mods/` is reported as stale, not blocking |
+| Dependencies | every mod's declared dependencies, nested JARs included, resolved the way the loader does | missing, wrong version, declared incompatible |
+| Mixins | every mixin config and class | `redirect-conflict` (two @Redirect on one call), `overwrite-conflict`, `overwrite-shadowed` (an injector into a method another mod overwrites), `refmap-intermediary` (a Fabric-named refmap in a NeoForge/Forge JAR), `target-missing` (a config whose every target class is absent), `crash-handler-hook` (a mod that hooks the crash handler: expect no crash report) |
+| Links | the `links` check below | member, class and abstract-method gaps between mods, plus `class-not-loaded` |
+
+**Blocking and risk.** A row blocks when the launch cannot survive it: a dependency the loader refuses, an unguarded
+mixin crash, a required config with an intermediary refmap, a class whose supertype no loaded JAR provides, classes
+too new for the instance's Java, or a row the last launch's log confirms. Everything else is risk: `CRASH?` and
+`SKIPPED?` rows are collisions between mixins whose configs have a plugin that may switch one of them off (most
+optimisation mods do exactly that for each other), and link rows fail only when their code runs. A pack that plays
+fine usually carries dozens of risk rows; read them when a crash names one of the two mods.
+
+**Nested JARs the loader does not load.** NeoForge and Forge load a nested JAR only when the parent's
+`META-INF/jarjar/metadata.json` lists it; Fabric and Quilt only when `jars` in the mod JSON lists it. A JAR merged
+for several loaders carries the other loader's nested libraries as dead weight. Measured: a mod extended a Fabric API
+class whose only loaded copy lived inside another mod; when that mod was removed the class still "existed" in a
+merged JAR's Fabric-side nesting and the game died in mod loading with `NoClassDefFoundError`. `class-not-loaded`
+names the class, the supertype and the unloaded copy.
+
+**Working a crash chain.** A pack with many new mods usually has several faults and shows one per launch.
+
+1. `preflight` first; fix every blocking row.
+2. Launch, read the first fault (`preflight` again reads the log for you), disable the JAR it names with the
+   evidence line as the recorded reason, relaunch. Move JARs to the launcher's disabled folder; delete nothing.
+3. Before disabling a library, run `preflight --mods-dir` on a copy without it: `class-not-loaded` and the
+   dependency rows show which mods fall with it.
+4. Stop when the game joins a world, then measure (`guide performance`).
+
+What no static read predicts, from a measured chain: an injector addressed by position (`@At("RETURN")` with an
+`ordinal`) into a loader class. A loader update that adds a `return` moves the position without breaking the
+injection; the mixin applies cleanly and does the wrong thing (a network layer left a placeholder codec in place and
+every world join disconnected with "Failed encoding custom payload"). The log names the mod; the fix is a build of
+that mod for the installed loader, or the previous loader version.
+
 ## Link check (binary compatibility)
 
 Declared version ranges say which versions a mod accepts, not which members it calls. A mod compiled against one release of a library calls exact methods and fields (owner class, name, JVM descriptor). When an update renames or re-signs one of them while every range is still satisfied, `inventory` sees nothing wrong and the game crashes at the first call: `NoSuchMethodError`, `NoSuchFieldError`, `AbstractMethodError` (a class implements an interface that gained or renamed an abstract method) or `NoClassDefFoundError`. Seen: a rendering library's beta renamed one interface method, and a closed-source mod compiled against the previous release crashed on the first entity render.
@@ -58,6 +105,7 @@ Declared version ranges say which versions a mod accepts, not which members it c
 | `missing` | the member exists nowhere in the owner's fully scanned type hierarchy: `NoSuchMethodError` / `NoSuchFieldError` when called |
 | `abstract-missing` | a concrete class implements another JAR's interface without one of its abstract methods: `AbstractMethodError` when called |
 | `class-missing` | a referenced class is absent while another JAR ships classes in that same package: `NoClassDefFoundError` when reached |
+| `class-not-loaded` | a class extends or implements a type whose only copy sits in a nested JAR the loader does not load (see Preflight): `NoClassDefFoundError` when the class loads |
 | `mixin-missing`, `mixin-class-missing` | the same, but only mixin classes make the reference; a mixin config plugin may skip that mixin for other versions of the target mod, so read its rules before acting |
 
 Anything the JARs cannot decide is counted as `unresolved` (with a reason and a few examples), never reported as a problem: a hierarchy that reaches a game, loader or JDK class, a member a mixin aimed at that class declares, or a class in a package no scanned JAR ships (usually optional compatibility code for a mod that is not installed).

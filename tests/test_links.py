@@ -15,19 +15,64 @@ def u2(value):
     return struct.pack(">H", value)
 
 
+class Cls(str):
+    """Annotation class value ('c'), e.g. Cls("Lnet/minecraft/world/entity/Entity;")."""
+
+
 class ClassFile:
-    """Minimal class-file writer: constant pool, header, fields and methods; enough for the link check."""
+    """Minimal class-file writer: constant pool, header, fields and methods; enough for the link check. Methods and
+    the class can carry invisible annotations (dict {"@": "Ltype;", element: value}; str, Cls, int, bool, float,
+    ("Ltype;", "NAME") enum, nested dict and list values) for the mixin scan."""
 
     def __init__(self, name, super_name="java/lang/Object", interfaces=(), access=0x0021):
         self.name, self.super_name, self.interfaces, self.access = name, super_name, tuple(interfaces), access
         self.pool, self.keys = [], {}
         self.fields, self.methods, self.refs, self.mixin = [], [], [], None
+        self.mixin_priority, self.method_annotations = None, {}
 
-    def entry(self, key, payload):
+    def entry(self, key, payload, slots=1):
         if key not in self.keys:
             self.pool.append(payload)
             self.keys[key] = len(self.pool)
+            self.pool.extend([b""] * (slots - 1))  # long and double take two constant-pool slots
         return self.keys[key]
+
+    def integer(self, value):
+        return self.entry(("int", value), b"\x03" + struct.pack(">i", value))
+
+    def double(self, value):
+        return self.entry(("double", value), b"\x06" + struct.pack(">d", value), slots=2)
+
+    def element(self, value):
+        if isinstance(value, Cls):
+            return b"c" + u2(self.utf8(value))
+        if isinstance(value, str):
+            return b"s" + u2(self.utf8(value))
+        if isinstance(value, bool):
+            return b"Z" + u2(self.integer(int(value)))
+        if isinstance(value, int):
+            return b"I" + u2(self.integer(value))
+        if isinstance(value, float):
+            return b"D" + u2(self.double(value))
+        if isinstance(value, tuple):
+            return b"e" + u2(self.utf8(value[0])) + u2(self.utf8(value[1]))
+        if isinstance(value, dict):
+            return b"@" + self.annotation(value)
+        return b"[" + u2(len(value)) + b"".join(self.element(item) for item in value)
+
+    def annotation(self, value):
+        pairs = [(key, item) for key, item in value.items() if key != "@"]
+        return u2(self.utf8(value["@"])) + u2(len(pairs)) + b"".join(u2(self.utf8(key)) + self.element(item) for key, item in pairs)
+
+    def annotations_attribute(self, annotations):
+        body = u2(len(annotations)) + b"".join(self.annotation(item) for item in annotations)
+        return u2(self.utf8("RuntimeInvisibleAnnotations")) + struct.pack(">I", len(body)) + body
+
+    def annotate(self, name, descriptor, *annotations, access=0x0001):
+        """A method carrying annotations (e.g. @Redirect)."""
+        self.methods.append((access, name, descriptor))
+        self.method_annotations[(name, descriptor)] = list(annotations)
+        return self
 
     def utf8(self, text):
         raw = text.encode()
@@ -55,8 +100,9 @@ class ClassFile:
         self.refs.append((9, owner, name, descriptor))
         return self
 
-    def mixin_into(self, *targets):
+    def mixin_into(self, *targets, priority=None):
         self.mixin = targets
+        self.mixin_priority = priority
         return self
 
     def build(self):
@@ -67,19 +113,22 @@ class ClassFile:
         # A Code-like attribute with arbitrary bytes on every method proves the parser skips attributes by length.
         code, constant = self.utf8("Code"), self.utf8("ConstantValue")
         members = [(access, self.utf8(name), self.utf8(descriptor)) for access, name, descriptor in self.fields]
-        methods = [(access, self.utf8(name), self.utf8(descriptor)) for access, name, descriptor in self.methods]
+        methods = []
+        for access, name, descriptor in self.methods:
+            extra = self.method_annotations.get((name, descriptor))
+            methods.append((access, self.utf8(name), self.utf8(descriptor), self.annotations_attribute(extra) if extra else b""))
         attributes = b""
         if self.mixin is not None:
-            annotations, annotation = self.utf8("RuntimeInvisibleAnnotations"), self.utf8("Lorg/spongepowered/asm/mixin/Mixin;")
-            value, targets = self.utf8("value"), [self.utf8(f"L{name};") for name in self.mixin]
-            body = u2(1) + u2(annotation) + u2(1) + u2(value) + b"[" + u2(len(targets)) + b"".join(b"c" + u2(t) for t in targets)
-            attributes = u2(annotations) + struct.pack(">I", len(body)) + body
+            mixin = {"@": "Lorg/spongepowered/asm/mixin/Mixin;", "value": [Cls(f"L{name};") for name in self.mixin]}
+            if self.mixin_priority is not None:
+                mixin["priority"] = self.mixin_priority
+            attributes = self.annotations_attribute([mixin])
         out = b"\xca\xfe\xba\xbe" + u2(0) + u2(65) + u2(len(self.pool) + 1) + b"".join(self.pool)
         out += u2(self.access) + u2(this) + u2(parent) + u2(len(interfaces)) + b"".join(u2(i) for i in interfaces)
         out += u2(len(members)) + b"".join(u2(a) + u2(n) + u2(d) + u2(1) + u2(constant) + struct.pack(">I", 2) + u2(0)
                                            for a, n, d in members)
-        out += u2(len(methods)) + b"".join(u2(a) + u2(n) + u2(d) + u2(1) + u2(code) + struct.pack(">I", 5) + b"\x00\x01\x02\x03\x04"
-                                           for a, n, d in methods)
+        out += u2(len(methods)) + b"".join(u2(a) + u2(n) + u2(d) + u2(2 if extra else 1) + u2(code) + struct.pack(">I", 5)
+                                           + b"\x00\x01\x02\x03\x04" + extra for a, n, d, extra in methods)
         out += u2(1 if attributes else 0) + attributes
         return out
 
@@ -297,6 +346,69 @@ class LinkTests(unittest.TestCase):
         code, output, _ = self.invoke(["inventory", "--instance", str(empty), "--links"])
         self.assertEqual(code, 1)
         self.assertIn("mods folder does not exist", json.loads(output)["links"]["error"])
+
+
+NEOFORGE_TOML = 'modLoader = "javafml"\nloaderVersion = "[1,)"\nlicense = "MIT"\n[[mods]]\nmodId = "{0}"\nversion = "1.0"\n'
+
+
+class NestedLoadability(unittest.TestCase):
+    """Only nested JARs the loader is told about are loaded: FML reads META-INF/jarjar/metadata.json, Fabric/Quilt
+    the `jars` list. A merged multi-loader JAR can carry a whole library under META-INF/jars/ that NeoForge ignores."""
+    setUp, jar, invoke = LinkTests.setUp, LinkTests.jar, LinkTests.invoke
+
+    def lib_bytes(self):
+        path = self.jar("lib.jar", [ClassFile("org/lib/Base").method("reload", "()V"), ClassFile("org/lib/Util").method("help", "()V")],
+                        folder=self.root)
+        return path.read_bytes()
+
+    def user(self):
+        # a class that extends the library type, and another that only calls into it (optional compat code)
+        return [ClassFile("com/example/tips/Listener", "org/lib/Base"),
+                ClassFile("com/example/tips/Compat").call("org/lib/Util", "help", "()V")]
+
+    def test_jarjar_listed_nested_jar_is_loaded(self):
+        listed = json.dumps({"jars": [{"path": "META-INF/jarjar/lib.jar"}]})
+        self.jar("bundle.jar", [], {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("bundle"),
+                                    "META-INF/jarjar/lib.jar": self.lib_bytes(), "META-INF/jarjar/metadata.json": listed})
+        self.jar("tips.jar", self.user(), {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("tips")})
+        result = check_mods_dir(self.mods)
+        self.assertEqual((result["problems"], result["nested_not_loaded"], result["loader_family"]), ([], 0, "fml"))
+        self.assertEqual(result["checked_refs"], 1)
+
+    def test_unlisted_nested_jar_provides_nothing_and_a_subclass_is_class_not_loaded(self):
+        fabric = json.dumps({"schemaVersion": 1, "id": "merged", "version": "1", "jars": [{"file": "META-INF/jars/lib.jar"}]})
+        self.jar("merged.jar", [], {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("merged"), "fabric.mod.json": fabric,
+                                    "META-INF/jars/lib.jar": self.lib_bytes()})
+        self.jar("tips.jar", self.user(), {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("tips")})
+        result = check_mods_dir(self.mods, loader="neoforge")
+        self.assertEqual([(row["kind"], row["from_jar"], row["from_class"], row["owner"], row["owner_jar"]) for row in result["problems"]],
+                         [("class-not-loaded", "tips.jar", "com/example/tips/Listener", "org/lib/Base", "merged.jar!/META-INF/jars/lib.jar")])
+        # the member reference is optional compat code: counted, not a row
+        self.assertEqual(result["unresolved_reasons"], {"only in a nested jar the loader does not load": 1})
+        self.assertEqual(result["nested_not_loaded"], 1)
+        code, output, _ = self.invoke(["links", "--mods-dir", str(self.mods)])
+        self.assertEqual(code, 1)
+        self.assertTrue(output.startswith("CLASS-NOT-LOADED    tips.jar  com/example/tips/Listener extends org/lib/Base"), output)
+        self.assertIn("install the library as a mod, or remove tips.jar", output)
+        # The same JAR under Fabric: its `jars` list loads the library.
+        self.assertEqual(check_mods_dir(self.mods, loader="fabric")["problems"], [])
+
+    def test_fabric_and_quilt_load_only_their_listed_jars(self):
+        self.jar("carrier.jar", [], {"fabric.mod.json": json.dumps({"schemaVersion": 1, "id": "carrier", "version": "1"}),
+                                     "META-INF/jars/lib.jar": self.lib_bytes()})
+        self.jar("tips.jar", self.user(), {"fabric.mod.json": json.dumps({"schemaVersion": 1, "id": "tips", "version": "1"})})
+        result = check_mods_dir(self.mods)  # family inferred from the top-level metadata: fabric
+        self.assertEqual((result["loader_family"], [row["kind"] for row in result["problems"]]), ("fabric", ["class-not-loaded"]))
+        (self.mods / "carrier.jar").unlink()
+        quilt = json.dumps({"schema_version": 1, "quilt_loader": {"id": "carrier", "version": "1", "jars": ["META-INF/jars/lib.jar"]}})
+        self.jar("carrier.jar", [], {"quilt.mod.json": quilt, "META-INF/jars/lib.jar": self.lib_bytes()})
+        self.assertEqual(check_mods_dir(self.mods, loader="quilt")["problems"], [])
+
+    def test_no_loader_evidence_keeps_every_nested_jar(self):
+        self.jar("outer.jar", [], {"META-INF/jars/lib.jar": self.lib_bytes()})
+        self.jar("tips.jar", self.user())
+        result = check_mods_dir(self.mods)
+        self.assertEqual((result["problems"], result["loader_family"], result["nested_not_loaded"]), ([], None, 0))
 
 
 if __name__ == "__main__":

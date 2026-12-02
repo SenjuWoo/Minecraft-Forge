@@ -333,6 +333,22 @@ def parser() -> argparse.ArgumentParser:
     link.add_argument("--java", type=int, help="Java feature version the game runs on (class versions, multi-release JARs); default: "
                       "the instance's Java path, else the Java its Minecraft version requires; 21 for --mods-dir")
     link.add_argument("--json", action="store_true", help="print the full JSON report instead of the summary")
+    flight = commands.add_parser("preflight", help="before launching: FML dependency failures (nested JARs included), mixin collisions "
+                                 "between mods, what ended the last launch, and the link check (read-only)")
+    flight_source = flight.add_mutually_exclusive_group(required=True)
+    flight_source.add_argument("--instance", type=Path, help="instance folder from: instances")
+    flight_source.add_argument("--mods-dir", type=Path, help="any folder of JARs, e.g. a copy of mods/ with a change applied")
+    flight.add_argument("--minecraft", help="Minecraft version for minecraft dependency rows (default: the instance's)")
+    flight.add_argument("--loader-version", help="NeoForge/Forge version for neoforge/forge dependency rows (default: the instance's)")
+    flight.add_argument("--no-links", action="store_true", help="skip the class-file link check (the slow part)")
+    flight.add_argument("--all", action="store_true", help="print every risk row in full (default: a count and the first 5 per kind)")
+    flight.add_argument("--json", action="store_true", help="print the full JSON report instead of the summary")
+    study = commands.add_parser("study", help="measure what finished mods ship before designing your own: per JAR the model cube and "
+                                "bone counts, clips, textures, sounds, particles, mob and goal classes, boss bars, structures "
+                                "(read-only; class headers only, nothing is executed)")
+    study.add_argument("jars", type=Path, nargs="+", help="mod JAR files")
+    study.add_argument("--mobs", type=int, default=6, help="mob rows listed per JAR in the summary (default 6)")
+    study.add_argument("--json", action="store_true", help="print the full JSON report instead of the summary")
     lag = commands.add_parser("lag", help="server tick lag (slow mob AI, crops, machines at high FPS): read Can't-keep-up lines, a spark "
                               "profile, thread dumps and the instance's thread budget; names freezes and their cause (read-only)")
     lag.add_argument("--log", type=Path, help="latest.log, debug.log or a launcher console paste")
@@ -563,6 +579,22 @@ def main(argv=None) -> int:
             else:
                 print("\n".join(summary_lines(result)))
             return 1 if blocking(result) else 0
+        elif args.command == "preflight":
+            from .preflight import preflight, summary_lines as preflight_lines
+            result = preflight(args.instance, args.mods_dir, args.minecraft, args.loader_version, links=not args.no_links)
+            if args.json:
+                emit(result)
+            else:
+                print("\n".join(preflight_lines(result, full=args.all)))
+            return 1 if result["blocking"] else 0
+        elif args.command == "study":
+            from .study import study as study_run, summary_lines as study_lines
+            result = study_run(args.jars)
+            if args.json:
+                emit(result)
+            else:
+                print("\n".join(study_lines(result, args.mobs)))
+            return 1 if any(jar["size_bytes"] is None for jar in result["jars"]) else 0
         elif args.command == "lag":
             from .lag import run as lag_run, summary_lines as lag_lines
             if not (args.log or args.profile or args.dumps or args.instance):

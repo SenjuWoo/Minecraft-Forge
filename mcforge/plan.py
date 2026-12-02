@@ -33,7 +33,8 @@ ROUTES = [
      ["Block models: one rotation axis per cube; entity models: rotate bones, not cubes", "Embed the texture in the .bbmodel before importing"]),
     (("animation", "animated", "geckolib", "keyframe", "physics", "boss fight", "custom model", "character", "companion", "jiggle",
       "spring", "high quality", "detailed"), "character mob (GeckoLib)",
-     ["libs --add geckolib --project PROJECT --version PACK_VERSION", "pipeline PROJECT --mob NAME  (then: python -I asset-pipeline/build_assets.py all --validate)",
+     ["study REFERENCE.jar  (a finished mod of the quality asked for: its cube, clip, attack and boss-bar counts are the budget)",
+      "libs --add geckolib --project PROJECT --version PACK_VERSION", "pipeline PROJECT --mob NAME  (then: python -I asset-pipeline/build_assets.py all --validate)",
       "kit PROJECT geomob --mob NAME", "devshots PROJECT --subject MOD:NAME", "verify PROJECT --client [--scenes a,b]", "devlog PROJECT",
       "guide mobs", "guide api"], "mobs",
      ["Order by risk: blockout and orientation proof, then the mob's defining mechanic in a real client, then final art",
@@ -81,9 +82,20 @@ ROUTES = [
     (("deploy", "install into", "my pack", "atlauncher", "prism", "curseforge", "modrinth app", "instance"), "deploy to an instance",
      ["instances", "deploy PROJECT --instance INSTANCE", "deploy PROJECT --instance INSTANCE --apply"], "launchers",
      ["Close the game first; deploy keeps a backup of any replaced JAR", "Deploying is not a runtime test"]),
+    (("crash on startup", "crashes on startup", "crash at startup", "crashes at startup", "crash on launch", "crashes on launch",
+      "crashing on startup", "crashing on launch", "crash after adding", "crashes after adding", "crashing after adding",
+      "after adding mods", "after adding a mod", "mod loading has failed", "mod loading failed", "mod loading failure",
+      "failed to load mods", "mixin conflict", "redirect conflict", "injection failure", "injection check", "mixin apply",
+      "mixintransformererror", "missing dependency", "missing dependencies", "is not installed", "is incompatible with"),
+     "launch failure", ["preflight --instance INSTANCE  (dependencies incl. nested JARs, mixin collisions, last launch, links)",
+                        "preflight --instance INSTANCE --json", "inventory --instance INSTANCE --output NEW_FILE"], "launchers",
+     ["FML fails a launch on every dependency problem at once; nested (jar-in-jar) mods provide dependencies too",
+      "A crash report older than logs/latest.log belongs to an earlier launch: the log holds the newest failure",
+      "Two @Redirect of one call: the lower priority one (either at equal priority) is skipped and fails its require check",
+      "Remove one of two colliding mods, or switch the mixin off in its owner's config (Lithium: config/lithium.properties)"]),
     (("crash", "log", "broken pack", "won't start", "nosuchmethoderror", "abstractmethoderror", "noclassdeffounderror",
       "updated a mod", "mod update"), "pack diagnosis",
-     ["instances", "inventory --instance INSTANCE --output NEW_FILE", "links --instance INSTANCE"], "workflow",
+     ["instances", "preflight --instance INSTANCE", "inventory --instance INSTANCE --output NEW_FILE", "links --instance INSTANCE"], "workflow",
      ["Read the matching crash report and debug.log; a named class is not proof of the culprit",
       "Satisfied version ranges are not binary compatibility: run links after every mod update, before launching"]),
     (("backport", "newer version content", "content from a newer", "newer minecraft content", "content of a newer",
@@ -117,7 +129,11 @@ ROUTES = [
      ["Another Minecraft version is a port: new template, new API, new tests", "Update candidates are not compatibility proof"]),
 ]
 MISSING_MODELS = "resource pack models the game cannot read"
-PACK_FIXES = {MISSING_MODELS, "silent exit while loading", "server tick lag"}
+LAUNCH_FAILURE = "launch failure"
+PACK_FIXES = {MISSING_MODELS, "silent exit while loading", "server tick lag", LAUNCH_FAILURE}
+# "make a mod that ..." names something to build: symptom words in it do not turn the request into a pack fix.
+BUILD_INTENT = re.compile(r"\b(?:create|make|build|write|code|develop)\b(?:\s+\w+){0,4}?\s+(?:new\s+)?(?:\w+\s+)?mod\b"
+                          r"|\bnew (?:neoforge |fabric |forge )?mod\b")
 LOADER_WORDS = {"neoforge": "neoforge", "neo forge": "neoforge", "fabric": "fabric", "quilt": "fabric", "forge": "forge"}
 
 
@@ -143,6 +159,8 @@ def plan(request: str) -> dict:
             and not any(route["route"] == MISSING_MODELS for route in matched):
         matched += [{"route": label, "commands": commands, "guide": guide, "pitfalls": pitfalls}
                     for _, label, commands, guide, pitfalls in ROUTES if label == MISSING_MODELS]
+    if BUILD_INTENT.search(text):
+        matched = [route for route in matched if route["route"] != LAUNCH_FAILURE]
     # Fixing an existing pack needs no new project: drop routes that only matched words like "block" or
     # "resource pack" (creating a pack) in the symptom.
     if any(route["route"] in PACK_FIXES for route in matched):

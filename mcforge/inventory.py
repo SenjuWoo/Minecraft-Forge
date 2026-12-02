@@ -47,11 +47,7 @@ def _manifest(data: bytes) -> dict:
 def inspect_jar(path: Path, hash_file: bool = False) -> dict:
     """Inspect bounded metadata, never extract or execute an installed mod."""
     path = Path(path)
-    result = {
-        "path": str(path), "file": path.name, "size_bytes": None,
-        "metadata": [], "mods": [], "dependencies": [], "nested_jars": [],
-        "mixins": [], "foreign_fabric_only": False, "errors": [],
-    }
+    result = new_result(str(path), path.name)
     try:
         result["size_bytes"] = path.stat().st_size
         if result["size_bytes"] > MAX_ARCHIVE_BYTES:
@@ -60,102 +56,115 @@ def inspect_jar(path: Path, hash_file: bool = False) -> dict:
             with path.open("rb") as handle:
                 result["sha256"] = hashlib.file_digest(handle, "sha256").hexdigest()
         with zipfile.ZipFile(path) as archive:
-            if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
-                raise ValueError("archive has too many entries")
-            names = archive.namelist()
-            expected = ["META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json", "quilt.mod.json"]
-            result["metadata"] = [name for name in expected if name in names]
-            manifest = {}
-            if "META-INF/MANIFEST.MF" in names:
-                try:
-                    manifest = _manifest(_zip_read(archive, "META-INF/MANIFEST.MF"))
-                except (ValueError, OSError, RuntimeError, zlib.error, zipfile.BadZipFile) as error:
-                    result["errors"].append(str(error))
-            preferred = next((name for name in expected[:2] if name in names), None)
-            # A multi-loader library may carry only fabric.mod.json and still be a (Neo)Forge library: FML reads the
-            # manifest's FMLModType or a loader service (locator) instead of a mods.toml.
-            native = sorted(name for name in names if name.startswith(("META-INF/services/net.neoforged.", "META-INF/services/net.minecraftforge.")))
-            if manifest.get("FMLModType") or native:
-                result["fml"] = {"mod_type": manifest.get("FMLModType"), "services": native}
-            result["foreign_fabric_only"] = "fabric.mod.json" in names and preferred is None and "fml" not in result
-            for name in result["metadata"]:
-                if names.count(name) > 1:
-                    result["errors"].append(f"duplicate archive entry: {name}")
-                    continue
-                try:
-                    raw = _zip_read(archive, name).decode("utf-8-sig")
-                    data = json.loads(raw) if name.endswith(".json") else tomllib.loads(raw)
-                    if not isinstance(data, dict):
-                        raise ValueError("metadata root must be an object")
-                    if name.endswith(".toml"):
-                        if name != preferred:
-                            continue
-                        for mod in data.get("mods", []):
-                            if not isinstance(mod, dict) or not isinstance(mod.get("modId"), str):
-                                raise ValueError("mods entries require modId")
-                            version = mod.get("version")
-                            if version == "${file.jarVersion}":
-                                version = manifest.get("Implementation-Version", version)
-                            result["mods"].append({
-                                "mod_id": mod["modId"], "version": version,
-                                "name": mod.get("displayName"), "side": None,
-                                "description": str(mod.get("description", ""))[:1000],
-                            })
-                        dependencies = data.get("dependencies", {})
-                        if not isinstance(dependencies, dict):
-                            raise ValueError("dependencies must be a table")
-                        for owner, declarations in dependencies.items():
-                            if not isinstance(declarations, list):
-                                raise ValueError(f"dependencies.{owner} must be an array")
-                            for dependency in declarations:
-                                if not isinstance(dependency, dict):
-                                    raise ValueError("dependency must be a table")
-                                result["dependencies"].append({
-                                    "owner": owner, "mod_id": dependency.get("modId"),
-                                    "type": dependency.get("type", ("required" if dependency["mandatory"] else "optional") if "mandatory" in dependency else None),
-                                    "version_range": dependency.get("versionRange"),
-                                    "side": dependency.get("side"), "ordering": dependency.get("ordering"),
-                                })
-                        result["mixins"].extend(entry.get("config") for entry in data.get("mixins", []) if isinstance(entry, dict) and entry.get("config"))
-                    elif preferred is None and name == "quilt.mod.json":
-                        loader = data.get("quilt_loader") or {}
-                        if "fabric.mod.json" in names:
-                            continue
-                        if not isinstance(loader.get("id"), str):
-                            raise ValueError("Quilt metadata requires quilt_loader.id")
-                        result["mods"].append({"mod_id": loader["id"], "version": loader.get("version"),
-                                               "name": (loader.get("metadata") or {}).get("name"), "side": None,
-                                               "description": str((loader.get("metadata") or {}).get("description", ""))[:1000]})
-                    elif preferred is None:
-                        if not isinstance(data.get("id"), str):
-                            raise ValueError("Fabric metadata requires id")
-                        result["mods"].append({
-                            "mod_id": data["id"], "version": data.get("version"),
-                            "name": data.get("name"), "side": data.get("environment", "*"),
-                            "description": str(data.get("description", ""))[:1000],
-                        })
-                        for key in ("depends", "recommends", "suggests", "breaks", "conflicts"):
-                            for dependency, constraint in data.get(key, {}).items():
-                                result["dependencies"].append({"owner": data["id"], "mod_id": dependency, "type": key, "version_range": constraint, "side": None, "ordering": None})
-                        result["mixins"].extend(entry if isinstance(entry, str) else entry.get("config") for entry in data.get("mixins", []) if isinstance(entry, (str, dict)))
-                except (ValueError, UnicodeError, OSError, RuntimeError, TypeError, AttributeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile) as error:
-                    result["errors"].append(f"{name}: {error}")
-            jarjar = "META-INF/jarjar/metadata.json"
-            if jarjar in names:
-                try:
-                    data = json.loads(_zip_read(archive, jarjar))
-                    entries = data.get("jars", [])
-                    if not isinstance(entries, list):
-                        raise ValueError("jars must be an array")
-                    for entry in entries:
-                        if not isinstance(entry, dict):
-                            raise ValueError("nested JAR descriptor must be an object")
-                        result["nested_jars"].append({key: entry.get(key) for key in ("path", "identifier", "version")})
-                except (ValueError, UnicodeError, OSError, RuntimeError, TypeError, AttributeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile) as error:
-                    result["errors"].append(f"{jarjar}: {error}")
+            read_metadata(archive, result)
     except (OSError, ValueError, RuntimeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile, zipfile.LargeZipFile) as error:
         result["errors"].append(str(error))
     return result
+
+
+def new_result(label: str, file: str) -> dict:
+    return {"path": label, "file": file, "size_bytes": None, "metadata": [], "mods": [], "dependencies": [], "nested_jars": [],
+            "mixins": [], "foreign_fabric_only": False, "errors": []}
+
+
+def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
+    """Fill result (new_result shape) from an open archive: a JAR on disk or a nested JAR read into memory.
+    Returns the parsed manifest. Raises for an archive that cannot be inspected at all."""
+    if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
+        raise ValueError("archive has too many entries")
+    names = archive.namelist()
+    expected = ["META-INF/neoforge.mods.toml", "META-INF/mods.toml", "fabric.mod.json", "quilt.mod.json"]
+    result["metadata"] = [name for name in expected if name in names]
+    manifest = {}
+    if "META-INF/MANIFEST.MF" in names:
+        try:
+            manifest = _manifest(_zip_read(archive, "META-INF/MANIFEST.MF"))
+        except (ValueError, OSError, RuntimeError, zlib.error, zipfile.BadZipFile) as error:
+            result["errors"].append(str(error))
+    preferred = next((name for name in expected[:2] if name in names), None)
+    # A multi-loader library may carry only fabric.mod.json and still be a (Neo)Forge library: FML reads the
+    # manifest's FMLModType or a loader service (locator) instead of a mods.toml.
+    native = sorted(name for name in names if name.startswith(("META-INF/services/net.neoforged.", "META-INF/services/net.minecraftforge.")))
+    if manifest.get("FMLModType") or native:
+        result["fml"] = {"mod_type": manifest.get("FMLModType"), "services": native}
+    result["foreign_fabric_only"] = "fabric.mod.json" in names and preferred is None and "fml" not in result
+    for name in result["metadata"]:
+        if names.count(name) > 1:
+            result["errors"].append(f"duplicate archive entry: {name}")
+            continue
+        try:
+            raw = _zip_read(archive, name).decode("utf-8-sig")
+            data = json.loads(raw) if name.endswith(".json") else tomllib.loads(raw)
+            if not isinstance(data, dict):
+                raise ValueError("metadata root must be an object")
+            if name.endswith(".toml"):
+                if name != preferred:
+                    continue
+                for mod in data.get("mods", []):
+                    if not isinstance(mod, dict) or not isinstance(mod.get("modId"), str):
+                        raise ValueError("mods entries require modId")
+                    version = mod.get("version")
+                    if version == "${file.jarVersion}":
+                        version = manifest.get("Implementation-Version", version)
+                    result["mods"].append({
+                        "mod_id": mod["modId"], "version": version,
+                        "name": mod.get("displayName"), "side": None,
+                        "description": str(mod.get("description", ""))[:1000],
+                    })
+                dependencies = data.get("dependencies", {})
+                if not isinstance(dependencies, dict):
+                    raise ValueError("dependencies must be a table")
+                for owner, declarations in dependencies.items():
+                    if not isinstance(declarations, list):
+                        raise ValueError(f"dependencies.{owner} must be an array")
+                    for dependency in declarations:
+                        if not isinstance(dependency, dict):
+                            raise ValueError("dependency must be a table")
+                        result["dependencies"].append({
+                            "owner": owner, "mod_id": dependency.get("modId"),
+                            "type": dependency.get("type", ("required" if dependency["mandatory"] else "optional") if "mandatory" in dependency else None),
+                            "version_range": dependency.get("versionRange"),
+                            "side": dependency.get("side"), "ordering": dependency.get("ordering"),
+                            **({"reason": str(dependency["reason"])[:400]} if dependency.get("reason") else {}),
+                        })
+                result["mixins"].extend(entry.get("config") for entry in data.get("mixins", []) if isinstance(entry, dict) and entry.get("config"))
+            elif preferred is None and name == "quilt.mod.json":
+                loader = data.get("quilt_loader") or {}
+                if "fabric.mod.json" in names:
+                    continue
+                if not isinstance(loader.get("id"), str):
+                    raise ValueError("Quilt metadata requires quilt_loader.id")
+                result["mods"].append({"mod_id": loader["id"], "version": loader.get("version"),
+                                       "name": (loader.get("metadata") or {}).get("name"), "side": None,
+                                       "description": str((loader.get("metadata") or {}).get("description", ""))[:1000]})
+            elif preferred is None:
+                if not isinstance(data.get("id"), str):
+                    raise ValueError("Fabric metadata requires id")
+                result["mods"].append({
+                    "mod_id": data["id"], "version": data.get("version"),
+                    "name": data.get("name"), "side": data.get("environment", "*"),
+                    "description": str(data.get("description", ""))[:1000],
+                })
+                for key in ("depends", "recommends", "suggests", "breaks", "conflicts"):
+                    for dependency, constraint in data.get(key, {}).items():
+                        result["dependencies"].append({"owner": data["id"], "mod_id": dependency, "type": key, "version_range": constraint, "side": None, "ordering": None})
+                result["mixins"].extend(entry if isinstance(entry, str) else entry.get("config") for entry in data.get("mixins", []) if isinstance(entry, (str, dict)))
+        except (ValueError, UnicodeError, OSError, RuntimeError, TypeError, AttributeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile) as error:
+            result["errors"].append(f"{name}: {error}")
+    jarjar = "META-INF/jarjar/metadata.json"
+    if jarjar in names:
+        try:
+            data = json.loads(_zip_read(archive, jarjar))
+            entries = data.get("jars", [])
+            if not isinstance(entries, list):
+                raise ValueError("jars must be an array")
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    raise ValueError("nested JAR descriptor must be an object")
+                result["nested_jars"].append({key: entry.get(key) for key in ("path", "identifier", "version")})
+        except (ValueError, UnicodeError, OSError, RuntimeError, TypeError, AttributeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile) as error:
+            result["errors"].append(f"{jarjar}: {error}")
+    return manifest
 
 
 def _instance_summary(instance: Path) -> dict:
@@ -227,9 +236,18 @@ def inventory(instance: Path, hash_files: bool = False) -> dict:
             providers.setdefault(mod_id, []).append(jar["file"])
     result["duplicates"] = [{"mod_id": mod_id, "files": files} for mod_id, files in sorted(providers.items()) if len(files) > 1]
     result["foreign_fabric_only"] = [jar["file"] for jar in result["enabled"] if jar["foreign_fabric_only"]]
-    result["dependency_problems"] = dependency_problems(result["enabled"])
+    platform = {"loader": (result.get("loader") or {}).get("type"), "loader_version": (result.get("loader") or {}).get("version"),
+                "minecraft": result.get("minecraft")}
+    result["dependency_problems"] = dependency_problems(result["enabled"], platform)
     result["deployed_missing"] = deployed_missing(instance, result["enabled"])
     result["crashes"] = _crashes(instance)
+    from .preflight import last_launch
+    result["last_launch"] = last_launch(instance)
+    # A report older than the log that does not describe the log's failure belongs to an earlier launch.
+    failed = result["last_launch"] and result["last_launch"]["kind"] not in ("clean", "unknown")
+    for crash in result["crashes"]:
+        if failed and crash["file"] in result["last_launch"]["stale_reports"]:
+            crash["stale"] = True
     return result
 
 
@@ -243,29 +261,10 @@ def deployed_missing(game_dir: Path, jars: list[dict]) -> list[dict]:
     return [{"mod_id": mod_id, **entry} for mod_id, entry in sorted(ledger.items()) if mod_id not in present]
 
 
-def dependency_problems(jars: list[dict]) -> list[dict]:
-    """Required (Neo)Forge dependencies that no enabled JAR provides, or whose installed version is outside the
-    declared range. A dependency a JAR may ship inside itself (jar-in-jar name match) is reported as "nested?"."""
-    from .launchers import PLATFORM_IDS, version_in_range
-    versions = {}
-    for jar in jars:
-        for mod in jar["mods"]:
-            versions.setdefault(mod["mod_id"], mod["version"])
-    # jar-in-jar files and library JARs without mod metadata provide ids we cannot read cheaply: match by file name
-    squash = lambda text: re.sub(r"[^a-z0-9]", "", str(text).lower())
-    nested = " ".join(squash(name) for jar in jars for name in [*jar.get("nested_jars", []), *([jar["file"]] if not jar["mods"] else [])])
-    problems = []
-    for jar in jars:
-        for dependency in jar["dependencies"]:
-            mod_id = dependency.get("mod_id")
-            if dependency.get("type") != "required" or not mod_id or mod_id in PLATFORM_IDS:
-                continue
-            if mod_id not in versions:
-                status = "nested?" if squash(mod_id) in nested else "missing"
-            elif version_in_range(versions[mod_id], dependency.get("version_range")) is False:
-                status = "outside_range"
-            else:
-                continue
-            problems.append({"jar": jar["file"], "needs": mod_id, "version_range": dependency.get("version_range"),
-                             "installed": versions.get(mod_id), "side": dependency.get("side"), "status": status})
-    return problems
+def dependency_problems(jars: list[dict], platform: dict | None = None, side: str = "client") -> list[dict]:
+    """Dependency rows of the loader's own check (preflight.resolve_dependencies) for inspected JARs: required mods
+    nobody provides (nested JARs read, not guessed), versions outside the declared range (minecraft and the loader
+    included when the platform versions are known), incompatible and discouraged mods. "nested?" remains only for a
+    nested archive that could not be read."""
+    from .preflight import resolve_dependencies
+    return resolve_dependencies([jar["path"] for jar in jars], platform, side)

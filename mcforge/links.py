@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+import struct
 import time
 import zipfile
 import zlib
@@ -41,7 +42,9 @@ PLATFORM_PREFIXES = ("java/", "javax/", "jdk/", "sun/", "net/minecraft/", "com/m
 MIXIN_ANNOTATION = b"Lorg/spongepowered/asm/mixin/Mixin;"
 # mixin-*: only mixin classes make the reference. A mixin config plugin may drop such a mixin when the target mod
 # version does not match, but nothing in the JARs proves that, so they count as problems too.
-BLOCKING = ("missing", "abstract-missing", "class-missing", "mixin-missing", "mixin-class-missing")
+BLOCKING = ("class-not-loaded", "missing", "abstract-missing", "class-missing", "mixin-missing", "mixin-class-missing")
+# A class whose owner is defined only inside nested JARs the loader never loads (see nested_listing).
+NOT_LOADED = "only in a nested jar the loader does not load"
 
 # A corrupt entry or nested JAR is recorded and skipped; it never aborts the scan of the other JARs.
 READ_ERRORS = (ValueError, OSError, EOFError, zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error)
@@ -91,60 +94,72 @@ def _skip_attributes(data, pos):
     return pos
 
 
+def _pool(data: bytes):
+    """Read the constant pool once: (text(index), class_name(index), name-and-type {index: (name, descriptor)},
+    member references [(tag, owner, name-and-type)], numeric constants {index: (tag, position)}, end position)."""
+    if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
+        raise ValueError("not a class file")
+    count = _u2(data, 8)
+    utf = [None] * count
+    classes = [0] * count
+    nat = {}
+    member_refs = []
+    numbers = {}
+    pos, i = 10, 1
+    while i < count:
+        tag = data[pos]
+        if tag == 1:
+            size = _u2(data, pos + 1)
+            utf[i] = data[pos + 3:pos + 3 + size]
+            pos += 3 + size
+        elif tag == 7:
+            classes[i] = _u2(data, pos + 1)
+            pos += 3
+        elif tag in (9, 10, 11):
+            member_refs.append((tag, _u2(data, pos + 1), _u2(data, pos + 3)))
+            pos += 5
+        elif tag == 12:
+            nat[i] = (_u2(data, pos + 1), _u2(data, pos + 3))
+            pos += 5
+        elif tag in (3, 4):
+            numbers[i] = (tag, pos)  # annotation values (ordinal, require, priority) live here
+            pos += 5
+        elif tag in (17, 18):
+            pos += 5
+        elif tag in (5, 6):
+            numbers[i] = (tag, pos)
+            pos += 9
+            i += 1  # long and double take two constant-pool slots
+        elif tag in (8, 16, 19, 20):
+            pos += 3
+        elif tag == 15:
+            pos += 4
+        else:
+            raise ValueError(f"unknown constant-pool tag {tag} at entry {i}")
+        i += 1
+    decoded = {}
+
+    def text(index):
+        value = decoded.get(index)
+        if value is None:
+            raw = utf[index]
+            if raw is None:
+                raise ValueError(f"constant-pool entry {index} is not UTF-8")
+            value = decoded[index] = raw.decode("utf-8", "replace")
+        return value
+
+    def class_name(index):
+        return text(classes[index]) if index else None
+
+    return text, class_name, nat, member_refs, numbers, pos
+
+
 def parse_class(data: bytes):
     """Return (name, access, super, interfaces, methods {(name, descriptor): access}, fields {(name, descriptor)},
     @Mixin targets or None, member references to non-platform owners) from the class header, constant pool, fields
     and methods tables and the class annotations of a mixin. Code and other attributes are skipped, never interpreted."""
-    if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
-        raise ValueError("not a class file")
     try:
-        count = _u2(data, 8)
-        utf = [None] * count
-        classes = [0] * count
-        nat = {}
-        member_refs = []
-        pos, i = 10, 1
-        while i < count:
-            tag = data[pos]
-            if tag == 1:
-                size = _u2(data, pos + 1)
-                utf[i] = data[pos + 3:pos + 3 + size]
-                pos += 3 + size
-            elif tag == 7:
-                classes[i] = _u2(data, pos + 1)
-                pos += 3
-            elif tag in (9, 10, 11):
-                member_refs.append((tag, _u2(data, pos + 1), _u2(data, pos + 3)))
-                pos += 5
-            elif tag == 12:
-                nat[i] = (_u2(data, pos + 1), _u2(data, pos + 3))
-                pos += 5
-            elif tag in (3, 4, 17, 18):
-                pos += 5
-            elif tag in (5, 6):
-                pos += 9
-                i += 1  # long and double take two constant-pool slots
-            elif tag in (8, 16, 19, 20):
-                pos += 3
-            elif tag == 15:
-                pos += 4
-            else:
-                raise ValueError(f"unknown constant-pool tag {tag} at entry {i}")
-            i += 1
-        decoded = {}
-
-        def text(index):
-            value = decoded.get(index)
-            if value is None:
-                raw = utf[index]
-                if raw is None:
-                    raise ValueError(f"constant-pool entry {index} is not UTF-8")
-                value = decoded[index] = raw.decode("utf-8", "replace")
-            return value
-
-        def class_name(index):
-            return text(classes[index]) if index else None
-
+        text, class_name, nat, member_refs, numbers, pos = _pool(data)
         access = _u2(data, pos)
         name = class_name(_u2(data, pos + 2))
         super_name = class_name(_u2(data, pos + 4))
@@ -165,7 +180,7 @@ def parse_class(data: bytes):
             pos = _skip_attributes(data, pos + 6)
         if pos > len(data):
             raise ValueError("truncated class file")
-        targets = _mixin_targets(data, pos, text) if MIXIN_ANNOTATION in data else None
+        targets = _mixin_targets(data, pos, text, numbers) if MIXIN_ANNOTATION in data else None
         refs = []
         for tag, owner_index, nat_index in member_refs:
             owner = class_name(owner_index)
@@ -178,42 +193,52 @@ def parse_class(data: bytes):
     return name, access, super_name, interfaces, methods, fields, targets, refs
 
 
-def _element(data, pos, text, out):
-    """Skip one annotation element_value; collect class ('c') and string ('s') constants into out."""
+def _number(data, numbers, index):
+    tag, pos = numbers[index]
+    if tag == 3:
+        return int.from_bytes(data[pos + 1:pos + 5], "big", signed=True)
+    if tag == 5:
+        return int.from_bytes(data[pos + 1:pos + 9], "big", signed=True)
+    return struct.unpack(">f" if tag == 4 else ">d", data[pos + 1:pos + (5 if tag == 4 else 9)])[0]
+
+
+def _element(data, pos, text, numbers):
+    """One annotation element_value -> (value, next position). Strings and class descriptors ('c', e.g.
+    "Lpkg/Cls;") are str, numbers int/float, booleans bool, enums "Ltype;.NAME", nested annotations dicts, arrays lists."""
     tag = data[pos]
     if tag in (0x73, 0x63):  # 's', 'c'
-        out.append(text(_u2(data, pos + 1)))
-        return pos + 3
-    if tag in b"BCDFIJSZ":
-        return pos + 3
+        return text(_u2(data, pos + 1)), pos + 3
+    if tag in b"BCIJSZDF":
+        value = _number(data, numbers, _u2(data, pos + 1))
+        return (bool(value) if tag == 0x5A else value), pos + 3
     if tag == 0x65:  # 'e'
-        return pos + 5
+        return f"{text(_u2(data, pos + 1))}.{text(_u2(data, pos + 3))}", pos + 5
     if tag == 0x40:  # '@'
-        return _annotation(data, pos + 1, text, None)
+        return _annotation(data, pos + 1, text, numbers)
     if tag == 0x5B:  # '['
         count = _u2(data, pos + 1)
         pos += 3
+        values = []
         for _ in range(count):
-            pos = _element(data, pos, text, out)
-        return pos
+            value, pos = _element(data, pos, text, numbers)
+            values.append(value)
+        return values, pos
     raise ValueError(f"unknown annotation element tag {tag}")
 
 
-def _annotation(data, pos, text, found):
-    kind = text(_u2(data, pos))
+def _annotation(data, pos, text, numbers):
+    """One annotation -> ({"@": type descriptor, element: value, ...}, next position)."""
+    found = {"@": text(_u2(data, pos))}
     pairs = _u2(data, pos + 2)
     pos += 4
     for _ in range(pairs):
         key = text(_u2(data, pos))
-        values = []
-        pos = _element(data, pos + 2, text, values)
-        if found is not None and kind == "Lorg/spongepowered/asm/mixin/Mixin;" and key in ("value", "targets"):
-            found.extend(values)
-    return pos
+        found[key], pos = _element(data, pos + 2, text, numbers)
+    return found, pos
 
 
-def _mixin_targets(data, pos, text) -> tuple:
-    """Target classes named by the class's @Mixin annotation (value = classes, targets = names)."""
+def _annotations(data, pos, text, numbers) -> tuple[list[dict], int]:
+    """Visible and invisible annotations of one attributes table (class, field or method) -> (list, end position)."""
     found = []
     count = _u2(data, pos)
     pos += 2
@@ -223,14 +248,66 @@ def _mixin_targets(data, pos, text) -> tuple:
         if name in ("RuntimeInvisibleAnnotations", "RuntimeVisibleAnnotations"):
             cursor = pos + 8
             for _ in range(_u2(data, pos + 6)):
-                cursor = _annotation(data, cursor, text, found)
+                annotation, cursor = _annotation(data, cursor, text, numbers)
+                found.append(annotation)
         pos = end
+    return found, pos
+
+
+def _as_list(value) -> list:
+    return value if isinstance(value, list) else [] if value is None else [value]
+
+
+def _mixin_targets(data, pos, text, numbers) -> tuple:
+    """Target classes named by the class's @Mixin annotation (value = classes, targets = names)."""
+    return _targets_of(_annotations(data, pos, text, numbers)[0])
+
+
+def _targets_of(annotations: list[dict]) -> tuple:
     targets = []
-    for value in found:
-        if value.startswith("L") and value.endswith(";"):
-            value = value[1:-1]
-        targets.append(value.replace(".", "/"))
+    for annotation in annotations:
+        if annotation["@"] != "Lorg/spongepowered/asm/mixin/Mixin;":
+            continue
+        for value in _as_list(annotation.get("value")) + _as_list(annotation.get("targets")):
+            if not isinstance(value, str):
+                continue
+            if value.startswith("L") and value.endswith(";"):
+                value = value[1:-1]
+            targets.append(value.replace(".", "/"))
     return tuple(targets)
+
+
+def parse_mixin(data: bytes) -> dict:
+    """Mixin detail for one class: {name, targets, priority (from @Mixin, None when absent), methods: [{name,
+    descriptor, annotations}]}. Same constant-pool reader as parse_class; only used for classes a mixin config lists."""
+    try:
+        text, class_name, _, _, numbers, pos = _pool(data)
+        name = class_name(_u2(data, pos + 2))
+        pos += 6
+        pos += 2 + 2 * _u2(data, pos)  # interfaces
+        field_count = _u2(data, pos)
+        pos += 2
+        for _ in range(field_count):
+            pos = _skip_attributes(data, pos + 6)
+        methods = []
+        method_count = _u2(data, pos)
+        pos += 2
+        for _ in range(method_count):
+            member, descriptor = text(_u2(data, pos + 2)), text(_u2(data, pos + 4))
+            annotations, pos = _annotations(data, pos + 6, text, numbers)
+            if annotations:
+                methods.append({"name": member, "descriptor": descriptor, "annotations": annotations})
+        if pos > len(data):
+            raise ValueError("truncated class file")
+        priority = None
+        annotations = _annotations(data, pos, text, numbers)[0]
+        for annotation in annotations:
+            if annotation["@"] == "Lorg/spongepowered/asm/mixin/Mixin;":
+                priority = annotation.get("priority")
+        targets = list(_targets_of(annotations))
+    except (IndexError, KeyError, struct.error) as error:
+        raise ValueError(f"truncated or inconsistent class file ({type(error).__name__})") from None
+    return {"name": name, "targets": targets, "priority": priority, "methods": methods}
 
 
 def _bounded_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
@@ -260,22 +337,51 @@ class _Scanner:
         self.packages: dict[str, set[int]] = {}
         # target class -> (name, descriptor) of members that mixins aimed at it declare (and may add at runtime)
         self.mixin_members: dict[str, set[tuple[str, str]]] = {}
+        self.mixin_entries: list[tuple[int, tuple, set]] = []  # (jar, targets, members) before loadability is known
         self.errors: list[str] = []
         self.error_total = 0
         self.classes = 0
+        # Per JAR: the JAR that contains it (None at top level), its path inside that JAR, and the nested paths it
+        # lists for the loader (nested_listing). votes: which loader family the top-level JARs carry metadata for.
+        self.parent: list[int | None] = []
+        self.entry: list[str | None] = []
+        self.listing: list[dict | None] = []
+        self.votes = {"fml": 0, "fabric": 0}
 
     def error(self, text: str):
         self.error_total += 1
         if len(self.errors) < MAX_ERRORS:
             self.errors.append(text)
 
-    def scan(self, archive: zipfile.ZipFile, label: str, depth: int = 0):
+    def loadable(self, family: str | None) -> list[bool]:
+        """Per JAR: does the loader load it? Top-level JARs always; a nested JAR only when its parent is loaded and
+        lists its path for that loader family. No known family: every JAR (the historical behaviour)."""
+        result: list[bool] = []
+        for jar in range(len(self.jars)):
+            parent = self.parent[jar]
+            if parent is None or family is None:
+                result.append(True)
+            else:
+                listing = self.listing[parent] or {}
+                result.append(result[parent] and self.entry[jar] in listing.get(family, ()))
+        return result
+
+    def scan(self, archive: zipfile.ZipFile, label: str, depth: int = 0, parent: int | None = None, entry: str | None = None):
         entries = archive.infolist()
         if len(entries) > MAX_ARCHIVE_ENTRIES:
             raise ValueError("archive exceeds entry inspection limit")
         jar = len(self.jars)
         self.jars.append(label)
         self.refs.append({})
+        self.parent.append(parent)
+        self.entry.append(entry)
+        self.listing.append(None)
+        if depth == 0:
+            names = {info.filename for info in entries}
+            if names & {"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}:
+                self.votes["fml"] += 1
+            elif names & {"fabric.mod.json", "quilt.mod.json"}:
+                self.votes["fabric"] += 1
         chosen: dict[str, tuple[int, zipfile.ZipInfo]] = {}
         nested = []
         for info in entries:
@@ -319,10 +425,7 @@ class _Scanner:
                     row["major"], row["example"] = major, name
             mixin = targets is not None
             if mixin:
-                for target in targets:
-                    members = self.mixin_members.setdefault(target, set())
-                    members.update(methods)
-                    members.update(fields)
+                self.mixin_entries.append((jar, tuple(targets), set(methods) | set(fields)))
             self.index.setdefault(name, []).append(ClassInfo(jar, access, super_name, interfaces, methods, fields, mixin))
             self.prefixes.setdefault(_prefix(name), set()).add(jar)
             self.packages.setdefault(name.rpartition("/")[0], set()).add(jar)
@@ -336,11 +439,13 @@ class _Scanner:
                         seen[1], seen[2] = name, False
         if label in self.too_new:
             self.too_new[label].update(_load_paths(archive))
+        if nested:
+            self.listing[jar] = nested_listing(archive)
         for info in nested:
             child = f"{label}!/{info.filename}"
             try:
                 with zipfile.ZipFile(io.BytesIO(_bounded_member(archive, info, MAX_NESTED_BYTES))) as inner:
-                    self.scan(inner, child, depth + 1)
+                    self.scan(inner, child, depth + 1, jar, info.filename)
             except READ_ERRORS as error:
                 self.error(f"{child}: {error}")
 
@@ -350,6 +455,44 @@ def _read_text(archive: zipfile.ZipFile, name: str) -> str | None:
         return _bounded_member(archive, archive.getinfo(name), 1024 * 1024).decode("utf-8", "replace")
     except (KeyError, *READ_ERRORS):
         return None
+
+
+def _json(archive: zipfile.ZipFile, name: str):
+    import json
+    text = _read_text(archive, name)
+    try:
+        return json.loads(text.lstrip("\ufeff")) if text else None
+    except ValueError:
+        return None
+
+
+def nested_listing(archive: zipfile.ZipFile) -> dict:
+    """Nested JAR paths a JAR asks its loader to load. FML (NeoForge, Forge) loads only what
+    META-INF/jarjar/metadata.json lists; Fabric only fabric.mod.json `jars` ([{"file": path}]), Quilt only
+    quilt.mod.json quilt_loader.jars (paths or {"file": path}; Quilt also honours fabric.mod.json). Anything else
+    under META-INF/jarjar/ or META-INF/jars/ is dead weight to that loader: a merged multi-loader JAR can carry a
+    whole Fabric API there that NeoForge never loads."""
+    listing = {"fml": set(), "fabric": set()}
+    data = _json(archive, "META-INF/jarjar/metadata.json")
+    for item in (data.get("jars") if isinstance(data, dict) else None) or ():
+        if isinstance(item, dict) and isinstance(item.get("path"), str):
+            listing["fml"].add(item["path"])
+    fabric = _json(archive, "fabric.mod.json")
+    quilt = _json(archive, "quilt.mod.json")
+    quilt_loader = quilt.get("quilt_loader") if isinstance(quilt, dict) else None
+    lists = [fabric.get("jars") if isinstance(fabric, dict) else None,
+             quilt_loader.get("jars") if isinstance(quilt_loader, dict) else None]
+    for items in lists:
+        for item in items if isinstance(items, list) else ():
+            path = item.get("file") if isinstance(item, dict) else item
+            if isinstance(path, str):
+                listing["fabric"].add(path)
+    return listing
+
+
+def loader_family(loader: str | None) -> str | None:
+    loader = (loader or "").lower()
+    return "fml" if loader in ("neoforge", "forge") else "fabric" if loader in ("fabric", "quilt") else None
 
 
 def _load_paths(archive: zipfile.ZipFile) -> dict:
@@ -389,8 +532,8 @@ def _too_new_rows(too_new: dict, index: dict, java: int) -> list[dict]:
     is known to load those classes unconditionally: the JAR declares a low-code mod loader (`lowcode...` in its
     mods.toml; FML constructs no @Mod class for it), it has at least one mixin config, every mixin config names a
     plugin class that the scan found and that is not itself too new, and no Java service it registers is too new.
-    Such a plugin can turn the mixins off (C2ME's modules log "Disabling ... due to incompatible Java version"); the
-    JAR may still contain other too-new classes (C2ME natives-math ships a ModuleEntryPoint), so a guarded row is
+    Such a plugin can turn the mixins off (a module may log "Disabling ... due to incompatible Java version"); the
+    JAR may still contain other too-new classes (a natives module can ship its own entry point), so a guarded row is
     confirmed by that log line, not by the JAR. A too-new service implementation (instantiated at startup, where the
     game can exit without a crash report), a missing or too-new plugin, or a javafml mod or plain library is not
     guarded."""
@@ -460,8 +603,13 @@ def _definer_jars(infos: list[ClassInfo]) -> set[int]:
     return {info.jar for info in infos}
 
 
-def check_jars(paths, java: int = 21) -> dict:
-    """Check member references between the given JARs (plus their nested JARs) for one runtime."""
+def check_jars(paths, java: int = 21, loader: str | None = None) -> dict:
+    """Check member references between the given JARs (plus their nested JARs) for one runtime.
+
+    loader (neoforge, forge, fabric, quilt; None: the family most top-level JARs carry metadata for) decides which
+    nested JARs count: one the loader does not load is scanned but provides nothing. A class in a loaded JAR whose
+    superclass or interface exists only in such a JAR is a class-not-loaded row (NoClassDefFoundError when the class
+    loads); a member reference to such a class is counted as unresolved (optional compat code is common)."""
     started = time.perf_counter()
     scanner = _Scanner(java)
     top = 0
@@ -474,7 +622,20 @@ def check_jars(paths, java: int = 21) -> dict:
             top += 1
         except READ_ERRORS as error:
             scanner.error(f"{path.name}: {error}")
-    index, jars = scanner.index, scanner.jars
+    jars = scanner.jars
+    family = loader_family(loader)
+    if family is None and loader is None and any(scanner.votes.values()):
+        family = "fml" if scanner.votes["fml"] >= scanner.votes["fabric"] else "fabric"
+    live = scanner.loadable(family)
+    every = scanner.index
+    # Everything below resolves against loaded code only; `every` still knows the classes of unloaded JARs.
+    index = {name: kept for name, infos in every.items() if (kept := [info for info in infos if live[info.jar]])}
+    packages = {key: kept for key, owners in scanner.packages.items() if (kept := {jar for jar in owners if live[jar]})}
+    prefixes = {key: kept for key, owners in scanner.prefixes.items() if (kept := {jar for jar in owners if live[jar]})}
+    for jar, targets, members in scanner.mixin_entries:
+        if live[jar]:
+            for target in targets:
+                scanner.mixin_members.setdefault(target, set()).update(members)
     resolver = _Resolver(index, scanner.mixin_members)
     problems: dict[tuple, dict] = {}
     unresolved = 0
@@ -496,23 +657,29 @@ def check_jars(paths, java: int = 21) -> dict:
         nonlocal unresolved
         unresolved += 1
         reason = ("declared by a mixin" if via.startswith("declared by a mixin") else
-                  "package not shipped" if via.startswith("package not shipped") else "supertype outside the scanned JARs")
+                  "package not shipped" if via.startswith("package not shipped") else NOT_LOADED if via == NOT_LOADED
+                  else "supertype outside the scanned JARs")
         reasons[reason] = reasons.get(reason, 0) + 1
         if len(examples) < MAX_UNRESOLVED_EXAMPLES:
             examples.append({"from_jar": jars[jar], "from_class": from_class, "owner": owner, "member": member,
                              "descriptor": descriptor, "via": via})
 
     for jar, refs in enumerate(scanner.refs):
+        if not live[jar]:
+            continue  # the loader never loads this JAR, so its references are never linked
         for (kind, owner, member, descriptor), (count, from_class, mixin_only) in refs.items():
             infos = index.get(owner)
+            if not infos and owner in every:
+                note_unresolved(jar, from_class, owner, member, descriptor, NOT_LOADED)
+                continue
             if not infos:
                 # A class nobody ships, in a package another scanned JAR defines: NoClassDefFoundError when reached.
                 # Only the same package counts: a missing sibling package is usually optional compat code for a mod
                 # that is not installed (same group, other artifact), so it is counted as unresolved.
-                owners = scanner.packages.get(owner.rpartition("/")[0], set()) - {jar}
+                owners = packages.get(owner.rpartition("/")[0], set()) - {jar}
                 if owners:
                     report("mixin-class-missing" if mixin_only else "class-missing", jar, from_class, owners, owner, "", "", count)
-                elif scanner.prefixes.get(_prefix(owner), set()) - {jar}:
+                elif prefixes.get(_prefix(owner), set()) - {jar}:
                     note_unresolved(jar, from_class, owner, member, descriptor, "package not shipped by any scanned JAR")
                 continue
             definers = _definer_jars(infos)
@@ -529,6 +696,11 @@ def check_jars(paths, java: int = 21) -> dict:
 
     for name, infos in index.items():
         for info in infos:
+            if not info.mixin:
+                # Mixin classes are left out: their config plugin decides whether they apply at all.
+                for parent in (info.super, *info.interfaces):
+                    if parent and parent not in index and parent in every:
+                        report("class-not-loaded", info.jar, name, {item.jar for item in every[parent]}, parent, "", "")
             if info.access & (ACC_INTERFACE | ACC_ABSTRACT) or info.mixin:
                 continue
             _abstract_check(index, scanner.mixin_members, name, info, report, note_unresolved)
@@ -538,8 +710,10 @@ def check_jars(paths, java: int = 21) -> dict:
     errors = list(scanner.errors)
     if scanner.error_total > len(errors):
         errors.append(f"... {scanner.error_total - len(errors)} more errors")
-    too_new = _too_new_rows(scanner.too_new, index, java)
-    return {"jars": top, "nested_jars": len(jars) - top, "classes": scanner.classes, "checked_refs": checked,
+    position = {label: jar for jar, label in enumerate(jars)}
+    too_new = _too_new_rows({label: row for label, row in scanner.too_new.items() if live[position[label]]}, index, java)
+    return {"jars": top, "nested_jars": len(jars) - top, "nested_not_loaded": live.count(False), "loader_family": family,
+            "classes": scanner.classes, "checked_refs": checked,
             "problems": rows, "java_too_new": too_new, "unresolved": unresolved, "unresolved_reasons": reasons,
             "unresolved_examples": examples, "errors": errors, "java": java, "seconds": round(time.perf_counter() - started, 2)}
 
@@ -554,7 +728,7 @@ def _abstract_check(index, mixin_members, name, info, report, note_unresolved):
     seen_supers = {name}
     # A mixin aimed at the class or one of its superclasses that declares the method can add it at runtime, so
     # that gap is unresolved rather than a predicted AbstractMethodError. A prefixed name (mod$method) alone is
-    # not evidence: an API may declare such a name itself (an abstract sodium$push, for example).
+    # not evidence: an API may declare such a name itself (an abstract mod$push, for example).
     mixed = set(mixin_members.get(name, ()))
     while True:
         concrete.update(key for key, access in current.methods.items() if not access & ACC_ABSTRACT)
@@ -609,12 +783,12 @@ def _abstract_check(index, mixin_members, name, info, report, note_unresolved):
                 report("abstract-missing", info.jar, name, owner_jars, iface, member, descriptor)
 
 
-def check_mods_dir(mods: Path, java: int | None = None) -> dict:
+def check_mods_dir(mods: Path, java: int | None = None, loader: str | None = None) -> dict:
     """java None: 21 (the NeoForge 1.21.x runtime); an instance resolves its own through check_instance."""
     mods = Path(mods)
     if not mods.is_dir():
         raise ValueError(f"mods folder does not exist: {mods}")
-    result = check_jars(sorted(mods.glob("*.jar")), DEFAULT_JAVA if java is None else java)
+    result = check_jars(sorted(mods.glob("*.jar")), DEFAULT_JAVA if java is None else java, loader)
     result["mods_dir"] = str(mods)
     result["java_source"] = f"default {DEFAULT_JAVA} (pass --java N for another runtime)" if java is None else "--java"
     return result
@@ -685,12 +859,17 @@ def instance_java(instance: Path) -> tuple[int, str]:
     return DEFAULT_JAVA, f"default {DEFAULT_JAVA} (no Java setting found in the instance; pass --java N)"
 
 
-def check_instance(instance: Path, java: int | None = None) -> dict:
-    from .launchers import game_dir
+def check_instance(instance: Path, java: int | None = None, loader: str | None = None) -> dict:
+    from .launchers import describe, game_dir
     source = "--java"
     if java is None:
         java, source = instance_java(Path(instance))
-    result = check_mods_dir(game_dir(Path(instance)) / "mods", java)
+    if loader is None:
+        try:
+            loader = (describe(Path(instance)).get("loader") or {}).get("type")
+        except (OSError, ValueError, TypeError, AttributeError):
+            loader = None
+    result = check_mods_dir(game_dir(Path(instance)) / "mods", java, loader)
     result["java_source"] = source
     return result
 
@@ -709,12 +888,17 @@ def summary_lines(result: dict) -> list[str]:
         lines.append(f"{kind:<24}{row['jar']}  {row['classes']} classes need Java {row['needs_java']} "
                      f"(class file {row['class_major']}, e.g. {row['example_class']}); the game runs Java {row['runs_java']}{why}")
     for row in result["problems"]:
+        if row["kind"] == "class-not-loaded":
+            lines.append(f"{'CLASS-NOT-LOADED':<20}{row['from_jar']}  {row['from_class']} extends {row['owner']}, which exists only in "
+                         f"{row['owner_jar']} (not loaded by the loader); install the library as a mod, or remove {row['from_jar']}")
+            continue
         target = row["owner"] + (f".{row['member']}" if row["member"] else "")
         if row["member"]:
             target += row["descriptor"] if row["descriptor"].startswith("(") else f":{row['descriptor']}"
         times = f"  (x{row['count']})" if row["count"] > 1 else ""
         lines.append(f"{row['kind'].upper():<20}{row['from_jar']} -> {row['owner_jar'] or '?'}  {target}{times}")
-    lines.append(f"{result['jars']} jars (+{result['nested_jars']} nested), {result['classes']} classes, "
+    not_loaded = f", {result['nested_not_loaded']} not loaded" if result.get("nested_not_loaded") else ""
+    lines.append(f"{result['jars']} jars (+{result['nested_jars']} nested{not_loaded}), {result['classes']} classes, "
                  f"{result['checked_refs']} cross-jar references checked in {result['seconds']} s")
     reasons = ", ".join(f"{key} {value}" for key, value in sorted(result.get("unresolved_reasons", {}).items()))
     lines.append(f"problems: {len(result['problems'])}; unresolved (not decidable from the JARs): {result['unresolved']}"
