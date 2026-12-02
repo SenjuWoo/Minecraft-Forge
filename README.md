@@ -119,13 +119,16 @@ Its look sheet, rendered by the pipeline from the generated model and texture:
 | Match and deploy to a launcher instance | `instances`, `inventory`, `links`, `deploy` | `guide launchers` |
 | Find why mobs freeze at high FPS (server tick lag, freezes, who blocks the server thread) | `lag --log LOG --profile FILE --dumps DIR --instance PATH` | `guide performance` |
 | Find broken references between installed mods after an update | `links --instance PATH` / `inventory --instance PATH --links` | `guide launchers` |
+| Find what stops a pack from launching (dependencies, mixin collisions, unloaded nested JARs, the last launch) | `preflight --instance PATH` / `preflight --mods-dir COPY` | `guide launchers` |
+| Measure what finished mods ship before designing yours | `study JAR...` | `guide mobs` |
+| Turn a character mob into a boss (bar, phases, attack table, shake, music) | `kit P boss --mob NAME` | `guide mobs` |
 | Route a request before writing anything | `plan "a fabric 1.20.1 mod with a boar mob"` | |
 
 Generated art is original and procedural (standard-library PNG writer): no downloads, accounts or paid services. Replace it with your own when the feature is final; the Blockbench projects make that a round trip.
 
 ## Commands
 
-`doctor` `targets` `instances` `inventory` `links` `packcompat` `jar` `init` `quickstart` `add` `asset` `bbmodel` `preview` `model-check` `voxel` `ground` `audio-check` `devshots` `devlog` `kit` `pipeline` `tests` `libs` `pack` `plan` `capabilities` `gradle` `verify` `deploy` `sources` `search` `updates` `setup-java` `install` `self-test` `guide`.
+`doctor` `targets` `instances` `inventory` `links` `preflight` `lag` `study` `packcompat` `jar` `init` `quickstart` `add` `asset` `bbmodel` `preview` `model-check` `voxel` `ground` `audio-check` `devshots` `devlog` `kit` `pipeline` `tests` `libs` `pack` `plan` `capabilities` `gradle` `verify` `deploy` `sources` `search` `updates` `setup-java` `install` `self-test` `guide`.
 
 `capabilities` prints all of them with every option as JSON. Every metadata command emits JSON and a stable exit code: 0 success, 1 the command ran and found problems (`doctor` not ready, `model-check` z-fighting, `audio-check` or `devlog` problems, `jar`/`inventory` errors, `links` broken references between mods or classes too new for the instance's Java), 2 the command could not run (one JSON `{"error": ...}` line on stderr). Gradle output goes to a log under `PROJECT/build/mcforge/logs/` with a bounded failure tail on stderr; `MCFORGE_INFO=off` hides progress lines.
 

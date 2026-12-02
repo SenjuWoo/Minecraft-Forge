@@ -41,6 +41,11 @@
 
 - `guide backport` (newer Minecraft content in an older pack as one mod), `packcompat` (a resource pack's newer-format models rewritten into an overlay pack), the class-version check in `links` (classes compiled for a newer Java than the instance runs), plan routes for both.
 
+## Added in 1.9.0
+
+- `preflight` (launch-blocking faults in a mod set, last-launch reader), `study` (the measured bar of finished mods), `kit boss` (boss encounters), oriented parts and paint detail in the asset pipeline, tick-function findings in `lag`, failure causes in `verify`.
+- Next: a detached client run with a receipt and per-stage timing, pure JSON on stdout for every `--json`, a scaffold that leaves no example class names, a client proof of the boss kit's shake and music.
+
 ## Added in 1.8.0
 
 - `lag` and `guide performance`: server tick lag from logs, spark profiles, thread dumps and the instance thread budget.

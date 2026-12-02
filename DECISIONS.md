@@ -1,5 +1,13 @@
 # Decisions
 
+## 1.9.0
+
+- `preflight` exits 1 only for rows predicted to stop the launch. Mixin collisions behind a config plugin and link rows that fail only when their code runs are risk: a pack that plays carries dozens of them, and a gate that fails on them would be ignored. A row becomes blocking when the last launch's log confirms it; a failure older than the last change to `mods/` is stale.
+- A nested JAR counts as a provider only when the loader would load it. Counting every nested archive hid a real `NoClassDefFoundError` behind a copy inside another loader's nesting.
+- Quality is budgeted from measurement (`study`), not from cube counts: the measured boss mods differ from an ordinary mob in the encounter (bar, phases, attack count, shake, music, arena), with small models of rotated cubes and painted detail. So the kit covers the encounter and the pipeline covers rotated parts and paint, and neither raises voxel resolution.
+- `lag` charges a sample to the nearest mod frame and reports inclusive time separately: inclusive time alone named a wrapper mod for work a datapack function asked for.
+- The boss kit's damage is timed by server tick constants exported from the clips, never by client animation events, so a dedicated server and a lagging client agree on when a hit lands.
+
 ## 1.8.0
 
 - `lag` reads evidence and never changes a pack: tick-lag fixes are per pack and per mod, and the one that mattered (a worldgen feature asking the server level from a generation thread) needed a mod patch, not a setting. Configuration rows are printed as leads, not findings.

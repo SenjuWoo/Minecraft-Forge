@@ -13,6 +13,7 @@ minecraft-forge libs --add geckolib --project <Mod>/source --version <the pack's
 minecraft-forge pipeline <Mod>/source --mob NAME                  # <Mod>/asset-pipeline: generators for every asset
 python -I <Mod>/asset-pipeline/build_assets.py all --validate     # geo, textures, cube lists, animations, gen/ Java constants
 minecraft-forge kit <Mod>/source geomob --mob NAME                # entity, model, renderer, registration, springs
+minecraft-forge kit <Mod>/source boss --mob NAME                  # optional: boss bar, phases, attack table, shake, music
 minecraft-forge devshots <Mod>/source --subject ID:NAME           # scripted client screenshot run
 minecraft-forge verify <Mod>/source --client                      # compile, package, server load, client run
 minecraft-forge devlog <Mod>/source                               # gate the client log (errors, sounds, traces)
@@ -60,6 +61,18 @@ Risk first, art last. Each line is a stage with its own proof.
 - Describe organic forms as implicit shapes per bone (`lib/sdf.py`): superellipsoids for chunky masses, tapered capsules for limbs, smooth unions for soft joins, intersections and half-spaces for cut lines. The voxeliser partitions each blob into boxes that cannot z-fight with themselves, shifts blobs by sub-pixel offsets until none of their visible faces share a plane, and drops buried faces. `model --validate` runs the independent `model-check`; the count must be zero before texturing.
 - Cell size 0.8-1.0 px on large forms, 0.5 px where the detail lives; 2 texels per pixel, 4 on faces and other focal detail; raw boxes at a higher density for pixel-art plates. About 1,500 cubes is comfortable with several instances on screen.
 - Proportion is decided in the blockout. Measure it from the rig (head height against total height, limb lengths) and gate it, instead of judging a painted model.
+- A part that sits at an angle to the world axes (a limb, tail, ear, horn, blade, wing, a tilted plate) gets a frame:
+  `f = Frame.along(a, b, axis)` and the shape authored straight along that local axis from `a` to `f.local(b)`,
+  `Part(..., frame=f)`. It is voxelised in its own frame and every cube carries the frame as the GeckoLib cube
+  `pivot` + `rotation` (GeckoLib 4.9.3 turns a cube about its pivot as Rz Ry Rx; JSON rotation `[-rx, -ry, rz]`, pivot
+  `[-x, y, z]`), so the steps follow the limb instead of the world axes. Measured: a capsule tilted on two axes went
+  from 96 world-aligned cubes to 31 oriented at cell 0.5, and its stair-steps are gone; finished reference models get
+  their clean angled limbs the same way, from a few rotated boxes. Pick the axis nearest the direction (`-y` legs and
+  arms, `+y` ears and horns, `+z` tails) and pivot the frame at the joint the bone turns about; `both()` mirrors the
+  frame with the shape. A frame is static rest geometry inside the bone; on a bone whose chain has a rest rotation the
+  framed part needs `local=True`. Keep the upright body masses unframed. `model-check` compares cubes of one rotation
+  frame only, so the voxeliser checks coplanar faces across frames itself (a rotation about one axis leaves two face
+  families world-aligned) and `model --validate` fails on such a pair (`frame_clashes` in the model report).
 - A part that must sit at an angle and stay crisp (a socket facing 45 degrees down so it serves both a seated and a
   bent-over pose, an angled plate or visor) hangs from a bone with a rest rotation: a fourth element in `mob/rig.py`
   BONES, `(name, parent, pivot, (rx, ry, rz))`. Author its parts axis-aligned and mark them `local=True` in
@@ -82,6 +95,18 @@ Risk first, art last. Each line is a stage with its own proof.
 - Lock the palette first (`palette.json`, 3-5 hard steps per ramp, shadows shifted in hue). `lib/palette.py` `ramp_from_image(ref, boxes, keep=hsv_filter(...))` measures a ramp per material from a reference: generous boxes plus a hue, saturation and value filter so background and neighbours drop out, then anchors (circular-mean hue, median mid-tone saturation, 8th-97th percentile lightness) spaced evenly; k-means gave muddy ramps. Colours the reference does not contain at measurable size (nails, sheer stockings over skin, glints) are derived from measured ramps by mixing, so paint never leaves the palette.
 - Review the back and underside: the game shows them mostly in the two darkest bands. Skin whose shadows kept the lit saturation read salmon-red there; lowering shadow saturation (factor about 0.8) brought back the reference's muted tan.
 - Paint in 3D: every texel knows its rest position and the smooth normal of its shape (`mob/paint.py`). Markings are conditions on position, so they land correctly on every face of every cube and survive remodelling.
+- Detail lives in paint, not cubes: trims and panel lines (`ctx.bands`), scales, plates and cracks (`ctx.cells`),
+  emblems, runes, buttons and eyes (`ctx.stamp`, a text-row bitmap projected around a 3D point with a facing and depth
+  gate, one mask per character), creases one ramp step darker (`ctx.cavity`) and exposed edges one step lighter
+  (`ctx.edge_wear`), applied as whole ramp steps with `ctx.ramp(name, shift=...)` so everything stays on the palette
+  and in hard bands. On an oriented part use `space="local"` for rings and stripes that must follow the limb. A stamp
+  at one texel per bitmap pixel is only crisp on a flat aligned face; use two texels on curved voxel surfaces. Pipeline
+  textures that were flat colour plus banded light read far closer to finished reference textures once trims, plates
+  and edge wear carried the detail.
+- `painter.contexts(geo)` builds every face's context once per process; `paint(geo, bones=..., ramps=...)` paints a
+  subset of bones or a tone variant with replaced ramps, and `paint_layer(geo, fn)` builds overlays or labPBR maps on the
+  same UVs. Mob-specific checks go into `validate_extra()` in `mob/model.py` or `mob/paint.py`; extra textures into
+  `extra_textures()` in `mob/paint.py`.
 - Hard light bands, no gradients, no anti-aliasing, no dithering; one-texel specular chips on glossy materials; ambient occlusion from the body union darkens folds and undersides.
 - Parts that bend at runtime (chain segments, anything a solver poses) must be shaded from normals around their own axis only: a baked top light bands at every joint when the part rotates.
 - Glow: return a glow layer from the material; the painter writes `<name>_glowmask.png` only when something glows and copies the glow colour into the base texture at those texels, because GeckoLib 4.9.3 takes a glowing texel's colour from the base texture and only its alpha from the mask (a colour kept only in the mask renders as the dark base texel). Night screenshots are the proof.
@@ -123,6 +148,103 @@ Chains that must reach somewhere (hoses, ropes, tethers) are a different tool: a
 - A titan: author at a native size near 42 px and scale the renderer (1.75 gave a 4.6-block boss at about 2,000 cubes); cell 1.0 px for the body, 0.5 px for face, claws and teeth.
 - A creature of any block: texture it at runtime from the block atlas (per-face sprites, procedural UV from rest-pose positions, block tint) instead of baking per block; hand-made variants seed the painter with the vanilla block texture.
 - One-of-a-kind companions: `updateInterval(1)` on the entity type makes client-side motion reading smooth.
+
+## A boss encounter (`kit PROJECT boss --mob NAME`)
+
+Finished boss mods ship, per boss, a boss bar, one to three health phases, 5-19 distinct attacks driven by a state
+machine timed to animation clips, camera shake on heavy hits, looping fight music, an advancement and a loot table.
+`kit PROJECT boss --mob NAME` adds all of that to a mob made by `kit PROJECT geomob --mob NAME` (NeoForge 1.21.1,
+GeckoLib 4.9).
+
+### What the kit writes
+
+| File | Owner afterwards | What it is |
+|---|---|---|
+| `kit/BossFight.java` | shared by every boss | `ServerBossEvent` wrapper: bar progress from health each tick, ordered health phases with a one-shot `onPhase(int)`, an invulnerable transition window, name from the custom name, phase in NBT, the synced "engaged" flag |
+| `kit/AttackMachine.java` | shared | the attack table runner: weighted pick among rows whose range, phase, cooldown and condition fit; contacts fire on their exact tick; helpers `hitCone`, `hitRing`, `shockwave`, `leapAt`, `push` |
+| `kit/BossAttackGoal.java` | shared | the one combat goal: approach, ask the machine, stand still for rooted rows, turn toward the target only during the wind-up |
+| `kit/BossShake.java`, `kit/client/ScreenShake.java` | shared | camera shake through a vanilla entity event (ids 100 light, 101 heavy) and `ViewportEvent.ComputeCameraAngles`; no payload |
+| `kit/BossMusicSource.java`, `kit/client/BossMusic.java` | shared | looping music for an engaged boss in range, fade in 1 s, fade out 3 s, vanilla music held off through `SelectMusicEvent`; no packets |
+| `<mob>/<Mob>Entity.java` | the project | the boss variant of the geomob entity, written only when the entity is missing or still byte-identical to the geomob output; otherwise the kit leaves it alone and prints numbered integration steps |
+| `<mob>/<Mob>Attacks.java` | the project | the attack table: the one file to edit to add attacks |
+| `<mob>/<Mob>BossContent.java` | the project | registers the `music.<mob>` sound event (self-registering, the geomob registration class is not edited) |
+| `gen/<Mob>Clips.java` | the pipeline | replaced by a boss placeholder only while it is the untouched geomob placeholder |
+| `testing/<Mob>BossTests.java` | the project | GameTests, when the test mod exists |
+| `advancement/slay_<mob>.json`, `loot_table/entities/<mob>.json`, `sounds.json` entry, lang keys | the project | written only where nothing is in the way; the loot table only replaces the empty geomob placeholder |
+
+A second run creates nothing and lists every file as kept. `--force` rewrites the Java the kit owns or wrote, never
+data, never pipeline output.
+
+### The attack table
+
+One row per attack, built with `row(id, clip, ticks)` and these columns:
+
+| Column | Meaning |
+|---|---|
+| `id` | name for cooldowns and scripted starts (`machine().start(id, target)`) |
+| `clip`, `ticks` | `<Mob>Clips.X` and `X_TICKS`: the clip triggered on the `action` controller and how long the row holds the machine |
+| `contacts(X_CONTACT)` | ticks after the start on which `onContact(boss, target, index)` fires |
+| `cooldown(t)` | ticks before the row may start again, counted from its end |
+| `range(min, max)` | blocks from the boss's edge (centre distance minus half its width) to the target's centre |
+| `weight(w)` | relative chance among the rows that fit right now |
+| `phases(p, ...)` | phases that may use the row (1 = full health, 2 below 66 %, 3 below 33 %) |
+| `when(...)` | optional extra condition: line of sight, on the ground, target airborne |
+| `rooted()` | the boss stands still while the row runs |
+| `onStart`, `onEnd` | optional hooks; `onEnd` also runs when a phase change interrupts the row |
+
+Damage reads the `ATTACK_DAMAGE` attribute times a factor, so one number in `createAttributes` tunes the table. The
+examples: a quick melee cone (light shake), a heavy slam (ring AoE with falloff, heavy shake, plus an expanding ground
+shockwave from phase 2), a leap (contact 0 take-off, contact 1 landing ring), and a phase-2-only fireball volley.
+
+### Clip contact ticks drive damage
+
+The asset pipeline exports each clip twice: the animation for GeckoLib and `gen/<Mob>Clips.java` for the server.
+`X_TICKS = round(seconds * 20)`; `X_CONTACT` exists only when the clip has `events={"contact": [...]}`, one entry per
+hit, in seconds. Use lengths and event times in multiples of 0.05 s so the rounding is exact. Tick 0 is the tick the
+attack starts on (frame 0 of the clip); contact tick c fires c ticks later, while the client shows the clip's contact
+frame. The server never waits for the client. The boss placeholder timings, as `mob/clips.py` lines:
+
+```python
+@clip("slam", 1.6, loop=False, ground=None, events={"contact": [0.85]}, group="action")     # SLAM_TICKS 32, SLAM_CONTACT {17}
+@clip("leap", 1.4, loop=False, ground=None, events={"contact": [0.4, 1.1]}, group="action") # LEAP_TICKS 28, LEAP_CONTACT {8, 22}
+@clip("cast", 1.2, loop=False, ground=None, events={"contact": [0.6]}, group="action")      # CAST_TICKS 24, CAST_CONTACT {12}
+@clip("phase", 2.0, loop=False, ground=None, group="action")                                  # PHASE_TICKS 40
+```
+
+Keep `attack` (with its contact) and `death`. Full-body clips may use the default grounding instead of `ground=None`.
+
+### Adding an attack
+
+1. Author the clip in `mob/clips.py` with its `contact` events; run `build_assets.py anim`.
+2. Add one row to `<Mob>Attacks.table()` using `<Mob>Clips.X`, `X_TICKS`, `X_CONTACT`.
+3. Nothing else: the entity registers every row's clip as a triggerable animation, and the machine picks it up.
+4. Add a GameTest that starts it by id and checks its effect on its contact tick.
+
+### Phase rules
+
+- Thresholds are health fractions, descending (`PHASES = {0.66f, 0.33f}`); crossing the n-th enters phase n + 2.
+- Phases only go forward. One hit that crosses both thresholds fires phase 2, then phase 3, once each. Healing and
+  loading a saved boss never fire `onPhase` again.
+- On a phase change the entity interrupts the running attack, plays the `phase` clip, pauses new attacks and refuses
+  damage for `PHASE_TICKS` (damage that bypasses invulnerability still lands).
+- The flinch clip shares the `action` controller, so it plays only while no attack runs.
+
+### Music and shake
+
+- The server keeps an "engaged" flag in synced entity data (alive and a target, or hurt by a mob within the last
+  100 ticks). `BossMusic` scans loaded entities every 5 client ticks; nothing else crosses the network.
+- The track is `assets/<modid>/sounds/music/<mob>.ogg`, `stream: true`, category music (the music slider applies).
+- Shake falls off linearly with distance (light 16 blocks, heavy 32) and is drawn as trauma squared.
+
+### What was proven, at which tier
+
+| Claim | Tier | Evidence |
+|---|---|---|
+| Files, placeholders, ownership rules, idempotent re-run, data never overwritten | toolkit unit tests | `tests/test_kit_boss.py` |
+| The kit's Java compiles against NeoForge 21.1.265 and GeckoLib 4.9.3 | compile, package | proof project `verify` |
+| Bar follows health; phase 2 fires exactly once, blocks damage, survives a save; the slam lands on its contact tick and frees the machine after its clip; a player's kill grants the advancement and the bar leaves with the body | headless GameTest server | `<Mob>BossTests` in the proof project's GameTest report |
+| Shake, music, fade, vanilla music held off, clip sync with damage | not proven | needs a client run (`verify PROJECT --client`) and a person listening and watching |
+| Feel: timing, readability, difficulty | not proven | playtest |
 
 ## Proving it
 
