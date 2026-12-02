@@ -118,6 +118,27 @@ class StudyTest(unittest.TestCase):
         self.assertTrue(summary_lines(report))
 
 
+    def test_unopened_inputs_exit_one_and_report_once(self):
+        import contextlib
+        import io
+        from mcforge import __main__ as cli
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        good = folder / "good.jar"
+        write_jar(good, {"META-INF/neoforge.mods.toml": MODS_TOML})
+        for name, body in (("empty.jar", b""), ("text.jar", b"not a zip")):
+            (folder / name).write_bytes(body)
+        (folder / "folder.jar").mkdir()
+        for name, expected in (("good.jar", 0), ("empty.jar", 1), ("text.jar", 1), ("folder.jar", 1)):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = cli.main(["study", str(folder / name)])
+            self.assertEqual(code, expected, (name, out.getvalue()))
+            if expected:
+                self.assertIn("not read:", out.getvalue())
+        report = study([folder / "text.jar"])
+        self.assertEqual(len(report["jars"][0]["errors"]), 1, report["jars"][0]["errors"])
+        self.assertFalse(report["jars"][0]["opened"])
+        self.assertTrue(study([good])["jars"][0]["opened"])
+
     def test_a_missing_file_is_reported_not_raised(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         report = study([folder / "absent.jar"])

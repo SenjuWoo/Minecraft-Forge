@@ -51,8 +51,8 @@ between ticks - running tasks other threads queued, including chunk loads - is o
      merged into game classes (`handler$abc000$modid$name`), and charges everything a datapack function asked for
      to "datapack functions".
    - "mods on the stack" is inclusive time. A mod that only wraps a game call (an entity getter, the level tick)
-     appears there with all the work it wraps: in one measured pack a physics mod showed 54% inclusive while its own
-     code used under 1%. Read the first list for the cause and the second for who is involved.
+     appears there with all the work it wraps (over half the tick inclusive with under 1% of its own is a normal
+     reading for a wrapper). Read the first list for the cause and the second for who is involved.
 3. Thread dumps during a freeze: the JDK's `jstack PID` (or `jcmd PID Thread.print`) every 2-3 s for a minute, then
    `lag --dumps FOLDER`. A profile shows that the server thread waits; only a dump of the other threads shows who it
    waits for. `jstack` attaches read-only and ships with the JDK the instance runs.

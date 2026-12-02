@@ -64,7 +64,7 @@ def inspect_jar(path: Path, hash_file: bool = False) -> dict:
 
 def new_result(label: str, file: str) -> dict:
     return {"path": label, "file": file, "size_bytes": None, "metadata": [], "mods": [], "dependencies": [], "nested_jars": [],
-            "mixins": [], "foreign_fabric_only": False, "errors": []}
+            "mixins": [], "provides": [], "foreign_fabric_only": False, "errors": []}
 
 
 def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
@@ -137,6 +137,24 @@ def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
                 result["mods"].append({"mod_id": loader["id"], "version": loader.get("version"),
                                        "name": (loader.get("metadata") or {}).get("name"), "side": None,
                                        "description": str((loader.get("metadata") or {}).get("description", ""))[:1000]})
+                # Quilt ids may carry a Maven group ("group:id"); an entry is a string or {id, versions, optional}.
+                # An any-of entry (a list) is not evaluated.
+                for entry in loader.get("provides") or []:
+                    provided = entry if isinstance(entry, str) else entry.get("id") if isinstance(entry, dict) else None
+                    if isinstance(provided, str) and provided:
+                        result["provides"].append({"mod_id": provided.rsplit(":", 1)[-1],
+                                                   "version": entry.get("version") if isinstance(entry, dict) else None})
+                for key in ("depends", "breaks"):
+                    for entry in loader.get(key) or []:
+                        needed = entry if isinstance(entry, str) else entry.get("id") if isinstance(entry, dict) else None
+                        if not isinstance(needed, str) or not needed:
+                            continue
+                        details = entry if isinstance(entry, dict) else {}
+                        result["dependencies"].append({
+                            "owner": loader["id"], "mod_id": needed.rsplit(":", 1)[-1],
+                            "type": "recommends" if key == "depends" and details.get("optional") is True else key,
+                            "version_range": details.get("versions"), "side": None, "ordering": None,
+                            **({"reason": str(details["reason"])[:400]} if details.get("reason") else {})})
             elif preferred is None:
                 if not isinstance(data.get("id"), str):
                     raise ValueError("Fabric metadata requires id")
@@ -145,6 +163,9 @@ def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
                     "name": data.get("name"), "side": data.get("environment", "*"),
                     "description": str(data.get("description", ""))[:1000],
                 })
+                for provided in data.get("provides") or []:
+                    if isinstance(provided, str) and provided:
+                        result["provides"].append({"mod_id": provided, "version": data.get("version")})
                 for key in ("depends", "recommends", "suggests", "breaks", "conflicts"):
                     for dependency, constraint in data.get(key, {}).items():
                         result["dependencies"].append({"owner": data["id"], "mod_id": dependency, "type": key, "version_range": constraint, "side": None, "ordering": None})

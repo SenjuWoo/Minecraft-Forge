@@ -522,6 +522,12 @@ def parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = parser().parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING)
+    # A mod file name outside the console's code page (a piped cp1252 stdout) must not end the command.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass
     try:
         if args.command == "doctor":
             result = doctor(args.java_home, args.project)
@@ -594,7 +600,7 @@ def main(argv=None) -> int:
                 emit(result)
             else:
                 print("\n".join(study_lines(result, args.mobs)))
-            return 1 if any(jar["size_bytes"] is None for jar in result["jars"]) else 0
+            return 1 if any(not jar["opened"] for jar in result["jars"]) else 0
         elif args.command == "lag":
             from .lag import run as lag_run, summary_lines as lag_lines
             if not (args.log or args.profile or args.dumps or args.instance):

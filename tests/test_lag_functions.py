@@ -84,6 +84,20 @@ class TickFunctionTests(unittest.TestCase):
         self.assertIn("untyped.jar", row["evidence"])
         self.assertNotIn("typed.jar,", row["evidence"].replace("untyped.jar", ""))
 
+    def test_nearest_selector_counts_and_long_chains_are_followed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mods = Path(tmp) / "mods"
+            mods.mkdir()
+            _pack_jar(mods / "nearest.jar", "execute as @n[nbt={a:1b}] run say hi\n")
+            with zipfile.ZipFile(mods / "chain.jar", "w") as archive:
+                archive.writestr("data/minecraft/tags/function/tick.json", '{"values": ["demo:f0"]}')
+                for index in range(300):
+                    archive.writestr(f"data/demo/function/f{index}.mcfunction",
+                                     f"function demo:f{index + 1}\n" if index < 299 else "kill @e[nbt={a:1b}]\n")
+            rows = {row["jar"]: row for row in lag.tick_functions(sorted(mods.glob("*.jar")))}
+        self.assertEqual((rows["nearest.jar"]["nbt_selectors"], rows["nearest.jar"]["untyped"]), (1, 1))
+        self.assertEqual(rows["chain.jar"]["function"], "demo:f299")
+
 
 if __name__ == "__main__":
     unittest.main()

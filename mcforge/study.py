@@ -174,7 +174,7 @@ def study_jar(path: Path) -> dict:
     path = Path(path)
     meta = inspect_jar(path)
     result = {"file": path.name, "mods": [{"mod_id": mod["mod_id"], "version": mod["version"], "name": mod["name"]} for mod in meta["mods"]],
-              "size_bytes": meta["size_bytes"], "errors": list(meta["errors"]), "models": [], "clips": [],
+              "size_bytes": meta["size_bytes"], "opened": False, "errors": list(meta["errors"]), "models": [], "clips": [],
               "textures": {"entity": 0, "unsorted": 0, "largest": None, "glow": 0, "sizes": {}}, "sounds": {"events": 0, "files": 0, "music_events": 0},
               "particles": {"definitions": 0, "classes": 0}, "data": {}, "code": {}, "mobs": []}
     try:
@@ -184,6 +184,7 @@ def study_jar(path: Path) -> dict:
             infos = archive.infolist()
             if len(infos) > MAX_ARCHIVE_ENTRIES:
                 raise ValueError("archive has too many entries")
+            result["opened"] = True
             supers, class_data = {}, {}
             data_counts = {"structures": 0, "loot_tables": 0, "advancements": 0, "recipes": 0, "worldgen": 0, "shaders": 0, "tags": 0}
             for info in infos:
@@ -297,7 +298,8 @@ def study_jar(path: Path) -> dict:
                 })
             result["mobs"].sort(key=lambda row: -row["bytes"])
     except READ_ERRORS as error:
-        result["errors"].append(str(error))
+        if str(error) not in result["errors"]:
+            result["errors"].append(str(error))
     result["summary"] = summarise(result)
     return result
 
@@ -342,7 +344,7 @@ def summary_lines(report: dict, mobs: int = 6) -> list[str]:
     for jar in report["jars"]:
         s, code = jar["summary"], jar["code"]
         ids = ", ".join(mod["mod_id"] for mod in jar["mods"]) or "-"
-        if jar["size_bytes"] is None or "summary" not in jar:
+        if not jar.get("opened"):
             lines.append(f"{jar['file']}  not read: {(jar['errors'] or ['unreadable'])[0][:160]}")
             continue
         lines.append(f"{jar['file']}  [{ids}]  {jar['size_bytes'] // 1024} KiB, {code.get('classes', 0)} classes")

@@ -220,6 +220,33 @@ class Dependencies(Temp):
         self.assertEqual({(row["jar"], row["needs"]): row["status"] for row in rows}, {("broken.jar", "theta_lib"): "nested?"})
 
 
+class FabricAndQuilt(Temp):
+    FABRIC = {"loader": "fabric", "loader_version": "0.16.9", "minecraft": "1.21.1"}
+    QUILT = {"loader": "quilt", "loader_version": "0.27.0", "minecraft": "1.21.1"}
+
+    def fabric(self, mod_id, **extra):
+        return {"fabric.mod.json": json.dumps({"schemaVersion": 1, "id": mod_id, "version": "1.0.0", **extra})}
+
+    def quilt(self, mod_id, **loader):
+        return {"quilt.mod.json": json.dumps({"schema_version": 1, "quilt_loader": {"group": "dev.x", "id": mod_id, "version": "1.0.0", **loader}})}
+
+    def test_a_fabric_provides_id_satisfies_a_dependency(self):
+        self.jar("a.jar", self.fabric("alpha", depends={"oldname": "*", "other": "*", "absent": "*"}))
+        self.jar("b.jar", self.fabric("newname", provides=["oldname"]))
+        self.jar("c.jar", self.quilt("third", provides=[{"id": "other", "version": "2.0.0"}]))
+        self.assertEqual(self.statuses(self.deps(self.FABRIC)), {("alpha", "absent"): "missing"})
+
+    def test_quilt_depends_are_resolved(self):
+        self.jar("q.jar", self.quilt("quilted", depends=[
+            "present", {"id": "group:namespaced", "versions": ">=1.0.0"}, {"id": "soft", "optional": True},
+            {"id": "gone", "versions": "*", "reason": "needs it"}, "quilt_loader", "minecraft"],
+            breaks=[{"id": "present"}, {"id": "ranged", "versions": "<1.0.0"}]))
+        self.jar("p.jar", self.fabric("present"))
+        self.jar("n.jar", self.quilt("namespaced"))
+        self.jar("r.jar", self.fabric("ranged"))
+        self.assertEqual(self.statuses(self.deps(self.QUILT)), {("quilted", "gone"): "missing", ("quilted", "present"): "incompatible"})
+
+
 class Mixins(Temp):
     def pair(self, a_kwargs=None, b_kwargs=None, a=None, b=None):
         a = a or redirect()
@@ -643,6 +670,48 @@ class Command(Temp):
         self.assertIn("preflight: 1 risk rows, nothing predicted to stop the launch", output)
         data = json.loads(self.invoke(["preflight", "--instance", str(self.root), "--no-links", "--json"])[1])
         self.assertEqual((data["blocking"], data["risk"], data["last_launch"]["mods_changed_since"]), (False, 1, True))
+
+    def test_an_unreadable_jar_is_a_named_risk_row_not_clean(self):
+        self.jar("good.jar", mod("beta"))
+        (self.mods / "broken.jar").write_bytes(b"this is not a zip archive")
+        self.jar("outer.jar", mod("outer", nested={"META-INF/jarjar/inner.jar": b"neither is this"}))
+        code, output, _ = self.invoke(["preflight", "--mods-dir", str(self.mods), "--no-links"])
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("preflight: clean", output)
+        self.assertIn("unreadable: 2 JARs not checked", output)
+        self.assertIn("broken.jar", output)
+        self.assertIn("outer.jar!/META-INF/jarjar/inner.jar", output)
+        self.assertIn("preflight: 2 risk rows, nothing predicted to stop the launch", output)
+        data = json.loads(self.invoke(["preflight", "--mods-dir", str(self.mods), "--no-links", "--json"])[1])
+        self.assertEqual((data["blocking"], data["risk"]), (False, 2))
+        self.assertEqual(sorted(row["file"] for row in data["unreadable"]), ["broken.jar", "outer.jar!/META-INF/jarjar/inner.jar"])
+        self.assertTrue(all(row["error"] for row in data["unreadable"]))
+
+    def test_a_jar_changed_seconds_after_the_failure_makes_it_stale(self):
+        self.jar("b.jar", mod("beta"))
+        (self.root / "logs").mkdir()
+        log = self.root / "logs" / "latest.log"
+        log.write_text(LOG_INJECTION, encoding="utf-8")
+        hour_ago = time.time() - 3600
+        os.utime(log, (hour_ago, hour_ago))
+        for path in (self.mods / "b.jar", self.mods):
+            os.utime(path, (hour_ago - 60, hour_ago - 60))
+        self.assertEqual(self.invoke(["preflight", "--instance", str(self.root), "--no-links"])[0], 1)
+        os.utime(self.mods / "b.jar", (hour_ago + 5, hour_ago + 5))  # replaced five seconds after the crash
+        code, output, _ = self.invoke(["preflight", "--instance", str(self.root), "--no-links"])
+        self.assertEqual(code, 0, output)
+        self.assertIn("note: mods/ changed after this failure", output)
+
+    def test_names_outside_the_console_encoding_do_not_crash_the_summary(self):
+        self.jar("b.jar", mod("beta"))
+        (self.mods / "m\u00f6d-\u4e2d.jar").write_bytes(b"not a zip")
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            code = cli.main(["preflight", "--mods-dir", str(self.mods), "--no-links"])
+            stream.flush()
+        self.assertEqual(code, 0, raw.getvalue())
+        self.assertIn(b"unreadable: 1 JARs not checked", raw.getvalue())
 
     def test_link_rows_are_risk_until_the_last_launch_names_them(self):
         self.class_jar("api.jar", "api", [ClassFile("com/example/api/Api").method("run", "(J)V")])

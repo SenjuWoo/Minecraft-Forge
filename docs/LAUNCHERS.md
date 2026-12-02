@@ -32,7 +32,7 @@ Each instance gets a `suggested_project`: the `init` options that build a mod fo
 5. It moves any JAR that provides the same mod id, and any file already at the destination name, into `<game dir>/mcforge-backups/<timestamp>/`, copies the new JAR and checks its hash. Nothing in `mods/` is overwritten.
 6. It records the deploy in `<game dir>/mcforge-deployed.json`. `inventory` lists `deployed_missing`: mods deploy put there that no enabled JAR provides any more. A launcher reinstall or pack update can drop hand-added JARs without a word (seen: ten deployed mods gone after a pack update); redeploy them from each project's release JAR.
 
-`inventory` also reports `dependency_problems` for the whole pack (required (Neo)Forge dependencies nobody provides; `nested?` = probably shipped inside another JAR) and `fml` for a JAR that FML loads through its manifest (`FMLModType`) or a loader service, so a multi-loader library with only `fabric.mod.json` is not called foreign.
+`inventory` also reports `dependency_problems` for the whole pack, from the same resolver as `preflight` (`missing`, `outside_range`, `incompatible`, `discouraged`; `nested?` = a nested JAR whose name matches could not be read) and `fml` for a JAR that FML loads through its manifest (`FMLModType`) or a loader service, so a multi-loader library with only `fabric.mod.json` is not called foreign.
 
 Close the game first. Deploying is not a runtime test: launch the pack and read `logs/latest.log`. For a pack you care about, deploy into a copy of the instance first. Project folders are refused inside any launcher instance (`init`, `pack` and logs never write there).
 
@@ -54,10 +54,11 @@ One read-only pass over `mods/` (class headers, mixin configs, metadata; nothing
 
 | Part | What it reads | Rows |
 |---|---|---|
-| Last launch | the newest `logs/latest.log` and crash reports | the verdict of that launch (crash, mod-loading failure, failed world join with the channel and the first mod frame) and which older crash reports are stale. A failure older than the last change to `mods/` is reported as stale, not blocking |
-| Dependencies | every mod's declared dependencies, nested JARs included, resolved the way the loader does | missing, wrong version, declared incompatible |
-| Mixins | every mixin config and class | `redirect-conflict` (two @Redirect on one call), `overwrite-conflict`, `overwrite-shadowed` (an injector into a method another mod overwrites), `refmap-intermediary` (a Fabric-named refmap in a NeoForge/Forge JAR), `target-missing` (a config whose every target class is absent), `crash-handler-hook` (a mod that hooks the crash handler: expect no crash report) |
+| Last launch | the newest `logs/latest.log` and crash reports | the verdict of that launch (crash, mod-loading failure, failed world join with the channel and the first mod frame) and which older crash reports are stale. A failure older than the last change to `mods/` is reported as stale, not blocking (read from modification times: a JAR replaced under the same name by a copy that keeps an older date is not seen, so launch once after such a swap) |
+| Dependencies | every mod's declared dependencies, nested JARs included, resolved the way the loader does | missing, wrong version, declared incompatible. Fabric and Quilt: `depends` and unconditional `breaks`, with `provides` ids counted as installed; version predicates are not evaluated |
+| Mixins | every mixin config and class | `redirect-conflict` (two @Redirect on one call), `constant-conflict` (two @ModifyConstant on one constant), `overwrite-conflict`, `overwrite-shadowed` (an injector into a method another mod overwrites), `refmap-intermediary` (a Fabric-named refmap in a NeoForge/Forge JAR), `target-missing` (a config whose every target class is absent), `crash-handler-hook` (a mod that hooks the crash handler: expect no crash report) |
 | Links | the `links` check below | member, class and abstract-method gaps between mods, plus `class-not-loaded` |
+| Unreadable | every JAR and nested JAR that could not be opened | the file and the error. Nothing in it was checked, so the result is never "clean" |
 
 **Blocking and risk.** A row blocks when the launch cannot survive it: a dependency the loader refuses, an unguarded
 mixin crash, a required config with an intermediary refmap, a class whose supertype no loaded JAR provides, classes

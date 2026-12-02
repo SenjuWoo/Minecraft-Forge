@@ -214,6 +214,7 @@ class _Scan:
         self.side, self.want_mixins = side, mixins
         self.archives: list[dict] = []
         self.unreadable: list[str] = []
+        self.unreadable_rows: list[dict] = []
         self.errors: list[str] = []
         self.read_errors = 0
         self.configs = 0
@@ -227,14 +228,19 @@ class _Scan:
         if len(self.errors) < MAX_ERRORS:
             self.errors.append(text)
 
+    def unread(self, label: str, error: Exception):
+        """A JAR (top-level or nested) that could not be opened: nothing in it was checked."""
+        self.error(f"{label}: {error}")
+        self.unreadable.append(label)
+        self.unreadable_rows.append({"file": label, "error": str(error)[:300]})
+
     def walk(self, archive: zipfile.ZipFile, label: str, top: str, depth: int, versions: dict | None = None,
              parent: dict | None = None, listed: dict | None = None):
         meta = new_result(label, label.rsplit("/", 1)[-1])
         try:
             manifest = read_metadata(archive, meta)
         except READ_ERRORS as error:
-            self.error(f"{label}: {error}")
-            self.unreadable.append(label)
+            self.unread(label, error)
             return
         # A nested mods.toml with version ${file.jarVersion} and no manifest version: the parent's jarjar metadata.json
         # names the artifact version FML resolves it to.
@@ -271,8 +277,7 @@ class _Scan:
                 with zipfile.ZipFile(io.BytesIO(_bounded_member(archive, info, MAX_NESTED_BYTES))) as inner:
                     self.walk(inner, child, top, depth + 1, nested_versions, record, listed)
             except READ_ERRORS as error:
-                self.error(f"{child}: {error}")
-                self.unreadable.append(child)
+                self.unread(child, error)
 
     def read_config(self, archive: zipfile.ZipFile, record: dict, mod_id: str, config: str):
         try:
@@ -372,8 +377,7 @@ def scan(paths, side: str = "client", mixins: bool = True) -> _Scan:
                 result.walk(archive, path.name, path.name, 0)
             result.top += 1
         except READ_ERRORS as error:
-            result.error(f"{path.name}: {error}")
-            result.unreadable.append(path.name)
+            result.unread(path.name, error)
     result.resolve()
     return result
 
@@ -431,6 +435,10 @@ def resolve_dependencies(jars, platform: dict | None = None, side: str = "client
             version = mod["version"] if _known(mod["version"]) else None
             if current is None or (version and (current[0] is None or compare_versions(version, current[0]) > 0)):
                 provided[mod["mod_id"]] = (version, record["label"])
+        if fabric:  # an id another mod answers to (`provides`): a renamed or bundled mod
+            for alias in record["meta"].get("provides", []):
+                version = alias["version"] if _known(alias.get("version")) else None
+                provided.setdefault(alias["mod_id"], (version, record["label"]))
     from .launchers import PLATFORM_IDS
     platform_versions = {}
     if not fabric:
@@ -1166,7 +1174,7 @@ def preflight(instance: Path | None = None, mods_dir: Path | None = None, minecr
     result = {"instance": str(instance) if instance is not None else None, "mods_dir": str(mods), "platform": platform,
               "side": side, "jars": scanned.top, "nested_jars": sum(1 for record in scanned.archives if record["depth"]),
               "last_launch": last, "dependencies": dependencies, "mixins": mixins,
-              "read_errors": scanned.read_errors, "errors": scanned.errors}
+              "read_errors": scanned.read_errors, "errors": scanned.errors, "unreadable": scanned.unreadable_rows}
     if links:
         from .links import check_instance, check_mods_dir
         loader = platform.get("loader")
@@ -1219,7 +1227,9 @@ def _named_by(last: dict | None, row: dict) -> bool:
 
 
 def _changed_since(mods: Path, game: Path | None, last: dict) -> bool:
-    """mods/ (an added, removed or replaced JAR) changed after the file that recorded the failure was written."""
+    """mods/ (an added, removed or replaced JAR) changed after the file that recorded the failure was written. Read
+    from the folder's and the JARs' modification times: a JAR replaced under the same name by a copy that keeps an
+    older date is not seen."""
     if game is None or not last.get("source_file"):
         return False
     when = _mtime(game / last["source_file"])
@@ -1229,7 +1239,7 @@ def _changed_since(mods: Path, game: Path | None, last: dict) -> bool:
         newest = max([mods.stat().st_mtime] + [path.stat().st_mtime for path in mods.glob("*.jar")])
     except OSError:
         return False
-    return newest > when + SAME_LAUNCH_SECONDS
+    return newest > when
 
 
 def _link_blocks(row: dict) -> bool:
@@ -1254,6 +1264,8 @@ def _partition(result: dict) -> tuple[list, list]:
             (soft if row.get("guarded") else hard).append(("links", row))
         for row in links["problems"]:
             (hard if _link_blocks(row) else soft).append(("links", row))
+    # A JAR that could not be opened was not checked at all: never "clean", and the loader may refuse it too.
+    soft.extend(("unreadable", row) for row in result.get("unreadable", ()))
     return hard, soft
 
 
@@ -1410,6 +1422,13 @@ def summary_lines(result: dict, full: bool = False) -> list[str]:
                      f"{links['checked_refs']} cross-jar references; unresolved {links['unresolved']}"
                      f"{f' ({reasons})' if reasons else ''}; read errors {len(links['errors'])}; "
                      f"java {links['java']} ({links.get('java_source', '--java')}); {links['seconds']} s")
+    unreadable = result.get("unreadable") or []
+    if unreadable:
+        lines.append(f"unreadable: {len(unreadable)} JARs not checked (open each one; the loader may refuse it as well)")
+        shown = unreadable if full else unreadable[:SAMPLE_ROWS]
+        lines.extend(f"  {row['file']}: {_cut(row['error'])}" for row in shown)
+        if len(unreadable) > len(shown):
+            lines.append(f"  (+{len(unreadable) - len(shown)} more: --all)")
     hard_rows, soft_rows = _partition(result)
     stats = (f"{result['jars']} jars (+{result['nested_jars']} nested), read errors {result['read_errors']}, "
              f"{result['seconds']['total']} s")

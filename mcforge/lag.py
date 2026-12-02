@@ -326,7 +326,7 @@ TICK_TAG = re.compile(r"data/minecraft/tags/functions?/tick\.json")
 CALL = re.compile(r"\bfunction\s+([a-z0-9_.-]+:[a-z0-9_./-]+)")
 TYPED = re.compile(r"(?:^|,)\s*type\s*=\s*[^!\s]")
 MAX_FUNCTION_BYTES = 1024 * 1024
-MAX_FUNCTIONS_PER_JAR = 200
+MAX_FUNCTIONS_PER_JAR = 5000
 
 
 def _selectors(line: str):
@@ -335,7 +335,7 @@ def _selectors(line: str):
     while (at := line.find("@", at)) >= 0:
         kind, start = line[at + 1:at + 2], at + 2
         at += 1
-        if not kind or kind not in "aeprs" or line[start:start + 1] != "[":
+        if not kind or kind not in "aenprs" or line[start:start + 1] != "[":
             continue
         depth = 0
         for end in range(start, len(line)):
@@ -348,7 +348,8 @@ def _selectors(line: str):
 
 def tick_functions(jars) -> list[dict]:
     """Functions the minecraft:tick tag runs every tick (and the functions they call) that select entities by nbt=.
-    untyped counts @e selectors with nbt= and no positive type= filter: those serialise every loaded entity."""
+    untyped counts @e and @n selectors with nbt= and no positive type= filter: those serialise every loaded entity.
+    At most MAX_FUNCTIONS_PER_JAR functions are followed per JAR."""
     rows = []
     for jar in jars:
         try:
@@ -379,7 +380,7 @@ def tick_functions(jars) -> list[dict]:
                         for kind, body in _selectors(line):
                             if "nbt=" in body and kind != "s":
                                 nbt += 1
-                                untyped += kind == "e" and not TYPED.search(body)
+                                untyped += kind in "en" and not TYPED.search(body)
                     if nbt:
                         rows.append({"jar": Path(jar).name, "function": fid, "nbt_selectors": nbt, "untyped": untyped})
         except (OSError, ValueError, KeyError, AttributeError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
