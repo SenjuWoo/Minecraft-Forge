@@ -96,6 +96,10 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 | Damage in | `LivingIncomingDamageEvent` (cancellable): `getSource()`, `getAmount()`, `setAmount(float)`, `setInvulnerabilityTicks(int)` |
 | Drops | `LivingDropsEvent` (cancellable): `getDrops()` -> `Collection<ItemEntity>`; `Mob.dropCustomDeathLoot(ServerLevel, DamageSource, boolean)` |
 | Death timing | `LivingEntity.tickDeath()` is protected: `deathTime++`, removal at 20; override to wait for a death clip |
+| Boss bar | `ServerBossEvent(Component, BossEvent.BossBarColor, BossEvent.BossBarOverlay)`: `setProgress(float)`, `setName(Component)`, `addPlayer(ServerPlayer)`, `removePlayer(ServerPlayer)`, `removeAllPlayers()`; feed it from `Entity.startSeenByPlayer(ServerPlayer)` / `stopSeenByPlayer(ServerPlayer)`, update progress in `tick()` (not `customServerAiStep`, which stops while dying), clear it in `remove(RemovalReason)` |
+| One-shot signal to tracking clients | `Level.broadcastEntityEvent(Entity, byte)` -> `Entity.handleEntityEvent(byte)` on each client (60 is the vanilla death poof); no payload registration needed for a strength byte |
+| Camera shake | `ViewportEvent.ComputeCameraAngles` (game bus, client): `getYaw/setYaw`, `getPitch/setPitch`, `getRoll/setRoll`, `getPartialTick()`; add offsets, never replace |
+| Fight music | `SelectMusicEvent` (game bus, client): `setMusic(null)` holds vanilla situational music off; play the track as an `AbstractTickableSoundInstance` through `Minecraft.getSoundManager().play(...)` / `stop(...)` and fade by volume in its `tick()` |
 | Falls, projectiles | `LivingFallEvent` (`setDistance`, `setDamageMultiplier`); `ProjectileImpactEvent` (`getRayTraceResult()`, `getProjectile()`) |
 | Thrown things | `ThrowableProjectile(EntityType, Level)` / `(EntityType, LivingEntity, Level)` are protected; `getDefaultGravity()`; `ThrownItemRenderer(Context)` renders `ItemSupplier.getItem()` |
 | Riding | override `Entity.getPassengerAttachmentPoint(Entity, EntityDimensions, float)` (protected); `canAddPassenger(Entity)`; `getControllingPassenger()` (`Mob` returns only a Mob passenger); a player always leaves by sneaking |

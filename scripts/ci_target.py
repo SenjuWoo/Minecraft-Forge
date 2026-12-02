@@ -59,6 +59,10 @@ def main() -> int:
         run("kit", str(project), "geomob", "--mob", "ci_sentinel")
         # A home for it: the home block, the anchored structure type and their GameTests (the test mod exists by now).
         run("kit", str(project), "home", "--mob", "ci_sentinel")
+        # A boss beside it: a second mob on the kit's placeholder clips, so the encounter classes and their GameTests
+        # compile and run against the same NeoForge and GeckoLib.
+        run("kit", str(project), "geomob", "--mob", "ci_warden")
+        run("kit", str(project), "boss", "--mob", "ci_warden")
         built = subprocess.run([sys.executable, str(Path(pipe["pipeline"]) / "build_assets.py"), "all", "--validate"], cwd=ROOT,
                                env=dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT),
                                         MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"])))
@@ -97,6 +101,10 @@ def main() -> int:
         assert f"{package}/ci_sentinel/home/CiSentinelHomeStructure.class" in names
         assert f"data/{mod_id}/structure/sentinel_den.nbt" in names and f"data/{mod_id}/worldgen/structure_set/sentinel_dens.json" in names
         assert any("homeformsoneresident" in name.lower() for name in receipt["tests"]["names"]), receipt["tests"]
+        for name in ("ci_warden/CiWardenEntity.class", "ci_warden/CiWardenAttacks.class", "kit/AttackMachine.class", "kit/BossFight.class"):
+            assert f"{package}/{name}" in names, f"{name} missing from the mod JAR"
+        for test in ("bossbartrackshealth", "phasetwofiresexactlyonce", "slamlandsonitscontacttick", "killgrantsadvancementandremovesbar"):
+            assert any(test in name.lower() for name in receipt["tests"]["names"]), (test, receipt["tests"])
         # The arena regression test: a horse at ArenaTests.STAND stays on the floor, alive and unhurt.
         assert any("largemobstandsunhurtonthearenafloor" in name.lower() for name in receipt["tests"]["names"]), receipt["tests"]
     run("verify", str(project), "--check")
