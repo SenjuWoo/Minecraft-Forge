@@ -14,6 +14,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 from . import __version__
+from .failcause import gametest_failures, with_cause
 from .inventory import MAX_ARCHIVE_BYTES, MAX_METADATA_BYTES, inspect_jar
 from .workbench import check_gradle_context, check_java, digest, guard_output, read_json, run_gradle, select_java
 
@@ -168,7 +169,8 @@ def _test_result(project: Path) -> dict:
         raise ValueError(f"GameTest report is not valid XML: {error}") from error
     tags = [node.tag.rsplit("}", 1)[-1] for node in report.iter()]
     if any(tag in {"failure", "error", "skipped"} for tag in tags):
-        raise ValueError("GameTest report contains failed, errored or skipped results")
+        failed = gametest_failures(path)
+        raise ValueError("GameTest report contains failed, errored or skipped results" + "".join(f"\n  cause: {line}" for line in failed))
     cases = [node for node in report.iter() if node.tag.rsplit("}", 1)[-1] == "testcase"]
     if not cases:
         raise ValueError("GameTest report contains zero actual test cases")
@@ -307,7 +309,7 @@ def _client_run(project: Path, run_dir: Path, receipt: dict, home: Path, inputs:
     if failed or not done or code != 0:
         receipt["tiers"]["client_load"] = "failed"
         reason = failed.group(1) if failed else ("timeout" if code == 124 else f"exit {code}" if code else "no done marker")
-        raise ValueError(f"Client screenshot run failed ({reason}); see {log}")
+        raise ValueError(with_cause(f"Client screenshot run failed ({reason}); see {log}", log))
     if _inputs(project) != inputs:
         raise ValueError("Project inputs changed during the client run")
     count = int(done.group(1))
@@ -389,7 +391,8 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             code = run_gradle(project, tasks, home, log_path=log)
             step.update(exit_code=code, finished_at=_now())
             if code != 0:
-                raise ValueError(f"Gradle {' '.join(tasks)} exited {code}; see {log}")
+                report = _relative(project, "build/reports/gametest/results.xml") if name == "tests-build" else None
+                raise ValueError(with_cause(f"Gradle {' '.join(tasks)} exited {code}; see {log}", log, report))
             if _inputs(project) != inputs:
                 raise ValueError("Project inputs changed during verification; rerun with stable sources")
             if name == "datagen" or "generated" not in receipt:
@@ -401,7 +404,7 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
                 text = log.read_text(encoding="utf-8", errors="replace")
                 if "Failed to start the minecraft server" in text or "Started game test server" not in text:
                     receipt["tiers"]["server_load"] = "failed"
-                    raise ValueError(f"The game-test server did not start; see {log}")
+                    raise ValueError(with_cause(f"The game-test server did not start; see {log}", log))
                 receipt["tiers"]["server_load"] = "passed"
         if tested:
             receipt["tests"] = _test_result(project)
