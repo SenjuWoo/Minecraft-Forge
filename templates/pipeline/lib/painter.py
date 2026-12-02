@@ -55,8 +55,14 @@ def _unit(v) -> np.ndarray:
 
 
 def _direction(d) -> np.ndarray:
+    """An axis name ("x", "+y", "-z") or a vector, as a unit vector."""
     if isinstance(d, str):
-        return np.asarray({"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[d.lower()], float)
+        name = d.lower()
+        sign = -1.0 if name.startswith("-") else 1.0
+        axis = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}.get(name.lstrip("+-"))
+        if axis is None:
+            raise ValueError(f"direction {d!r}: use x, y, z (optionally signed) or a vector")
+        return sign * np.asarray(axis, float)
     return _unit(d)
 
 # Key, fill and rim directions the baked shading uses (model space). The game adds its own two entity lights on
@@ -195,14 +201,15 @@ class Ctx:
         """Project a small pixel-art bitmap onto the surface around a 3D point: emblems, runes, buttons, eyes, teeth,
         scars. rows are strings of equal meaning per character ("." and " " are empty), e.g. ["..XX..", ".X..X."];
         returns {char: bool mask (h, w)} so a material colours or glows each symbol (rgb[m["X"]] = ramp[0]).
-        The bitmap lies in the plane through center facing `normal`, rows run down along -up, and seen from the
+        The bitmap lies in the plane through center facing `normal` (a vector or an axis such as "-z"), rows run
+        down along -up, and seen from the
         normal side its first column is on the viewer's left (a stamp facing the model's front, normal (0, 0, -1),
         starts at +X). size is px per bitmap pixel: one texel (1 / tpp) maps 1:1 on a face that is flat and aligned,
         two texels survive curved voxel surfaces. Only texels within `depth` px of the plane whose normal faces the
         stamp side are hit, so nothing prints through to the back."""
         grid = [str(r) for r in rows]
         nr, nc = len(grid), max(len(r) for r in grid)
-        n = _unit(normal)
+        n = _direction(normal)
         upv = np.asarray(up, float) - n * float(np.asarray(up, float) @ n)
         if np.linalg.norm(upv) < 1e-6:
             raise ValueError("stamp: up must not be parallel to normal")

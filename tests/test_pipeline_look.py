@@ -104,6 +104,11 @@ class Frames(unittest.TestCase):
         _, clashes = V.box_part(placer, "fin", (2.0, 1.0, 1.0), (4.0, 3.0, 3.0), "root", 2, frame=V.Frame((3.0, 2.0, 2.0), (30.0, 0.0, 0.0)))
         self.assertGreater(clashes, 0)
         self.assertGreater(placer.last_framed, 0)
+        # the same pair placed the other way round: the axis-aligned block meets the framed face already placed
+        reverse = V.Placer()
+        V.box_part(reverse, "fin", (2.0, 1.0, 1.0), (4.0, 3.0, 3.0), "root", 2, frame=V.Frame((3.0, 2.0, 2.0), (30.0, 0.0, 0.0)))
+        self.assertGreater(V.box_part(reverse, "block", (0.0, 0.0, 0.0), (4.0, 4.0, 4.0), "root", 2)[1], 0)
+        self.assertGreater(reverse.last_framed, 0)
         # about y the east face turns away and the up/down faces stay at other heights: no clash
         _, none = V.box_part(V.Placer(), "fin", (2.0, 1.0, 1.0), (4.0, 3.0, 3.0), "root", 2, frame=V.Frame((3.0, 2.0, 2.0), (0.0, 30.0, 0.0)))
         clean = V.Placer()
@@ -340,6 +345,8 @@ class PipelineLook(unittest.TestCase):
             # stamp: an asymmetric glyph; on the north face column 0 of the bitmap is at +X, the face's texel column 2
             masks = north.stamp(["X..Y", ".X.."], center=(0.0, 1.0, -1.0), normal=(0, 0, -1), size=0.5)
             res["stamp"] = {k: np.argwhere(m).tolist() for k, m in masks.items()}
+            by_axis = north.stamp(["X..Y", ".X.."], center=(0.0, 1.0, -1.0), normal="-z", size=0.5)
+            res["stamp_axis"] = all((by_axis[k] == masks[k]).all() for k in masks)
             res["stamp_back"] = {k: int(m.sum()) for k, m in ctx_for("south", 8, 4).stamp(["X..Y", ".X.."], (0.0, 1.0, -1.0), (0, 0, -1)).items()}
             ids, border = north.cells(1.5, seed=3)
             ids2, border2 = north.cells(1.5, seed=3)
@@ -368,6 +375,7 @@ class PipelineLook(unittest.TestCase):
         # texel (row, col) = glyph (row + 1, col + 2) for this face, centre and size
         self.assertEqual(out["stamp"], {"X": [[1, 2], [2, 3]], "Y": [[1, 5]]})
         self.assertEqual(out["stamp_back"], {"X": 0, "Y": 0})                       # nothing prints through to the back
+        self.assertTrue(out["stamp_axis"])
         dtype_ids, dtype_border, shape, same, positive, many = out["cells"]
         self.assertEqual((dtype_ids, dtype_border, shape, same, positive), ("int64", "float32", [4, 8], True, True))
         self.assertGreater(many, 3)
@@ -425,6 +433,28 @@ class PipelineLook(unittest.TestCase):
         finally:
             self.restore_example()
             (self.assets / "textures/entity/critter_probe.png").unlink(missing_ok=True)
+
+    def test_8_validate_fails_on_a_cross_frame_clash_model_check_misses(self):
+        self.restore_example()
+        try:
+            model = self.pipe / "mob/model.py"
+            source = model.read_text(encoding="utf-8")
+            marker = "    return p\n"
+            self.assertIn(marker, source)
+            # a plain box and a box turned about x whose east face lies flush on the plain box's east face
+            extra = ('    p.append(Part("probe_block", "hips", "box", "plate", lo=(5.0, 0.0, 6.0), hi=(7.0, 2.0, 8.0)))\n'
+                     '    p.append(Part("probe_fin", "hips", "box", "plate", lo=(6.0, 0.5, 6.5), hi=(7.0, 1.5, 7.5), '
+                     'frame=Frame((6.5, 1.0, 7.0), (30.0, 0.0, 0.0))))\n')
+            model.write_text(source.replace(marker, extra + marker), encoding="utf-8")
+            self.build("rig")
+            done = subprocess.run([sys.executable, str(self.pipe / "build_assets.py"), "model", "--validate"], capture_output=True,
+                                  text=True, env=self.env, timeout=600)
+            self.assertNotEqual(done.returncode, 0, done.stdout)
+            self.assertIn("z_fighting=0", done.stdout)                              # model-check cannot see this pair
+            self.assertIn("part probe_fin", done.stdout)
+            self.assertIn("another rotation frame", done.stdout)
+        finally:
+            self.restore_example()
 
 
 if __name__ == "__main__":
