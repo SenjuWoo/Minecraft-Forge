@@ -72,9 +72,10 @@ public final class @PASCAL@Attacks {
                         .cooldown(120).range(6, 16).weight(2).phases(1, 2, 3).rooted()
                         .when((boss, target) -> boss.onGround())
                         .onContact((boss, target, index) -> {
-                            if (index == 0 && target != null) {
-                                AttackMachine.leapAt(boss, target, @PASCAL@Clips.LEAP_CONTACT[1] - @PASCAL@Clips.LEAP_CONTACT[0], 2.0);
-                            } else if (index == 1) {
+                            int[] contacts = @PASCAL@Clips.LEAP_CONTACT;
+                            if (index == 0 && target != null && contacts.length > 1) {
+                                AttackMachine.leapAt(boss, target, contacts[1] - contacts[0], 2.0);
+                            } else if (index == 1 || contacts.length == 1) {
                                 AttackMachine.hitRing(boss, 4.0, damage(boss, 1.2f), 0.3f, 1.0, 0.4);
                                 BossShake.send(boss, BossShake.HEAVY);
                             }

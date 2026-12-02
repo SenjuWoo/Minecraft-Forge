@@ -164,6 +164,7 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
     @Override
     public void remove(RemovalReason reason) {
         super.remove(reason);
+        machine.interrupt(); // a running row's onEnd hook still runs when the boss dies or unloads mid-attack
         fight.end();
     }
 

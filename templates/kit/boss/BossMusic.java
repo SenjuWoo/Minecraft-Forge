@@ -36,9 +36,10 @@ public final class BossMusic {
     private BossMusic() {
     }
 
-    /** True while a boss track plays and is not fading out. */
+    /** True while a boss track plays and is not fading out. A track whose sound file is missing never starts, so
+     *  vanilla music is not held off for it. */
     public static boolean isPlaying() {
-        return playing != null && !playing.releasing && !playing.isStopped();
+        return playing != null && playing.started && !playing.releasing && !playing.isStopped();
     }
 
     @SubscribeEvent
