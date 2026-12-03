@@ -1,8 +1,9 @@
 """Install or update the portable toolkit in a versionless local root.
 
 The install is a plain file copy from the explicit product allowlist, followed
-by an atomic directory swap. A previous install is kept as a timestamped
-backup. No PATH, registry, launcher or global Python settings are changed.
+by an atomic directory swap. The previous install is kept as one timestamped
+backup (the rollback); older backups are removed. No PATH, registry, launcher
+or global Python settings are changed.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import time
 import uuid
@@ -59,15 +61,97 @@ def _write_launcher(stage: Path):
         launcher.chmod(0o755)
 
 
-def install_toolkit(root: Path | None = None, force: bool = False) -> dict:
+def _redirected_copies(folder: Path) -> list[Path]:
+    """Copies of a top-level AppData folder inside a packaged app's private container.
+
+    A packaged desktop app (MSIX) redirects a NEW top-level folder under %LOCALAPPDATA% or %APPDATA% to
+    Packages/<app>/LocalCache/(Local|Roaming): the folder then exists for that app only and every other shell
+    sees nothing. Writes inside a top-level folder that already exists for real are not redirected.
+    """
+    found = []
+    for variable, cache in (("LOCALAPPDATA", "Local"), ("APPDATA", "Roaming")):
+        base = os.environ.get(variable)
+        if not base or os.path.normcase(str(folder.parent)) != os.path.normcase(str(Path(base))):
+            continue
+        packages = Path(os.environ.get("LOCALAPPDATA", "")) / "Packages"
+        if packages.is_dir():
+            found += [path for path in packages.glob(f"*/LocalCache/{cache}/{folder.name}") if path.is_dir()]
+    return found
+
+
+def ensure_real_dir(folder: Path) -> dict:
+    """Create `folder` so every process sees it, also when this process runs inside a packaged app.
+
+    Only a missing top-level folder directly under %LOCALAPPDATA% / %APPDATA% needs care (see `_redirected_copies`).
+    It is created by a process started through WMI, which runs outside the container; without WMI the plain mkdir
+    is used and a redirect is reported instead of installing where nobody else can find it.
+    """
+    result = {"path": str(folder), "created": False, "method": None}
+    if folder.is_dir() and not _redirected_copies(folder):
+        return result
+    top_level = os.name == "nt" and any(
+        os.environ.get(variable) and os.path.normcase(str(folder.parent)) == os.path.normcase(str(Path(os.environ[variable])))
+        for variable in ("LOCALAPPDATA", "APPDATA"))
+    before = set(_redirected_copies(folder)) if top_level else set()
+    if before:
+        raise ValueError(f"{folder} exists only inside a packaged app's private storage ({sorted(before)[0]}): "
+                         "move that folder to the real location, or pass --root DIR outside AppData")
+    if top_level and "'" not in str(folder):
+        command = ("Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
+                   f"@{{CommandLine='cmd /c mkdir \"{folder}\"'}} | Out-Null")
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+                           capture_output=True, timeout=30, check=False)
+            for _ in range(40):  # the WMI process is asynchronous
+                if folder.is_dir():
+                    break
+                time.sleep(0.05)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if folder.is_dir() and not _redirected_copies(folder):
+            return result | {"created": True, "method": "wmi"}
+    folder.mkdir(parents=True, exist_ok=True)
+    redirected = set(_redirected_copies(folder)) - before
+    if redirected:
+        copy = sorted(redirected)[0]
+        try:
+            copy.rmdir()  # the empty folder this call just made
+        except OSError:
+            pass
+        raise ValueError(f"{folder} was redirected into a packaged app's private storage ({copy}); run the install "
+                         "from a normal terminal once, or pass --root DIR outside AppData")
+    return result | {"created": True, "method": "mkdir"}
+
+
+def prune_backups(target: Path, keep: int) -> list[str]:
+    """Remove all but the newest `keep` backups of this install root; returns the removed paths."""
+    prefix = target.name + ".bak-"
+    backups = sorted(path for path in target.parent.iterdir() if path.is_dir() and path.name.startswith(prefix))
+    removed = []
+    for path in backups[:max(0, len(backups) - keep)]:
+        if (path / "local").exists():
+            continue  # a backup that still holds user files is not ours to delete
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            removed.append(str(path))
+    return removed
+
+
+def install_toolkit(root: Path | None = None, force: bool = False, keep_backups: int = 1) -> dict:
     """Copy the product to ``root``; replace an existing install only with force."""
     source = ROOT
     target = Path(root).expanduser().resolve() if root else default_root().resolve()
-    if target == source or (source in target.parents and (source / "local") not in target.parents):
-        raise ValueError("Install root must be outside the source tree; use --root for a dedicated location")
+    if target == source or target in source.parents or (source in target.parents and (source / "local") not in target.parents):
+        raise ValueError(f"Install root {target} must be outside the source tree {source} (not the tree, a folder in it or "
+                         "a folder above it); use --root for a dedicated location")
+    if keep_backups < 0:
+        raise ValueError("--keep-backups must be 0 or more")
     if target.exists() and not force:
         raise ValueError(f"Install root already exists: {target}; pass --force to replace it")
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and not ((target / "mcforge").is_dir() or not any(target.iterdir())):
+        raise ValueError(f"{target} is not a Minecraft Forge install (no mcforge/ inside); it is not replaced. "
+                         "Pass --root for an empty or dedicated folder")
+    made = ensure_real_dir(target.parent)
     stage = Path(tempfile.mkdtemp(prefix=f".{target.name}-", dir=target.parent))
     backup = None
     try:
@@ -90,15 +174,19 @@ def install_toolkit(root: Path | None = None, force: bool = False) -> dict:
         if backup is not None and not target.exists():
             backup.rename(target)
         raise
+    removed = prune_backups(target, keep_backups)
     launcher = launcher_path(target)
+    prefix = target.name + ".bak-"
     return {
         "root": str(target),
         "version": __version__,
         "files": len(files),
         "launcher": str(launcher),
-        "backup": str(backup) if backup else None,
-        # Every update leaves one; they are never removed for you. Delete the ones you no longer want.
-        "backups": sorted(str(path) for path in target.parent.glob(target.name + ".bak-*") if path.is_dir()),
+        "backup": str(backup) if backup and backup.exists() else None,
+        # One rollback is kept (--keep-backups N for more); older ones are removed and listed here.
+        "backups": sorted(str(path) for path in target.parent.iterdir() if path.is_dir() and path.name.startswith(prefix)),
+        "removed_backups": removed,
+        "parent_created": made["method"],
         "kept": ["local"] if (target / "local").is_dir() else [],
         "next": f"{launcher} doctor",
     }

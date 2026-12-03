@@ -46,7 +46,7 @@ ROUTES = [
       "A second geometry on the same bones comes from GeckoLibCache, not GeoModel.getBakedModel (kit PROJECT layer)",
       "model-check must report zero before texturing; gate numbers with MCFORGE-TRACE lines and devlog rules",
       "guide list shows private guides kept on this machine; read the relevant one before designing"]),
-    (("structure", "worldgen", "spawn in", "spawns in", "lives in", "nether", "biome", "village", "dungeon", "home", "lair", "den"),
+    (("structure", "worldgen", "spawn in", "spawns in", "lives in", "nether", "biome", "village", "dungeon", r"re:homes?\b", "lair", r"re:dens?\b"),
      "homes, structures and spawns",
      ["kit PROJECT home --mob NAME", "python -I asset-pipeline/build_assets.py world --validate",
       "verify PROJECT --client --world normal  (normal terrain, structures on)", "devlog PROJECT", "guide worldgen"], "worldgen",
@@ -55,6 +55,10 @@ ROUTES = [
       "Test worlds are created with structures off unless asked: prove worldgen in a normal world with structures on",
       "Lakes generate after structures: anchor to natural lava or water through the generator's base column",
       "Bound every structure search; an unbounded locate stalls the server where none is near"]),
+    (("glow", "glowmask", "emissive", "glowing"), "glow masks",
+     ["texture-check PROJECT", "guide assets"], "assets",
+     ["A glow mask needs its base texture, the same size and a lit texel; a glow layer without a mask fails at render time",
+      "Keep the base texel under a glow texel bright: a dark base under a bright mask reads as a flat patch in daylight"]),
     (("sound", "sfx", "voice", "music", "audio", "subtitle"), "sounds",
      ["audio-check PROJECT", "guide audio"], "audio",
      ["sounds.json keys, SoundEvent ids and OGG paths must agree; positional sounds are mono OGG Vorbis",
@@ -74,7 +78,7 @@ ROUTES = [
     (("furniture", "chair", "table", "lamp", "shelf", "cabinet", "bench", "stool", "decor"), "furniture",
      ["add PROJECT furniture NAME --shape chair|table|stool|bench|shelf|cabinet|lamp|pedestal"], "content",
      ["Sitting needs an invisible seat entity; the generated block handles shape, facing and drops"]),
-    (("food", "eat", "snack", "meal"), "food", ["add PROJECT food NAME"], "content", []),
+    (("food", r"re:eat(?:s|en|ing|able)?\b", "snack", "meal"), "food", ["add PROJECT food NAME"], "content", []),
     (("block", "ore", "brick", "stone"), "block", ["add PROJECT block NAME --style stone|metal|gem|wood|organic|arcane"], "content",
      ["Ore generation needs worldgen JSON (configured/placed features plus a biome modifier)"]),
     (("item", "ingot", "gem", "material"), "item", ["add PROJECT item NAME [--shape ingot|gemstone|orb]"], "content", []),
@@ -95,7 +99,7 @@ ROUTES = [
       "A crash report older than logs/latest.log belongs to an earlier launch: the log holds the newest failure",
       "Two @Redirect of one call: the lower priority one (either at equal priority) is skipped and fails its require check",
       "Remove one of two colliding mods, or switch the mixin off in its owner's config (Lithium: config/lithium.properties)"]),
-    (("crash", "log", "broken pack", "won't start", "nosuchmethoderror", "abstractmethoderror", "noclassdeffounderror",
+    (("crash", r"re:logs?\b", "broken pack", "won't start", "nosuchmethoderror", "abstractmethoderror", "noclassdeffounderror",
       "updated a mod", "mod update"), "pack diagnosis",
      ["instances", "preflight --instance INSTANCE", "inventory --instance INSTANCE --output NEW_FILE", "links --instance INSTANCE"], "workflow",
      ["Read the matching crash report and debug.log; a named class is not proof of the culprit",
@@ -126,7 +130,7 @@ ROUTES = [
      ["A mod or jar-in-jar module compiled for a newer Java can end the game during loading without a crash report",
       "A loader service class is loaded at startup; a module whose mixin plugin runs on this Java is reported as guarded",
       "links reads the instance's own Java setting; pass --java N to check another runtime"]),
-    (("port", "update to", "upgrade"), "port or update",
+    ((r"re:port(?:s|ed|ing)?\b", "update to", "upgrade"), "port or update",
      ["doctor --project PROJECT", "updates PROJECT"], "workflow",
      ["Another Minecraft version is a port: new template, new API, new tests", "Update candidates are not compatibility proof"]),
 ]
@@ -143,7 +147,8 @@ LOADER_WORDS = {"neoforge": "neoforge", "neo forge": "neoforge", "fabric": "fabr
 
 def plan(request: str) -> dict:
     text = request.lower()
-    versions = re.findall(r"\b(1\.\d{1,2}(?:\.\d{1,2})?|2\d\.\d(?:\.\d)?)\b", text)
+    # Minecraft versions only: 1.7-1.29 and the year scheme from 25.x on; "1.5 damage" and "20.5 players" are not.
+    versions = re.findall(r"(?<![\d.])(1\.(?:[7-9]|[12]\d)(?:\.\d{1,2})?|(?:2[5-9]|3\d)\.\d(?:\.\d)?)(?!\d)", text)
     loader = next((value for word, value in LOADER_WORDS.items() if re.search(r"\b" + word + r"\b", text)), None)
     matched = []
     for words, label, commands, guide, pitfalls in ROUTES:

@@ -118,9 +118,10 @@ def _modrinth_database(root: Path) -> dict[str, dict]:
     database = root / "app.db"
     if not database.is_file():
         return {}
+    import sqlite3
     try:
-        import sqlite3
-        connection = sqlite3.connect(f"{database.as_uri()}?mode=ro&immutable=1", uri=True, timeout=1)
+        # as_uri() needs an absolute path; a relative --root otherwise lost every profile name here.
+        connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro&immutable=1", uri=True, timeout=1)
         try:
             columns = {row[1] for row in connection.execute("PRAGMA table_info(profiles)")}
             wanted = [name for name in ("path", "name", "game_version", "mod_loader", "mod_loader_version") if name in columns]
@@ -129,7 +130,7 @@ def _modrinth_database(root: Path) -> dict[str, dict]:
             return {row[0]: dict(zip(wanted, row)) for row in connection.execute(f"SELECT {', '.join(wanted)} FROM profiles")}
         finally:
             connection.close()
-    except Exception:  # an unreadable or reshaped database only loses metadata, never the listing
+    except (sqlite3.Error, OSError, ValueError):  # an unreadable or reshaped database only loses metadata, never the listing
         return {}
 
 
@@ -261,42 +262,16 @@ def running_games(game_dir: Path) -> list[int] | None:
     for line in done.stdout.splitlines():
         pid, _, command = line.strip().partition("\t" if os.name == "nt" else " ")
         command = command.lower().replace("\\", "/")
-        if pid.isdigit() and "java" in command and needle in command:
+        if pid.isascii() and pid.isdigit() and "java" in command and needle in command:
             pids.append(int(pid))
     return pids
 
 
-def _version_key(text: str) -> tuple:
-    return tuple(int(part) for part in re.findall(r"\d+", text))
-
-
 def version_in_range(version: str | None, spec: str | None) -> bool | None:
-    """Maven version range check ("[4.9,)", "[1.0,2.0)", "4.9.3" = at least); None when it cannot be told."""
-    if not spec or spec.strip() in ("*", ""):
-        return True
-    if not version or "${" in version or not re.search(r"\d", version):
-        return None
-    v = _version_key(version)
-    spec = spec.strip()
-    if spec[0] not in "[(":
-        return v >= _version_key(spec)
-    ranges = re.findall(r"[\[(][^\])]*[\])]", spec)
-    if not ranges:
-        return None
-    for item in ranges:
-        low, _, high = item[1:-1].partition(",")
-        if "," not in item:
-            if v == _version_key(low):
-                return True
-            continue
-        ok = True
-        if low.strip():
-            ok &= v >= _version_key(low) if item[0] == "[" else v > _version_key(low)
-        if high.strip():
-            ok &= v <= _version_key(high) if item[-1] == "]" else v < _version_key(high)
-        if ok:
-            return True
-    return False
+    """Maven version range check as FML runs it (preflight.in_range: "[4.9,)", "[1.0,2.0)"; a bare "4.9" matches any
+    version); None when it cannot be told."""
+    from .preflight import in_range  # imported here: preflight imports this module
+    return in_range(version, spec)
 
 
 def dependency_report(artifact: Path, installed: dict[str, str | None]) -> list[dict]:
@@ -304,7 +279,7 @@ def dependency_report(artifact: Path, installed: dict[str, str | None]) -> list[
     rows = []
     for dependency in inspect_jar(artifact)["dependencies"]:
         mod_id = dependency.get("mod_id")
-        if dependency.get("type") != "required" or not mod_id or mod_id in PLATFORM_IDS:
+        if str(dependency.get("type") or "").lower() != "required" or not mod_id or mod_id in PLATFORM_IDS:
             continue
         if mod_id not in installed:
             status = "missing"

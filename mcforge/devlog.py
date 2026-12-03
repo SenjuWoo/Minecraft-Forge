@@ -52,7 +52,18 @@ SOUND = ("Unable to play unknown soundEvent", "Missing sound for event", "Unable
 ASSET = ("Unable to load model", "Missing textures in model", "Using missing texture", "Failed to load texture",
          "Unable to resolve texture", "Missing model", "Exception loading blockstate", "Couldn't load", "Could not load",
          "Failed to load model", "Parsing error loading")
+# GeckoLib's glow-layer failures (thrown while the texture loads); the first names no resource, so neither needs the mod id.
+GLOW = ("Invalid glow layer texture", "Glowmask texture dimensions do not match")
+# "[thread/LEVEL] [logger/marker]:" (NeoForge, Forge) or "[thread/LEVEL] (logger)" (Fabric).
+LEVEL_LOGGER = re.compile(r"\[[^\]]*/(ERROR|FATAL)\]\s*(?:\[([^\]/]*)[^\]]*\]|\(([^)]*)\))")
+# The first line of a printed throwable: "com.example.SomeException: message".
+THROWABLE = re.compile(r"\s*[\w$]+(?:\.[\w$]+)+(?:Exception|Error|Throwable)\b")
 PICKS = ("last", "max", "min", "mean", "median", "p90")
+TOP_KEYS = {"prefixes", "ignore_errors", "gates"}
+CHECK_KEYS = {"kind", "name", "where", "skip", "group_by", "pick", "field", "divide_by", "min", "max", "count_min", "count_max",
+              "equals", "distinct_min", "compare", "severity"}
+COMPARE_KEYS = {"field", "a", "b", "pick", "min_ratio", "max_ratio"}
+TESTS = ("field", "equals", "distinct_min", "compare", "count_min", "count_max")
 
 
 def find_log(project: Path) -> Path | None:
@@ -77,6 +88,7 @@ def parse_log(text: str, mod_id: str, package: str, prefixes=("MCFORGE-TRACE",),
     errors, sounds, assets = [], [], []
     done = failed = None
     needles = tuple(n for n in (package, f"{mod_id}:", *LIBRARIES) if n)
+    trace_end = -1
     for index, line in enumerate(lines):
         for prefix in prefixes:
             marker = prefix + " "
@@ -95,8 +107,17 @@ def parse_log(text: str, mod_id: str, package: str, prefixes=("MCFORGE-TRACE",),
             continue
         if any(marker in line for marker in SOUND) and f"{mod_id}:" in line:
             sounds.append(line.strip()[:240])
-        elif any(marker in line for marker in ASSET) and f"{mod_id}:" in line:
+        elif any(marker in line for marker in ASSET) and f"{mod_id}:" in line or any(marker in line for marker in GLOW):
             assets.append(line.strip()[:240])
+        elif index <= trace_end:
+            continue          # the exception and stack printed under an error already counted
+        elif _own_error(line, mod_id, package):
+            errors.append({"line": index + 1, "text": line.strip()[:240]})
+            trace_end = index
+            for following in lines[index + 1:index + 80]:
+                if not (following.lstrip().startswith(STACK + ("java.", "Caused by", "Exception in")) or THROWABLE.match(following)):
+                    break
+                trace_end += 1
         elif ERROR_LINE.search(line) and ("ERROR" in line or "FATAL" in line or line.lstrip().startswith(("java.", "Caused by", "Exception in"))):
             block = [line]
             for following in lines[index + 1:index + 80]:
@@ -108,6 +129,53 @@ def parse_log(text: str, mod_id: str, package: str, prefixes=("MCFORGE-TRACE",),
             if any(needle in joined for needle in needles) and "MCFORGE-DEVSHOTS" not in line:
                 errors.append({"line": index + 1, "text": line.strip()[:240]})
     return {"records": records, "errors": errors, "unknown_sounds": sounds, "missing_assets": assets, "done": done, "failed": failed}
+
+
+def _own_error(line: str, mod_id: str, package: str) -> bool:
+    """An ERROR or FATAL line logged by the mod's own logger (its mod id, or a class in its package), whatever it says.
+
+    The driver's own failure marker is reported once, as "the driver failed", not again here.
+    """
+    match = LEVEL_LOGGER.search(line)
+    if not match or "MCFORGE-DEVSHOTS" in line:
+        return False
+    logger = (match.group(2) if match.group(2) is not None else match.group(3) or "").strip()
+    if not logger:
+        return False
+    if logger.lower() == mod_id.lower():
+        return True
+    # latest.log prints the full logger name; the NeoForge/Forge console (a receipt's client.log) shortens every
+    # package segment to two letters (%c{2.}): dev.example.probe.Foo -> de.ex.pr.Foo.
+    short = ".".join(segment[:2] for segment in package.split(".")) if package else ""
+    return any(prefix and (logger == prefix or logger.startswith(prefix + ".")) for prefix in (package, short))
+
+
+def rule_problems(config: dict, names: list[str]) -> list[str]:
+    """Rules that cannot gate anything: unknown keys (a misspelt bound tests nothing), checks without a test, no gates."""
+    problems = [f"rules: unknown key {key!r} (known: {', '.join(sorted(TOP_KEYS))})" for key in config if key not in TOP_KEYS]
+    gates = config.get("gates") or {}
+    if not gates:
+        problems.append("rules: no gates defined, so nothing is checked")
+    for name in names:
+        checks = gates.get(name)
+        if not isinstance(checks, list) or not checks:
+            problems.append(f"[{name}] the gate must be a non-empty list of checks")
+            continue
+        for number, check in enumerate(checks, 1):
+            if not isinstance(check, dict):
+                continue      # run_check reports it
+            label = f"[{name}] check {number} ({check.get('name') or check.get('kind')})"
+            problems += [f"{label}: unknown key {key!r}" for key in check if key not in CHECK_KEYS]
+            compare = check.get("compare")
+            if isinstance(compare, dict):
+                problems += [f"{label}: unknown compare key {key!r}" for key in compare if key not in COMPARE_KEYS]
+                if "min_ratio" not in compare and "max_ratio" not in compare:
+                    problems.append(f"{label}: compare has neither min_ratio nor max_ratio, so it tests nothing")
+            elif compare is not None:
+                problems.append(f"{label}: compare must be an object")
+            if not any(key in check for key in TESTS):
+                problems.append(f"{label}: tests nothing (give it field, equals, distinct_min, compare, count_min or count_max)")
+    return problems
 
 
 def _matches(record: dict, patterns: dict | None) -> bool:
@@ -243,15 +311,20 @@ def check_devlog(project: Path, log: Path | None = None, rules: Path | None = No
     if not isinstance(config, dict):
         raise ValueError("Rules must be a JSON object")
     gates = config.get("gates") or {}
+    if not isinstance(gates, dict):
+        raise ValueError(f"{Path(rules).name}: \"gates\" must be an object of gate name -> list of checks")
     if gate and gate not in gates:
         raise ValueError(f"Gate {gate!r} is not in the rules; known: {', '.join(sorted(gates)) or 'none (pass --rules FILE)'}")
     parsed = parse_log(log.read_text(encoding="utf-8", errors="replace"), lock["mod_id"], lock.get("package", ""),
                        tuple(config.get("prefixes") or ("MCFORGE-TRACE",)), tuple(config.get("ignore_errors") or ()))
     problems, warnings = [], []
+    names = [gate] if gate else sorted(gates)
     if parsed["failed"]:
         problems.append(f"the driver failed: {parsed['failed']}")
     elif parsed["done"] is None:
         problems.append("no \"MCFORGE-DEVSHOTS done\" marker: the driver did not finish")
+    elif parsed["done"] == 0:
+        problems.append("the driver finished with 0 screenshots: no scene ran (check the --scenes filter and DevScenes.java)")
     if parsed["errors"]:
         problems.append(f"{len(parsed['errors'])} error(s) naming the mod or its libraries, first at line "
                         f"{parsed['errors'][0]['line']}: {parsed['errors'][0]['text']}")
@@ -259,9 +332,10 @@ def check_devlog(project: Path, log: Path | None = None, rules: Path | None = No
         problems.append(f"{len(parsed['unknown_sounds'])} sound event problem(s), first: {parsed['unknown_sounds'][0]}")
     if parsed["missing_assets"]:
         problems.append(f"{len(parsed['missing_assets'])} missing model/texture/data line(s), first: {parsed['missing_assets'][0]}")
-    names = [gate] if gate else sorted(gates)
+    if rules:
+        problems.extend(rule_problems(config, names))
     for name in names:
-        for check in gates[name]:
+        for check in gates[name] if isinstance(gates[name], list) else []:
             found = [f"[{name}] {text}" for text in run_check(parsed["records"], check)]
             (warnings if isinstance(check, dict) and check.get("severity") == "warn" else problems).extend(found)
     return {"project": str(project), "log": str(log), "rules": str(rules) if rules else None, "gates": names,

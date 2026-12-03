@@ -165,6 +165,8 @@ def parse_class(data: bytes):
         super_name = class_name(_u2(data, pos + 4))
         pos += 6
         interfaces = tuple(class_name(_u2(data, pos + 2 + 2 * n)) for n in range(_u2(data, pos)))
+        if None in interfaces:
+            raise ValueError("interface entry points at constant-pool index 0")
         pos += 2 + 2 * len(interfaces)
         fields = set()
         field_count = _u2(data, pos)
@@ -180,7 +182,9 @@ def parse_class(data: bytes):
             pos = _skip_attributes(data, pos + 6)
         if pos > len(data):
             raise ValueError("truncated class file")
-        targets = _mixin_targets(data, pos, text, numbers) if MIXIN_ANNOTATION in data else None
+        # The descriptor in the constant pool alone (a plugin or a class naming Mixin.class) does not make a mixin:
+        # only a class annotation @Mixin with targets does.
+        targets = (_mixin_targets(data, pos, text, numbers) or None) if MIXIN_ANNOTATION in data else None
         refs = []
         for tag, owner_index, nat_index in member_refs:
             owner = class_name(owner_index)
@@ -393,7 +397,7 @@ class _Scanner:
                     if not name.startswith(VERSIONS_DIR):
                         continue
                     number, _, rest = name[len(VERSIONS_DIR):].partition("/")
-                    if not number.isdigit() or int(number) > self.java or not rest:
+                    if not (number.isascii() and number.isdigit()) or int(number) > self.java or not rest:
                         continue
                     release, name = int(number), rest
                 base = name.rpartition("/")[2]
@@ -903,6 +907,7 @@ def summary_lines(result: dict) -> list[str]:
     reasons = ", ".join(f"{key} {value}" for key, value in sorted(result.get("unresolved_reasons", {}).items()))
     lines.append(f"problems: {len(result['problems'])}; unresolved (not decidable from the JARs): {result['unresolved']}"
                  f"{f' ({reasons})' if reasons else ''}; read errors: {len(result['errors'])}")
+    lines.extend(f"  read error: {text[:200]}" for text in result["errors"][:5])
     rows = result.get("java_too_new", ())
     lines.append(f"java: {result['java']} ({result.get('java_source', '--java')}); classes too new for it: "
                  f"{sum(row['classes'] for row in rows)} in {len(rows)} jars "

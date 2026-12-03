@@ -20,6 +20,8 @@ Kits are source the project owns afterwards; nothing is rewritten unless --force
 from __future__ import annotations
 
 import json
+import math
+import os
 from pathlib import Path
 import re
 
@@ -221,6 +223,16 @@ def _boss_files(project: Path, java: Path, mob: str, values: dict[str, str], for
         lang_path.write_text(json.dumps(lang, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
+def _write_lock(path: Path, lock: dict):
+    """Replace the project lock in one step: a temp file in the same folder, then os.replace (same text mode as before)."""
+    temp = path.with_name(path.name + ".tmp")
+    try:
+        temp.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = False, hitbox: tuple[float, float] = (0.7, 1.9)) -> dict:
     project = Path(project).resolve()
     guard_output(project)
@@ -241,6 +253,8 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
         if not mob or not NAME.fullmatch(mob):
             raise ValueError("kit geomob needs --mob NAME (lowercase id such as cave_stalker)")
         width, height = hitbox
+        if not all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0 for value in (width, height)):
+            raise ValueError(f"--hitbox needs a finite width and height above 0, such as 0.7x1.9 (got {width!r}x{height!r})")
         values |= {"NAME": mob, "PASCAL": pascal(mob), "WIDTH": f"{width:g}", "HEIGHT": f"{height:g}", "EYE": f"{height * 0.85:.2f}",
                    "EGG_A": "5B6C7A", "EGG_B": "D9C27E"}
         source = ROOT / "templates/kit/geomob"
@@ -361,7 +375,7 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
         lock.setdefault("kits", {})[f"boss:{mob}"] = {}
     else:
         lock.setdefault("kits", {})[kit] = {}
-    (project / "mcforge-project.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    _write_lock(project / "mcforge-project.json", lock)
     return {"project": str(project), "kit": kit, "mob": mob, "created": created, "kept": kept, "notes": notes,
             "next": "devshots PROJECT --subject %s:%s, then verify PROJECT --client" % (mod_id, mob) if kit == "geomob"
                     else "guide worldgen" if kit == "home"

@@ -187,7 +187,10 @@ def study_jar(path: Path) -> dict:
             if len(infos) > MAX_ARCHIVE_ENTRIES:
                 raise ValueError("archive has too many entries")
             result["opened"] = True
-            supers, class_data = {}, {}
+            # Per class only facts derived from its bytes (the bytes themselves are dropped); the mob classes and
+            # their ancestors are read a second time once every superclass is known (see below).
+            supers, facts, entries = {}, {}, {}
+            truncated = oversize = 0
             data_counts = {"structures": 0, "loot_tables": 0, "advancements": 0, "recipes": 0, "worldgen": 0, "shaders": 0, "tags": 0,
                            "functions": 0, "tick_tags": 0}
             for info in infos:
@@ -195,11 +198,19 @@ def study_jar(path: Path) -> dict:
                 lower = name.lower()
                 try:
                     if lower.endswith(".class"):
-                        if len(class_data) < MAX_CLASSES and info.file_size <= MAX_CLASS_BYTES:
+                        if len(facts) >= MAX_CLASSES:
+                            truncated += 1
+                        elif info.file_size > MAX_CLASS_BYTES:
+                            oversize += 1
+                        else:
                             data = _read(archive, info, MAX_CLASS_BYTES)
                             parsed = parse_class(data)
                             supers[parsed[0]] = parsed[2]
-                            class_data[parsed[0]] = data
+                            facts[parsed[0]] = {"size": len(data), "bar": FEATURES["boss_bar"][0] in data,
+                                                "gates": set(BOSS_GATE.findall(data)),
+                                                "features": [label for label, markers in FEATURES.items()
+                                                             if any(marker in data for marker in markers)]}
+                            entries[parsed[0]] = info
                     elif lower.startswith("assets/") and lower.endswith(".json"):
                         parts = lower.split("/")
                         if len(parts) > 3 and parts[2] in ("geo", "geckolib") and (parts[2] == "geo" or "models" in parts or "geo" in parts):
@@ -255,7 +266,8 @@ def study_jar(path: Path) -> dict:
                                 data_counts["worldgen"] += 1
                             elif kind == "tags":
                                 data_counts["tags"] += 1
-                                if parts[3] in ("function", "functions") and parts[-1] == "tick.json":
+                                # Only the minecraft:tick function tag runs every tick.
+                                if re.fullmatch(r"data/minecraft/tags/functions?/tick\.json", lower):
                                     data_counts["tick_tags"] += 1
                             elif kind in ("function", "functions") and lower.endswith(".mcfunction"):
                                 data_counts["functions"] += 1
@@ -263,58 +275,84 @@ def study_jar(path: Path) -> dict:
                     if len(result["errors"]) < 20:
                         result["errors"].append(f"{name}: {error}")
             result["data"] = data_counts
+            if truncated:
+                result["errors"].append(f"truncated at {MAX_CLASSES} classes ({truncated} more not read)")
+            if oversize:
+                result["errors"].append(f"skipped {oversize} classes over the {MAX_CLASS_BYTES} byte size limit")
             code = {label: 0 for label in FEATURES}
             kinds = {"mob": [], "goal": [], "projectile": [], "particle": []}
-            for name, data in class_data.items():
-                for label, markers in FEATURES.items():
-                    if any(marker in data for marker in markers):
-                        code[label] += 1
+            for name, fact in facts.items():
+                for label in fact["features"]:
+                    code[label] += 1
                 kind = _root_kind(supers.get(name), supers)
                 if kind and "$" not in name.rsplit("/", 1)[-1]:
                     kinds[kind].append(name)
                 elif kind == "goal":
                     kinds["goal"].append(name)
-            code.update({"classes": len(class_data), "mob_classes": len(kinds["mob"]), "goal_classes": len(kinds["goal"]),
+            code.update({"classes": len(facts), "mob_classes": len(kinds["mob"]), "goal_classes": len(kinds["goal"]),
                          "projectile_classes": len(kinds["projectile"])})
             result["particles"]["classes"] = len(kinds["particle"])
             # A boss bar is often a small subclass of the vanilla one, held by a base class the bosses share: follow both.
             bar = FEATURES["boss_bar"][0]
-            wrappers = [name.encode() for name in class_data if _extends(name, supers, bar.decode())]
-
-            def holds_bar(data):
-                return bar in data or any(wrapper in data for wrapper in wrappers)
+            wrappers = [name.encode() for name in facts if _extends(name, supers, bar.decode())]
+            every_gate = set().union(*(fact["gates"] for fact in facts.values())) if facts else set()
+            # Second read, one class at a time: the mob classes and their ancestors, for the checks that need other
+            # classes' names (wrappers, the gates their holders declare) and the per-mob counts.
+            mobs = set(kinds["mob"])
+            chained: list[str] = []
+            for name in kinds["mob"]:
+                current, walked = name, []
+                while current in facts and current not in walked:
+                    walked.append(current)
+                    current = supers.get(current)
+                chained.extend(walked)
+            for name in dict.fromkeys(chained):
+                fact = facts[name]
+                fact.update(wrapped=False, gates_in=set())
+                try:
+                    data = _read(archive, entries[name], MAX_CLASS_BYTES)
+                except READ_ERRORS as error:
+                    if len(result["errors"]) < 20:
+                        result["errors"].append(f"{entries[name].filename}: {error}")
+                    continue
+                fact["wrapped"] = any(wrapper in data for wrapper in wrappers)
+                fact["gates_in"] = {gate for gate in every_gate if gate in data}
+                if name in mobs:
+                    fact["synced"] = data.count(b"EntityDataAccessor") and len(re.findall(rb"DATA_[A-Z_0-9]+|[A-Z_]{3,}_ID\b", data))
+                    fact["phase"] = len(set(m.lower() for m in PHASE_WORDS.findall(data)))
+                    fact["attacks"] = sorted({m.decode().lower() for m in ATTACK_WORDS.findall(data)})[:14]
 
             def has_bar(name):
                 # Direct, or inherited from the nearest ancestor that holds one. A holder that also declares a boolean
                 # gate (hasBossBar, showBossBar, isBoss...) shows the bar only for subclasses that override the gate:
                 # one family keeps the bar on the base every mob extends, so inheritance alone overcounts.
                 chain, current = [], name
-                while current in class_data and current not in chain:
-                    data = class_data[current]
-                    if holds_bar(data):
+                while current in facts and current not in chain:
+                    fact = facts[current]
+                    if fact["bar"] or fact.get("wrapped"):
                         if not chain:
                             return True
-                        gates = set(BOSS_GATE.findall(data))
-                        return not gates or any(gate in class_data[below] for below in chain for gate in gates)
+                        gates = fact["gates"]
+                        return not gates or any(gate in facts[below].get("gates_in", ()) for below in chain for gate in gates)
                     chain.append(current)
                     current = supers.get(current)
                 return False
 
             inner_of: dict[str, list[str]] = {}
-            for other in class_data:
+            for other in facts:
                 if "$" in other.rsplit("/", 1)[-1]:
                     inner_of.setdefault(other.split("$", 1)[0], []).append(other)
             code["boss_bar_mobs"] = sum(1 for name in kinds["mob"] if has_bar(name))
             result["code"] = code
             for name in kinds["mob"]:
-                data = class_data[name]
+                fact = facts[name]
                 inner = inner_of.get(name, [])
                 goals = sum(1 for other in inner if _root_kind(supers.get(other), supers) == "goal")
                 result["mobs"].append({
-                    "class": name.rsplit("/", 1)[-1], "bytes": len(data) + sum(len(class_data[other]) for other in inner),
-                    "boss_bar": has_bar(name), "synced_fields": data.count(b"EntityDataAccessor") and len(re.findall(rb"DATA_[A-Z_0-9]+|[A-Z_]{3,}_ID\b", data)),
-                    "inner_goals": goals, "phase_words": len(set(m.lower() for m in PHASE_WORDS.findall(data))),
-                    "attack_words": sorted({m.decode().lower() for m in ATTACK_WORDS.findall(data)})[:14],
+                    "class": name.rsplit("/", 1)[-1], "bytes": fact["size"] + sum(facts[other]["size"] for other in inner),
+                    "boss_bar": has_bar(name), "synced_fields": fact.get("synced", 0),
+                    "inner_goals": goals, "phase_words": fact.get("phase", 0),
+                    "attack_words": fact.get("attacks", []),
                 })
             result["mobs"].sort(key=lambda row: -row["bytes"])
     except READ_ERRORS as error:
@@ -356,7 +394,11 @@ def summarise(result: dict) -> dict:
 
 
 def study(paths) -> dict:
-    return {"jars": [study_jar(Path(path)) for path in paths]}
+    paths = [Path(path) for path in paths]
+    for path in paths:
+        if not path.exists() and not path.is_symlink():
+            raise ValueError(f"No such file: {path}")
+    return {"jars": [study_jar(path) for path in paths]}
 
 
 def summary_lines(report: dict, mobs: int = 6) -> list[str]:

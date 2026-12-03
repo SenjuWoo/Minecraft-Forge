@@ -130,9 +130,22 @@ def block_boxes(model: dict, textures: dict[str, Image]) -> list[dict]:
     return boxes
 
 
+# Model space negates Blockbench's X and Y: the ModelPart face at minimum X is Blockbench's east face, minimum Y its up face.
+BLOCKBENCH_FACE = {"west": "east", "east": "west", "down": "up", "up": "down", "north": "north", "south": "south"}
+MIRRORED_FACE = {"west": "east", "east": "west"}
+
+
 def rig_boxes(rig: dict, texture: Image) -> list[dict]:
-    """Ray-cast boxes for a rig in model space, with Minecraft's box-UV face mapping."""
+    """Ray-cast boxes for a rig in model space, with Minecraft's box-UV face mapping.
+
+    A cube carrying ``faces`` (Blockbench per-face UV) samples each face through its own rectangle. UV coordinates
+    are in ``rig["texture"]`` units and scaled to the PNG's real size; ``inflate`` grows the box without moving its
+    texels, and ``mirror`` flips the cube's texture across X as ModelPart does.
+    """
     boxes = []
+    pixels_wide, pixels_high = len(texture[0]) // 4, len(texture)
+    declared = rig.get("texture") or (pixels_wide, pixels_high)
+    scale_u, scale_v = pixels_wide / (declared[0] or pixels_wide), pixels_high / (declared[1] or pixels_high)
 
     def visit(part, matrix, offset):
         rx, ry, rz = part.get("rotation", (0, 0, 0))
@@ -144,16 +157,37 @@ def rig_boxes(rig: dict, texture: Image) -> list[dict]:
             x0, y0, z0 = cube["origin"]
             width, height, depth = cube["size"]
             u0, v0 = cube["uv"]
+            grow = cube.get("inflate") or 0
+            mirror = bool(cube.get("mirror"))
+            faces = cube.get("faces")
 
-            def sample(face, point, x0=x0, y0=y0, z0=z0, width=width, height=height, depth=depth, u0=u0, v0=v0):
+            def sample(face, point, x0=x0, y0=y0, z0=z0, width=width, height=height, depth=depth, u0=u0, v0=v0,
+                       grow=grow, mirror=mirror, faces=faces):
+                if grow:
+                    # Back onto the uninflated box: inflation stretches the same texels over a larger cube.
+                    point = tuple(low + (value - low + grow) * size / (size + 2 * grow) if size + 2 * grow else low
+                                  for value, low, size in zip(point, (x0, y0, z0), (width, height, depth)))
+                if mirror:
+                    point = (2 * x0 + width - point[0], point[1], point[2])
+                    face = MIRRORED_FACE.get(face, face)
+                if faces is not None:
+                    name = BLOCKBENCH_FACE[face]
+                    rect = faces.get(name)
+                    if rect is None:
+                        return None
+                    fx, fy = _face_fraction(name, (-point[0], -point[1], point[2]),
+                                            (-(x0 + width), -(y0 + height), z0), (-x0, -y0, z0 + depth))
+                    u, v = rect[0] + (rect[2] - rect[0]) * fx, rect[1] + (rect[3] - rect[1]) * fy
+                    return _texel(texture, min(max(u * scale_u, 0), pixels_wide - 1e-4), min(max(v * scale_v, 0), pixels_high - 1e-4))
                 x, y, z = point[0] - x0, point[1] - y0, point[2] - z0
                 u, v = {"north": (u0 + depth + x, v0 + depth + y), "south": (u0 + 2 * depth + 2 * width - x, v0 + depth + y),
                         "west": (u0 + depth - z, v0 + depth + y), "east": (u0 + depth + width + z, v0 + depth + y),
                         "down": (u0 + depth + x, v0 + depth - z), "up": (u0 + depth + width + x, v0 + depth - z)}[face]
-                return _texel(texture, min(u, len(texture[0]) // 4 - 1e-4), min(v, len(texture) - 1e-4))
+                return _texel(texture, min(u * scale_u, pixels_wide - 1e-4), min(v * scale_v, pixels_high - 1e-4))
 
             # In model space Y points down: the face at minimum Y is the visual top ("down" in ModelPart terms).
-            boxes.append({"matrix": matrix, "offset": offset, "min": (x0, y0, z0), "max": (x0 + width, y0 + height, z0 + depth),
+            boxes.append({"matrix": matrix, "offset": offset, "min": (x0 - grow, y0 - grow, z0 - grow),
+                          "max": (x0 + width + grow, y0 + height + grow, z0 + depth + grow),
                           "sample": sample, "names": ("west", "east", "down", "up", "north", "south")})
         for child in part["children"]:
             visit(child, matrix, offset)
@@ -259,14 +293,24 @@ def _load_texture(project: Path, mod_id: str, reference: str) -> Image | None:
     return None
 
 
+# The vanilla full-cube parents and the texture variable each face reads.
+_SIDES = ("north", "south", "west", "east")
+CUBE_PARENTS = {
+    "block/cube_all": {face: "#all" for face in ("down", "up", *_SIDES)},
+    "block/cube_column": {"down": "#end", "up": "#end"} | {face: "#side" for face in _SIDES},
+    "block/cube_bottom_top": {"down": "#bottom", "up": "#top"} | {face: "#side" for face in _SIDES},
+    "block/cube": {face: "#" + face for face in ("down", "up", *_SIDES)},
+}
+
+
 def preview_block_model(project: Path, mod_id: str, model_path: Path, output: Path, size: int = 256) -> dict:
     model = json.loads(model_path.read_text(encoding="utf-8-sig"))
     if "elements" not in model:
         parent = model.get("parent", "")
-        if parent.endswith(("block/cube_all", "block/cube_column", "block/cube")):
-            texture = next(iter(model.get("textures", {}).values()), "")
-            model = {"textures": {"all": texture}, "elements": [{"from": [0, 0, 0], "to": [16, 16, 16],
-                     "faces": {face: {"texture": "#all"} for face in ("down", "up", "north", "south", "west", "east")}}]}
+        refs = CUBE_PARENTS.get(parent.split(":")[-1])
+        if refs:
+            model = {"textures": dict(model.get("textures", {})), "elements": [{"from": [0, 0, 0], "to": [16, 16, 16],
+                     "faces": {face: {"texture": refs[face]} for face in ("down", "up", "north", "south", "west", "east")}}]}
         else:
             raise ValueError(f"Model has no elements and parent {parent or '(none)'} is not a cube; preview the parent model instead")
     textures = {}

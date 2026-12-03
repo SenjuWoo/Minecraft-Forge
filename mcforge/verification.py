@@ -93,9 +93,11 @@ def _inputs(project: Path) -> dict:
             # Arbitrary Groovy cannot be evaluated safely; literal filesystem inputs must remain local.
             for match in re.finditer(r"(['\"])((?:\\.|(?!\1)[^\\])*)\1", text, re.DOTALL):
                 value = match[2].replace("\\", "/")
-                if (".." in value.split("/") or value.startswith("/") or re.match(r"[A-Za-z]:/", value)
+                # A lone "/" (a separator passed to replace or split) is not a path; "/opt/x" and "C:/x" are.
+                if (".." in value.split("/") or re.match(r"/[^/\s]", value) or re.match(r"[A-Za-z]:/", value)
                         or (value.startswith("file:/") and not value.startswith("file://${project.projectDir}/"))):
-                    raise ValueError("Verification requires project-local file inputs; external paths are unsupported")
+                    raise ValueError(f"Verification requires project-local file inputs: {name} holds the external path "
+                                     f"{match[2][:120]!r}; use a path inside the project (for example file('libs/x.jar'))")
     return _hashes(project, files)
 
 
@@ -108,7 +110,9 @@ def _project_info(project: Path) -> dict:
     check_gradle_context(project)
     info = inspect_project(project)
     if info.get("errors") or info.get("drift") or info.get("lock_status") in {"drift", "unresolved"}:
-        raise ValueError(f"Project inspection failed: {info.get('errors') or info.get('drift')}")
+        found = info.get("errors") or info.get("drift") or [f"lock status {info.get('lock_status')}"]
+        raise ValueError("Project inspection failed: " + "; ".join(str(item) for item in found)
+                         + f" (details: doctor --project {project})")
     return info
 
 
@@ -179,6 +183,8 @@ def _test_result(project: Path) -> dict:
 
 def _artifact(project: Path, lock: dict, version: str) -> Path:
     artifact = _relative(project, f"build/libs/{lock['mod_id']}-{version}.jar")
+    if not artifact.is_file():
+        raise ValueError(f"The build produced no mod JAR at {artifact}; check the mod version and archive name in gradle.properties")
     result = inspect_jar(artifact)
     if result["errors"] or len(result["mods"]) != 1:
         raise ValueError(f"Compiled mod JAR invalid: {result['errors'] or 'expected one main mod'}")
@@ -209,6 +215,39 @@ def _atomic(path: Path, value: dict):
 def _save(project: Path, run_dir: Path, receipt: dict):
     _atomic(run_dir / "receipt.json", receipt)
     _atomic(project / "build/mcforge/verification.json", receipt)
+
+
+class VerificationFailed(ValueError):
+    """A verification run that started and failed; `report` is the JSON a caller reads instead of the log."""
+
+    def __init__(self, message: str, report: dict):
+        super().__init__(message)
+        self.report = report
+
+
+FILE_LINE = re.compile(r"^([\w$.-]+\.(?:java|kt|groovy|json|toml|gradle)):(\d+): (.+)$")
+
+
+def failure_report(project: Path, receipt: dict, message: str) -> dict:
+    """The failed run as a list an agent can act on: one row per cause (check, file, cause), plus where the rest is."""
+    head, *rest = message.split("\n")
+    stage = receipt.get("stage", "setup")
+    logs = [step["log"] for step in receipt.get("commands", [])]
+    log = logs[-1] if logs else None
+    failures = []
+    for line in rest:
+        line = line.strip()
+        if not line.startswith("cause: "):
+            continue
+        cause = line[len("cause: "):]
+        match = FILE_LINE.match(cause)
+        failures.append({"check": stage, "file": f"{match[1]}:{match[2]}" if match else log, "cause": match[3] if match else cause})
+    if not failures:
+        failures.append({"check": stage, "file": log, "cause": head})
+    return {"status": receipt.get("status", "failed"), "run_id": receipt.get("run_id"), "project": str(project),
+            "failed_check": stage, "error": head, "failures": failures,
+            "tiers": receipt.get("tiers", {}), "log": log, "logs": logs,
+            "receipt": str(project / "build/mcforge/verification" / str(receipt.get("run_id")) / "receipt.json")}
 
 
 def _summary(project: Path, receipt: dict) -> dict:
@@ -287,6 +326,40 @@ def frozen_frames(paths: list[Path], run: int = 3) -> list[str]:
     return found
 
 
+def machine_lock_tool() -> Path | None:
+    """The shared-machine lock script, when this PC has one; `MCFORGE_MACHINE_LOCK=off` turns the lock off.
+
+    A game client takes the screen, the mouse and the GPU: two agents launching one at the same time wreck both
+    runs. `MCFORGE_MACHINE_LOCK` names a script with the `acquire|release RESOURCE --holder NAME` interface (exit 3
+    = held by someone else); without it the Ultimate AI Starter Bundle's own is used when that bundle is installed.
+    No lock tool is not an error: the run goes ahead and the receipt says it ran unlocked.
+    """
+    named = os.environ.get("MCFORGE_MACHINE_LOCK", "").strip()
+    if named.lower() in {"off", "0", "no", "false"}:
+        return None
+    if named:
+        return Path(named) if Path(named).is_file() else None
+    state = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/state") / "Ultimate-AI-Starter-Bundle/install-state.json"
+    try:
+        tool = Path(json.loads(state.read_text(encoding="utf-8-sig"))["pack_root"]) / "TOOLS/machine_lock.py"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return tool if tool.is_file() else None
+
+
+def _machine_lock(action: str, tool: Path, holder: str, wait: int = 0) -> tuple[int, str]:
+    import subprocess
+    import sys
+    command = [sys.executable, str(tool), action, "screen", "--holder", holder]
+    if action == "acquire":
+        command += ["--ttl", str(CLIENT_TIMEOUT + 300), "--wait", str(wait), "--pid", str(os.getpid())]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=wait + 60)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, str(error)
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
 def _client_run(project: Path, run_dir: Path, receipt: dict, home: Path, inputs: dict, scenes: str | None = None,
                 world: str | None = None) -> list[str]:
     """Run the devShots client, require its done marker and fresh screenshots, keep copies as evidence."""
@@ -300,8 +373,23 @@ def _client_run(project: Path, run_dir: Path, receipt: dict, home: Path, inputs:
     step = {"tasks": ["runDevShots"], "started_at": _now(), "log": str(log)}
     receipt["commands"].append(step)
     _save(project, run_dir, receipt)
+    tool, holder, locked = machine_lock_tool(), f"minecraft-forge verify ({project.name})", False
+    if tool:
+        wait = os.environ.get("MCFORGE_MACHINE_LOCK_WAIT", "")
+        code, said = _machine_lock("acquire", tool, holder, int(wait) if wait.isdigit() else 600)
+        if code == 3:
+            raise ValueError(f"The screen is in use by another run ({said}); the client was not started. Run again when "
+                             "it is free, raise MCFORGE_MACHINE_LOCK_WAIT (seconds), or set MCFORGE_MACHINE_LOCK=off")
+        locked = code == 0
+        if not locked:
+            receipt["warnings"].append(f"Machine lock tool failed ({said[:200]}); the client ran without the screen lock")
+    receipt["machine_lock"] = "held" if locked else "none"
     started = time.time()
-    code = run_gradle(project, ["runDevShots"], home, log_path=log, timeout=CLIENT_TIMEOUT)
+    try:
+        code = run_gradle(project, ["runDevShots"], home, log_path=log, timeout=CLIENT_TIMEOUT)
+    finally:
+        if locked:
+            _machine_lock("release", tool, holder)
     step.update(exit_code=code, finished_at=_now())
     text = log.read_text(encoding="utf-8", errors="replace")
     failed = re.search(r"MCFORGE-DEVSHOTS failed: ([^\r\n]+)", text)
@@ -341,7 +429,12 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
     project = Path(os.path.abspath(project))
     guard_output(project)
     if not project.is_dir():
-        raise ValueError("Project directory does not exist")
+        raise ValueError(f"Project directory does not exist: {project}. Pass the folder that holds mcforge-project.json "
+                         "(create one with: quickstart PATH --mod-id ID --package dev.owner.mod --name \"Name\")")
+    if not (project / "mcforge-project.json").is_file():
+        # Before anything is written: a wrong folder must not get a build/mcforge tree.
+        raise ValueError(f"{project} is not a toolkit project (no mcforge-project.json). Pass a project created by "
+                         "init or quickstart")
     base = project / "build/mcforge"
     _plain(base, project)
     base.mkdir(parents=True, exist_ok=True)
@@ -357,6 +450,7 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
         _plain(run_dir, project)
         run_dir.mkdir(parents=True)
         _save(project, run_dir, receipt)
+        receipt["stage"] = "inputs"
         inputs = _inputs(project)
         info = _project_info(project)
         lock, version = _identity(project)
@@ -385,6 +479,7 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
                         raise ValueError("GameTest report path is not a regular file")
                     report.replace(run_dir / "previous-gametest.xml")
             log = run_dir / f"{name}.log"
+            receipt["stage"] = name
             step = {"tasks": tasks, "started_at": _now(), "log": str(log)}
             receipt["commands"].append(step)
             _save(project, run_dir, receipt)
@@ -407,14 +502,20 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
                     raise ValueError(with_cause(f"The game-test server did not start; see {log}", log))
                 receipt["tiers"]["server_load"] = "passed"
         if tested:
+            receipt["stage"] = "gametests"
             receipt["tests"] = _test_result(project)
             receipt["tiers"]["server_load"] = "passed"
+        receipt["stage"] = "artifact"
         artifact = _artifact(project, lock, version)
         receipt["tiers"].update(compile="passed", package="passed")
         if starter:
+            receipt["stage"] = "starter"
             from scripts.verify_starter import verify
             receipt["starter"] = verify(project)
+        if client:
+            receipt["stage"] = "client"
         client_shots = _client_run(project, run_dir, receipt, home, inputs, scenes, world) if client else []
+        receipt["stage"] = "evidence"
         if _inputs(project) != inputs or _generated(project) != receipt["generated"]:
             raise ValueError("Project inputs/generated data changed while collecting verification evidence")
         outputs = [artifact.relative_to(project).as_posix()]
@@ -429,6 +530,8 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
         receipt.update(status="interrupted" if isinstance(error, KeyboardInterrupt) else "failed", error=str(error), finished_at=_now())
         if run_dir.is_dir():
             _save(project, run_dir, receipt)
+        if isinstance(error, ValueError) and not isinstance(error, VerificationFailed):
+            raise VerificationFailed(str(error), failure_report(project, receipt, str(error))) from error
         raise
     finally:
         lease.close()

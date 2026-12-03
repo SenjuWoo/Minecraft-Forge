@@ -183,23 +183,65 @@ def read_bbmodel(model: dict) -> dict:
         return result
 
     textures = []
-    for texture in model.get("textures", []):
+    for index, texture in enumerate(model.get("textures", [])):
         source = texture.get("source", "")
         if source.startswith("data:image/png;base64,"):
-            textures.append({"name": texture.get("name", "texture.png"), "png": base64.b64decode(source.split(",", 1)[1])})
+            # "index" is the position in the project's texture list, which is what a face's "texture" names.
+            textures.append({"name": texture.get("name", "texture.png"), "png": base64.b64decode(source.split(",", 1)[1]),
+                             "index": index, "id": texture.get("id"), "uuid": texture.get("uuid")})
     resolution = model.get("resolution") or {}
     return {"format": meta.get("model_format", "java_block"), "box_uv": bool(meta.get("box_uv")), "name": model.get("name", "model"),
             "resolution": (resolution.get("width", 16), resolution.get("height", 16)), "tree": walk(model.get("outliner", [])),
             "cubes": list(cubes.values()), "textures": textures}
 
 
+def _texture_refs(project: dict) -> set:
+    """The distinct texture references the exported cubes' faces use."""
+    return {face["texture"] for cube in project["cubes"] if cube.get("export") is not False
+            for name, face in (cube.get("faces") or {}).items() if name in FACES and face.get("texture") is not None}
+
+
+def block_texture(project: dict) -> bytes:
+    """PNG bytes of the one texture a "Java Block/Item" project's faces use (the first embedded one if none is named)."""
+    refs = _texture_refs(project)
+    if len(refs) > 1:
+        raise ValueError(f"The Blockbench project's faces use {len(refs)} textures; a block import takes one: "
+                         "in Blockbench, merge them into one texture first")
+    if not project["textures"]:
+        raise ValueError("The Blockbench project embeds no texture; in Blockbench, save the texture into the project first")
+    if not refs:
+        return project["textures"][0]["png"]
+    ref = next(iter(refs))
+    for texture in project["textures"]:
+        if ref in (texture.get("index"), texture.get("id"), texture.get("uuid")) or str(ref) == str(texture.get("index")):
+            return texture["png"]
+    raise ValueError(f"The faces use texture {ref!r}, which the Blockbench project does not embed; save it into the project first")
+
+
+BLOCK_ANGLES = (0.0, 22.5, 45.0)
+
+
 def bbmodel_to_block_model(project: dict, texture_ref: str) -> dict:
-    """Convert a "Java Block/Item" project to a block model (per-face UV, one texture)."""
+    """Convert a "Java Block/Item" project to a block model (per-face UV, one texture).
+
+    Vanilla block models only load elements within -16..32 on every axis, rotated on at most one axis by
+    0, 22.5 or 45 degrees either way; anything else is refused here instead of failing in the game.
+    """
+    if project.get("format", "java_block") != "java_block":
+        raise ValueError(f"--block needs a Blockbench \"Java Block/Item\" project (model_format java_block); this one is "
+                         f"{project.get('format')!r}: use --entity for a modded_entity project, or convert it in Blockbench")
+    refs = _texture_refs(project)
+    if len(refs) > 1:
+        raise ValueError(f"The Blockbench project's faces use {len(refs)} textures; a block import takes one: "
+                         "in Blockbench, merge them into one texture first")
     width, height = project["resolution"]
     elements = []
     for cube in project["cubes"]:
         if cube.get("export") is False:
             continue
+        for corner in (cube["from"], cube["to"]):
+            if any(not -16 <= value <= 32 for value in corner):
+                raise ValueError(f"Cube {cube.get('name')!r} reaches {corner}; block model elements must stay within -16..32")
         faces = {}
         for name, face in (cube.get("faces") or {}).items():
             if face.get("texture") is None or name not in FACES:
@@ -214,6 +256,9 @@ def bbmodel_to_block_model(project: dict, texture_ref: str) -> dict:
         turned = [(axis, angle) for axis, angle in zip("xyz", cube.get("rotation", [0, 0, 0])) if angle]
         if len(turned) > 1:
             raise ValueError(f"Cube {cube.get('name')!r} is rotated on two axes; block models allow one axis per element")
+        if turned and not any(abs(abs(turned[0][1]) - angle) < 1e-6 for angle in BLOCK_ANGLES):
+            raise ValueError(f"Cube {cube.get('name')!r} is rotated {turned[0][1]} degrees; block models allow 0, 22.5 or 45 "
+                             "degrees either way")
         if turned:
             element["rotation"] = {"angle": turned[0][1], "axis": turned[0][0], "origin": cube.get("origin", [8, 8, 8])}
         elements.append(element)
@@ -222,8 +267,18 @@ def bbmodel_to_block_model(project: dict, texture_ref: str) -> dict:
     return {"parent": "minecraft:block/block", "textures": {"all": texture_ref, "particle": texture_ref}, "elements": elements}
 
 
-def bbmodel_to_rig(project: dict) -> dict:
-    """Convert a "Modded Entity" project to a rig, using Blockbench's own Java-export arithmetic."""
+def bbmodel_to_rig(project: dict, *, java: bool = False) -> dict:
+    """Convert a Blockbench project to a rig, using Blockbench's own Java-export arithmetic.
+
+    For the preview any format is accepted: a cube without box UV keeps its per-face ``faces`` UV (in project
+    resolution pixels), and cubes outside every group go into a synthetic root bone. ``java=True`` (the entity
+    import) needs what a Java ModelPart can express: a "Modded Entity" project, box UV and every cube in a bone.
+    """
+    if java and project.get("format") != "modded_entity":
+        raise ValueError(f"--entity needs a Blockbench \"Modded Entity\" project (model_format modded_entity); this one is "
+                         f"{project.get('format')!r}: use --block for a java_block project; for GeckoLib write a .geo.json (voxel)")
+    default_box_uv = bool(project.get("box_uv"))
+
     def bone(node, parent_origin):
         data = node["bone"]
         origin = data.get("origin", [0, 0, 0])
@@ -241,14 +296,30 @@ def bbmodel_to_rig(project: dict) -> dict:
                 if any(cube.get("rotation", [0, 0, 0])):
                     raise ValueError(f"Cube {cube.get('name')!r} is rotated; in Blockbench, move its rotation onto a bone")
                 size = [cube["to"][index] - cube["from"][index] for index in range(3)]
-                part["cubes"].append({"origin": (origin[0] - cube["to"][0], -cube["from"][1] - size[1] + origin[1], cube["from"][2] - origin[2]),
-                                      "size": tuple(size), "uv": tuple(cube.get("uv_offset", [0, 0])), "inflate": cube.get("inflate", 0),
-                                      "mirror": bool(cube.get("mirror_uv"))})
+                entry = {"origin": (origin[0] - cube["to"][0], -cube["from"][1] - size[1] + origin[1], cube["from"][2] - origin[2]),
+                         "size": tuple(size), "uv": tuple(cube.get("uv_offset", [0, 0])), "inflate": cube.get("inflate", 0),
+                         "mirror": bool(cube.get("mirror_uv"))}
+                if not cube.get("box_uv", default_box_uv):
+                    if java:
+                        raise ValueError(f"Cube {cube.get('name')!r} uses per-face UV, which a Java entity model (texOffs) cannot "
+                                         "express: switch the project to box UV in Blockbench, or build the mob for GeckoLib "
+                                         "(voxel / a .geo.json keeps per-face UV)")
+                    # Blockbench face names and [u1, v1, u2, v2] rectangles; a face without a texture is not drawn.
+                    entry["faces"] = {name: list(face.get("uv", [0, 0, 0, 0])) for name, face in (cube.get("faces") or {}).items()
+                                      if name in FACES and face.get("texture") is not None}
+                part["cubes"].append(entry)
             else:
                 part["children"].append(bone(child, origin))
         return part
 
-    parts = [bone(node, None) for node in project["tree"] if "bone" in node]
+    loose = [node for node in project["tree"] if "cube" in node and node["cube"].get("export") is not False]
+    if loose and java:
+        raise ValueError(f"Cube {loose[0]['cube'].get('name')!r} is outside every group; a Java entity model needs each cube "
+                         "in a bone: group it in the Blockbench outliner")
+    tree = [node for node in project["tree"] if "bone" in node]
+    if loose:
+        tree.append({"bone": {"name": "root", "origin": [0, 0, 0], "rotation": [0, 0, 0]}, "children": loose})
+    parts = [bone(node, None) for node in tree]
     if not parts:
         raise ValueError("The Blockbench project has no bones; group its cubes in the outliner first")
     seen: dict[str, int] = {}

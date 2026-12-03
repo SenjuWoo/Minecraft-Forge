@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.10.0 - 2026-12-03
+
+The command line as a contract, faster checks, and releases that can be rebuilt byte for byte. No command or option was removed.
+
+- Wrong calls answer with the right one. A usage error is one JSON object on stderr (exit 2): `error`, `usage`, `did_you_mean` for a mistyped command, `choices` for a bad value, a working `example` for that command and the `help` call. Every command has an example, and a test parses each one.
+- `--json` is accepted by every command that prints JSON (it already was the output; the flag no longer fails). `gradle`, `guide` and `sources` print text.
+- stderr is quiet on success: progress lines (Gradle log path, downloads) appear on a terminal or with `MCFORGE_INFO=on`, not in a captured run. Errors and the bounded failure tail are unchanged.
+- `doctor`: `checks` split by cause (`toolchain`, `payload`, `discovery`) and a `failures` list of `{check, cause, fix}` with the command that repairs it. A damaged bundled template now makes it not ready. JDKs are probed in parallel.
+- `verify`: a failed run prints a report on stdout with `failed_check`, `failures` (`{check, file, cause}` per compiler error, failed GameTest or exception), the tiers reached, the logs and the receipt path; stderr keeps the one-line error and the exit code stays 2. A missing folder or a folder that is not a project is named and nothing is written into it.
+- `verify --client` takes the machine's `screen` lock for the run when a lock tool is present (`MCFORGE_MACHINE_LOCK`: a script path, or `off`; wait with `MCFORGE_MACHINE_LOCK_WAIT`, default 600 s) and releases it afterwards; a screen held by another run stops the client before it starts and names the holder. Without a lock tool the run goes ahead and the receipt says `"machine_lock": "none"`.
+- `self-test` runs the test modules in parallel and prints a JSON verdict with a `failures` list and the slowest modules: about 21 s instead of 77 s. `--quick` (about 6 s) leaves out the modules that build the pipeline example or copy whole installs; `--only MODULE`, `--jobs N`, `--serial`.
+- `install`: keeps one rollback (`--keep-backups N`, default 1) and removes older `.bak-*` folders, listed as `removed_backups`; a backup that still holds a `local/` cache is never removed. Refuses a root above the source tree and a folder that is not an earlier install. The install parent is created outside a packaged app's private storage, so the path it reports is the path other programs see.
+- Packages: built from tracked files only (an untracked file the allowlist would match stops the build), built twice and compared, with one fixed host id so Windows and Linux give the same bytes. Beside the ZIP: `.sha256` and `.receipt.json` (version, commit, uncommitted files, file count, size, Python). `dist/` keeps this release and the previous one (`--no-prune` keeps all).
+- New `texture-check PATH` (read-only, before the build): every glow mask (`*_glowmask.png`) has its base texture, the same size and at least one lit texel; a glow layer in the code has a mask to read; base texels darker than the glow above them are a warning with the count and the first texel. Exit 1 on problems.
+- `init` / `quickstart --no-examples` leaves no example code: the main class is named after the mod (`--name "Ruby Things"` gives `RubyThings`, recorded as `main_class` in `mcforge-project.json`), and the example config, setup handlers, hello log lines, config language rows and Fabric example mixins are gone. Projects made with examples are byte-identical to 1.9.1.
+- A new project is a Git repository with one commit (`--no-git` or `MCFORGE_GIT=0` to skip; skipped inside an existing work tree). The user's Git identity is used; without one the commit is made as `mcforge`, never a name read from the machine. The generated `AGENTS.md` no longer contains a machine path.
+- `preview` renders a Blockbench project with per-face UV textured (it was untextured), honours texture resolution, `inflate` and `mirror`, and puts loose cubes in a root bone. `bbmodel` checks the project format against `--block` / `--entity`, refuses what the target cannot hold with the cube named (per-face UV on a vanilla entity, block coordinates outside -16..32, angles a block model has no value for, several textures), and keeps a hand-edited file unless `--force` (listed as `skipped`).
+- `asset` and `add`: every spec is checked before the first file is written; an existing language entry is kept; `cube_column` and `cube_bottom_top` blocks get their textures per face; records of earlier runs are merged instead of replaced.
+- `devlog`: every ERROR and FATAL line of the mod's own logger counts (full or shortened logger name), and a rules file with an unknown key, a check that tests nothing or no gate at all is a problem instead of a silent pass.
+- `audio-check` finds sound events registered the way `kit boss` writes them and reports an OGG with no samples. `pipeline --force` with another mob's name is refused with the `--add` call. `devshots` takes the recorded subject first. A mob hitbox that is zero or not a number is refused with an example.
+- PNG reading: `tRNS` transparency for greyscale and RGB, and a damaged file (bad palette index, unknown filter, missing palette, oversized data) is an error instead of a wrong picture.
+- `mcforge-project.json` is replaced atomically by `kit`, `pipeline` and `devshots`.
+- Starts about 15% faster (`--help` 176 to 150 ms): the parser no longer loads the content and texture generators.
+- `--target` that contradicts `--loader` or `--minecraft` is refused instead of silently winning. `quickstart --fetch` no longer adds the example tests of a target this release never built. `libs --add` keeps the line endings and byte-order mark of `build.gradle` and replaces it atomically; `libs --resolve` honours `--version`. A cached template that fails its hash is fetched again instead of failing forever.
+- A relative output path inside a launcher instance is refused like an absolute one; the error names the path and the marker file.
+- `plan`: Minecraft versions such as `1.21.11` and `26.1` are read whole; "eating", "homes", "ported" and "logs" route like their base words.
+- Pins in `build.gradle` are read correctly through Groovy triple-quoted strings.
+- Release hygiene scans forward-slash and doubled-backslash machine paths and file names outside ASCII.
+
 ## 1.9.1 - 2026-12-02
 
 - `plan`: a boss request ("a boss like X with phases", "camera shake", "attack pattern") now routes to the character-mob path (`study` the reference, `pipeline`, `kit geomob`, `kit boss`) instead of only `add mob`.

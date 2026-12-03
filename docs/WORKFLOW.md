@@ -86,3 +86,7 @@ Edit `gradle.properties` with an editor or a writer that produces UTF-8 **withou
 Keep `STATE.md` current: goal, exact versions, completed changes, next step, commands/results, receipt/log locations and runtime gaps. Record a checksum for the final mod JAR. A useful report says which commands passed, what behavior was observed and which combinations remain untested. Keep development ledgers, receipts, logs, saves and caches out of a mod release. Generated asset provenance is in `mcforge-assets.json`; replace placeholder art before a public art pass.
 
 Current pack failures are a separate baseline problem. Demonstrate the new mod in a clean development run before testing it with the pack in a separate disposable instance. Never silently deploy into the user's active instance.
+
+## A new project is a repository
+
+`init` and `quickstart` end with `git init` and one commit ("Initial scaffold"), so the first `git status` shows only your work and every later release can be a tag. It is skipped inside an existing work tree, without Git on PATH, with `--no-git` or `MCFORGE_GIT=0`; the result's `git` key says which.

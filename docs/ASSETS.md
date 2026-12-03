@@ -73,3 +73,7 @@ texture hashes and generated file list.
 `doctor` reports which of `magick`, `ffmpeg`, `blockbench`, `krita`, `gimp` and
 `audacity` are on `PATH`. Missing tools are optional; the built-in generator
 needs none of them. No paid asset service is required or configured.
+
+## Glow masks
+
+`texture-check PROJECT` reads the entity textures before the build and exits 1 on a problem: a `*_glowmask.png` without its base texture, with another size or with no lit texel; a glow layer in the renderer with no mask to read. A base texel darker than the glow above it is a warning (the glow then reads as a flat patch in daylight): the count and the first texel are given. Run it after the texture generator and before `verify`.

@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "id": "minecraft-forge",
+ "entry": {
+  "repository": "https://github.com/SenjuWoo/Minecraft-Forge",
+  "install": "python -m mcforge install [--force] (versionless copy + launcher; release ZIP on the repository's Releases page)",
+  "markers": ["mcforge/__main__.py", "Minecraft-Forge.ps1"],
+  "doctor": ["python", "-m", "mcforge", "doctor"],
+  "launchers": ["Minecraft-Forge.ps1", "Minecraft-Forge.cmd"],
+  "capabilities": ["python", "-m", "mcforge", "capabilities"],
+  "platforms": ["windows", "linux"]
+ }
+}

@@ -7,31 +7,28 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
-import zipfile
-import zlib
 
+# Startup cost is paid by every command: the network stack, logging, archive readers and the pack inspector are
+# imported by the commands that use them (about 80 ms of a 175 ms start before).
 from . import __version__
-from .assets import STYLES
-from .content import KINDS as CONTENT_KINDS
-from .pixelart import PALETTES
-from .inventory import MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_METADATA_BYTES, discover_instances, inspect_jar, inventory
+from .names import CONTENT_KINDS, PALETTES, STYLES
 from .workbench import ROOT, check_java, default_launcher, guard_output, init_project, java_candidates, quickstart_project, run_gradle, verify_vendor
 
 GUIDES = {"workflow": "WORKFLOW.md", "neoforge": "NEOFORGE.md", "fabric": "FABRIC.md", "forge": "FORGE.md", "content": "CONTENT.md",
           "assets": "ASSETS.md", "libraries": "LIBRARIES.md", "launchers": "LAUNCHERS.md", "packs": "PACKS.md",
           "tools": "TOOLS.md", "testing": "TESTING.md", "entities": "ENTITIES.md", "audio": "AUDIO.md", "api": "API.md",
           "mobs": "MOBS.md", "worldgen": "WORLDGEN.md", "backport": "BACKPORT.md", "performance": "PERFORMANCE.md"}
-LOCAL_GUIDE = __import__("re").compile(r"[a-z0-9][a-z0-9_-]{0,40}")
+LOCAL_GUIDE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-")
+
+
+def _local_guide_name(name: str) -> bool:
+    return 0 < len(name) <= 41 and name[0] not in "_-" and set(name) <= LOCAL_GUIDE_CHARS
 
 
 def local_guide_dirs() -> list[Path]:
@@ -50,7 +47,7 @@ def local_guides() -> dict[str, Path]:
         if folder.is_dir():
             for path in sorted(folder.glob("*.md")):
                 name = path.stem.lower()
-                if LOCAL_GUIDE.fullmatch(name) and name not in GUIDES and name not in found:
+                if _local_guide_name(name) and name not in GUIDES and name not in found:
                     found[name] = path
     return found
 
@@ -118,8 +115,10 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
     from .project import inspect_project
     info = inspect_project(project) if project else None
     required_java = (info.get("gradle_java_major") or info["target"].get("java_major")) if info else 21
-    java = [check_java(path) for path in ([java_home.resolve()] if java_home else java_candidates())]
-    ready = any(p["jdk"] and p["major"] == required_java and p.get("exit_code") == 0 for p in java)
+    from .workbench import check_javas
+    java = check_javas([java_home.resolve()] if java_home else java_candidates(), check_java)
+    jdk_ready = any(p["jdk"] and p["major"] == required_java and p.get("exit_code") == 0 for p in java)
+    ready = jdk_ready
     if info and (info["errors"] or info["drift"]):
         ready = False
     template = verify_vendor()
@@ -139,12 +138,68 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
             "missing": [] if ready else [f"JDK {required_java} with javac and a resolved project target; run setup-java --major {required_java}, inspect project errors/drift or guide tools"]}
     if info:
         result["target"]["loader"] = info.get("loader", "neoforge")
-    if info:
         result["project"] = info
+    result["checks"] = doctor_checks(result, jdk_ready, required_java, info)
+    failed = [check for group in result["checks"].values() for check in group if not check["ok"]]
+    if any(check["id"].startswith("payload.") for check in failed):
+        result["ready"] = False
+    result["failures"] = [{"check": check["id"], "cause": check["detail"], "fix": check["fix"]} for check in failed]
     return result
 
 
+def doctor_checks(result: dict, jdk_ready: bool, required_java: int, info: dict | None) -> dict:
+    """Health split by cause: the toolchain, this toolkit's own files, and what it can find on the machine.
+
+    They fail for different reasons and have different fixes; one `ready` flag hid which. Discovery rows never make
+    the toolkit unready: a machine without a launcher can still build mods.
+    """
+    def row(name, ok, detail, fix=None):
+        return {"id": name, "ok": bool(ok), "detail": detail, "fix": None if ok else fix}
+
+    majors = sorted({entry["major"] for entry in result["java"] if entry["jdk"] and entry.get("exit_code") == 0})
+    toolchain = [
+        row("toolchain.python", sys.version_info >= (3, 11), f"Python {result['python']}", "install Python 3.11 or newer"),
+        row("toolchain.jdk", jdk_ready, f"JDK {required_java} needed; found {majors or 'none'}",
+            f"setup-java --major {required_java} (or set MCFORGE_JAVA_HOME)"),
+        row("toolchain.git", result["git"], result["git"] or "git not on PATH",
+            "install Git: new projects are created as repositories and packaging reads tracked files"),
+    ]
+    not_ready = [target["id"] for target in result["targets"] if not target["java_ready"]]
+    if not_ready:
+        toolchain.append(row("toolchain.other_targets", True, "no JDK yet for: " + ", ".join(not_ready)
+                             + " (setup-java --major N when you use them)"))
+    payload = []
+    try:
+        from .targets import verify_all_templates
+        payload.append(row("payload.templates", True, f"{len(verify_all_templates())} bundled templates match their hashes"))
+    except (OSError, ValueError) as error:
+        payload.append(row("payload.templates", False, str(error), "reinstall from a release ZIP: install --force"))
+    absent = [name for name in GUIDES.values() if not (ROOT / "docs" / name).is_file()]
+    absent += [name for name in ("templates/kit", "templates/pipeline", "templates/testing", "vendor/targets.json")
+               if not (ROOT / name).exists()]
+    payload.append(row("payload.files", not absent, "guides and templates present" if not absent else "missing: " + ", ".join(absent),
+                       "reinstall from a release ZIP: install --force"))
+    discovery = []
+    try:
+        from .launchers import discover
+        found = discover("all", None)
+        count = len(found.get("instances", [])) if isinstance(found, dict) else len(found)
+        discovery.append(row("discovery.instances", True, f"{count} launcher instance(s) found"
+                             + ("" if count else "; pass a launcher folder with: instances --root DIR")))
+    except (OSError, ValueError, KeyError) as error:
+        discovery.append(row("discovery.instances", True, f"launcher scan failed: {error}"))
+    if info is not None:
+        problems = list(info.get("errors") or []) + list(info.get("drift") or [])
+        discovery.append(row("discovery.project", not problems, "project pins match its lock" if not problems
+                             else "; ".join(str(item) for item in problems),
+                             "compare build files with mcforge-project.json; updates PATH lists candidates"))
+    return {"toolchain": toolchain, "payload": payload, "discovery": discovery}
+
+
 def search_mods(query: str, minecraft: str, loader: str = "neoforge") -> dict:
+    import urllib.error
+    import urllib.parse
+    import urllib.request
     parameters = urllib.parse.urlencode({"query": query, "limit": 10,
         "facets": json.dumps([[f"categories:{loader}"], [f"versions:{minecraft}"], ["project_type:mod"]])})
     url = "https://api.modrinth.com/v2/search?" + parameters
@@ -182,8 +237,10 @@ def search_sources(path: Path, query: str) -> int:
                 process.terminate()
                 process.wait()
             process.stdout.close()
+    import zipfile
+    from .inventory import MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_METADATA_BYTES
     if path.stat().st_size > MAX_ARCHIVE_BYTES:
-        raise ValueError("Source archive exceeds 512 MiB limit")
+        raise ValueError(f"Source archive exceeds 512 MiB limit: {path}")
     matches = []
     with zipfile.ZipFile(path) as archive:
         if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
@@ -240,6 +297,8 @@ def preview_file(project: Path, source: Path, output: Path | None, size: int, *,
             raise ValueError("The Blockbench project embeds no texture to render with")
         texture = read_png(parsed["textures"][0]["png"])
         if parsed["format"] == "java_block":
+            # The texture the faces name, which is not always the first one embedded.
+            texture = read_png(shapes.block_texture(parsed))
             model = shapes.bbmodel_to_block_model(parsed, "preview:texture")
             image = preview.render(preview.block_boxes(model, {"preview:texture": texture}), size=size)
             output.parent.mkdir(parents=True, exist_ok=True)
@@ -288,8 +347,91 @@ def target_arguments(args) -> tuple[str | None, dict]:
     return (version if options or version else "21.1.265"), options
 
 
+class UsageError(ValueError):
+    """A command line argparse rejected: reported as JSON with the usage line and a call that works."""
+
+    def __init__(self, message: str, usage: str, command: str | None):
+        super().__init__(message)
+        self.usage, self.command = usage, command
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        words = self.prog.split()
+        raise UsageError(message, " ".join(self.format_usage().split()).removeprefix("usage: "),
+                         words[-1] if len(words) > 1 else None)
+
+
+# One call per command that works as written (a test parses every one): the error for a wrong call shows it.
+EXAMPLES = {
+    "doctor": "minecraft-forge doctor --project PATH",
+    "updates": "minecraft-forge updates PATH",
+    "verify": "minecraft-forge verify PATH --load",
+    "instances": "minecraft-forge instances --launcher prism",
+    "deploy": "minecraft-forge deploy PATH --instance INSTANCE_DIR",
+    "inventory": "minecraft-forge inventory --instance INSTANCE_DIR --links",
+    "links": "minecraft-forge links --instance INSTANCE_DIR --json",
+    "preflight": "minecraft-forge preflight --instance INSTANCE_DIR --no-links",
+    "study": "minecraft-forge study MOD.jar --json",
+    "lag": "minecraft-forge lag --log latest.log --instance INSTANCE_DIR",
+    "jar": "minecraft-forge jar MOD.jar --hash",
+    "init": 'minecraft-forge init PATH --mod-id ruby --package dev.owner.ruby --name "Ruby" --loader fabric --minecraft 1.21.1',
+    "asset": "minecraft-forge asset PATH --id ruby_block:block --id ruby:item --style gem",
+    "add": "minecraft-forge add PATH mob cave_boar --shape quadruped --hostile",
+    "preview": "minecraft-forge preview PATH blockbench/cave_boar.bbmodel --size 512",
+    "bbmodel": "minecraft-forge bbmodel PATH blockbench/cave_boar.bbmodel --entity cave_boar",
+    "voxel": "minecraft-forge voxel SPEC.json --project PATH",
+    "ground": "minecraft-forge ground walk.animation.json --geo mob.geo.json --legs leg_l,leg_r --clips walk,run",
+    "devshots": "minecraft-forge devshots PATH --subject ruby:cave_boar",
+    "devlog": "minecraft-forge devlog PATH --gate final",
+    "kit": "minecraft-forge kit PATH geomob --mob cave_stalker --hitbox 0.7x1.9",
+    "pipeline": "minecraft-forge pipeline PATH --mob cave_stalker",
+    "audio-check": "minecraft-forge audio-check PATH --no-loudness",
+    "texture-check": "minecraft-forge texture-check PATH",
+    "model-check": "minecraft-forge model-check mob.geo.json",
+    "quickstart": 'minecraft-forge quickstart PATH --mod-id ruby --package dev.owner.ruby --name "Ruby" --no-examples',
+    "install": "minecraft-forge install --force",
+    "gradle": "minecraft-forge gradle PATH build --stacktrace",
+    "guide": "minecraft-forge guide mobs",
+    "search": "minecraft-forge search geckolib --loader neoforge --minecraft 1.21.1",
+    "sources": "minecraft-forge sources --project PATH DeferredRegister",
+    "setup-java": "minecraft-forge setup-java --major 21 --plan",
+    "tests": "minecraft-forge tests PATH",
+    "libs": "minecraft-forge libs --add geckolib --project PATH",
+    "pack": 'minecraft-forge pack PATH --kind resource --name "Stone Age" --retexture block/stone',
+    "packcompat": "minecraft-forge packcompat PACK.zip --minecraft 1.21.1 --out OUT_DIR",
+    "plan": 'minecraft-forge plan "a hostile cave mob with a custom model"',
+    "capabilities": "minecraft-forge capabilities",
+    "targets": "minecraft-forge targets",
+    "self-test": "minecraft-forge self-test --quick",
+}
+# Commands whose stdout is text by nature (a build log line, a guide, source lines): no --json there.
+TEXT_COMMANDS = ("gradle", "guide", "sources")
+
+
+def usage_error(error: UsageError) -> dict:
+    """The JSON for a rejected command line: what was wrong, the usage, a working example, near matches."""
+    import re
+    message = str(error)
+    result = {"error": message, "usage": error.usage}
+    wrong = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
+    if wrong:
+        import difflib
+        choices = [choice.strip(" '") for choice in wrong[2].split(",")]
+        near = difflib.get_close_matches(wrong[1], choices, n=3, cutoff=0.5)
+        argument = message.split(":")[0].replace("argument ", "")
+        result["error"] = f"{argument}: {wrong[1]!r} is not one of the {len(choices)} choices"
+        result["did_you_mean"] = near
+        if len(choices) <= 12:
+            result["choices"] = choices
+    command = error.command if error.command in EXAMPLES else None
+    result["example"] = EXAMPLES[command] if command else EXAMPLES["plan"]
+    result["help"] = f"minecraft-forge {command} --help" if command else "minecraft-forge capabilities (every command and option as JSON)"
+    return result
+
+
 def parser() -> argparse.ArgumentParser:
-    cli = argparse.ArgumentParser(description="Minecraft Forge: CLI workbench for NeoForge, Fabric and Forge mods; no always-on MCP")
+    cli = Parser(prog="minecraft-forge", description="Minecraft Forge: CLI workbench for NeoForge, Fabric and Forge mods; no always-on MCP")
     cli.add_argument("--version", action="version", version=__version__)
     cli.add_argument("--debug", action="store_true", help="debug tracebacks on stderr")
     commands = cli.add_subparsers(dest="command", required=True)
@@ -368,6 +510,7 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("--with-tests", action="store_true", help="add isolated GameTests and a working recipe data provider (neoforge-1.21.1)")
     init.add_argument("--no-examples", action="store_true", help="start without the template's example block, item and tab; "
                       "with --with-tests keep only the test mod, arena, report and load/arena tests")
+    init.add_argument("--no-git", action="store_true", help="do not make the new project a Git repository with a first commit (also MCFORGE_GIT=0)")
     asset = commands.add_parser("asset", help="generate free procedural textures, models, blockstates, lang and loot tables")
     asset.add_argument("path", type=Path)
     asset.add_argument("--id", action="append", dest="ids", default=[], metavar="ID:KIND", help="asset id and kind, e.g. ruby_block:block; repeatable")
@@ -385,9 +528,9 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument("--shape", help="furniture: chair, table, stool, bench, shelf, cabinet, lamp, pedestal; mob: quadruped, biped, blob; item: ingot, gemstone, orb")
     add.add_argument("--hostile", action="store_true", help="mob attacks players")
     add.add_argument("--force", action="store_true", help="overwrite files this command generates")
-    look = commands.add_parser("preview", help="render a block model, texture or Blockbench project to PNG without the game")
+    look = commands.add_parser("preview", help="render a block model, texture, Blockbench project or GeckoLib geometry to PNG without the game")
     look.add_argument("path", type=Path, help="project directory")
-    look.add_argument("file", type=Path, help="block model .json, texture .png or .bbmodel")
+    look.add_argument("file", type=Path, help="block model .json, texture .png, .bbmodel or GeckoLib .geo.json")
     look.add_argument("--output", type=Path, help="PNG to write; default PROJECT/build/mcforge/previews/NAME.png")
     look.add_argument("--size", type=int, default=256, choices=(128, 256, 384, 512))
     look.add_argument("--vanilla-light", action="store_const", const="vanilla", dest="light",
@@ -442,6 +585,9 @@ def parser() -> argparse.ArgumentParser:
     audio = commands.add_parser("audio-check", help="sounds.json vs registered SoundEvents vs OGG files: format, duration, loudness")
     audio.add_argument("path", type=Path, help="project directory")
     audio.add_argument("--no-loudness", action="store_true", help="skip FFmpeg loudness measurement")
+    textures = commands.add_parser("texture-check", help="entity textures before the build: every glow mask has its base texture, "
+                                   "the same size and a lit texel; a glow layer in the code has a mask")
+    textures.add_argument("path", type=Path, help="project directory")
     check = commands.add_parser("model-check", help="find z-fighting (same-facing coplanar overlapping faces) in a .bbmodel, .geo.json or block model")
     check.add_argument("file", type=Path)
     check.add_argument("--eps", type=float, default=0.01, help="plane tolerance in pixels (default 0.01)")
@@ -454,12 +600,16 @@ def parser() -> argparse.ArgumentParser:
     quick.add_argument("--no-tests", action="store_true", help="skip the optional GameTest/datagen starter")
     quick.add_argument("--no-examples", action="store_true", help="no example block/item/tab or example tests (mob-only and other "
                        "projects that start from scratch); the test mod, arena and load/arena tests stay")
+    quick.add_argument("--no-git", action="store_true", help="do not make the new project a Git repository with a first commit (also MCFORGE_GIT=0)")
     quick.add_argument("--style", choices=STYLES, default="auto")
     quick.add_argument("--size", type=int, choices=(16, 32), default=16)
     install = commands.add_parser("install", help="install or update this toolkit in a versionless local root")
     install.add_argument("--root", type=Path)
-    install.add_argument("--force", action="store_true", help="replace an existing install; keeps a timestamped backup")
-    gradle = commands.add_parser("gradle", help="run foreground Gradle tasks with discovered JDK21 and local cache")
+    install.add_argument("--force", action="store_true", help="replace an existing install; the replaced one becomes the backup")
+    install.add_argument("--keep-backups", type=int, default=1, metavar="N",
+                         help="backups kept beside the install after an update (default 1: the rollback); older ones are removed")
+    gradle = commands.add_parser("gradle", help="run foreground Gradle tasks with the project's JDK and the shared Gradle cache; "
+                                 "output goes to a log file, its path and the exit status are printed")
     gradle.add_argument("path", type=Path)
     gradle.add_argument("tasks", nargs="+")
     gradle.add_argument("--java-home", type=Path)
@@ -515,13 +665,24 @@ def parser() -> argparse.ArgumentParser:
     route.add_argument("request")
     commands.add_parser("capabilities", help="list every command and option of this version as JSON")
     commands.add_parser("targets", help="list the bundled loader/Minecraft targets and their pins")
-    commands.add_parser("self-test", help="run bundled offline diagnostics")
+    selftest = commands.add_parser("self-test", help="run the bundled offline tests in parallel; ends with a JSON verdict and a failures list")
+    selftest.add_argument("--quick", action="store_true", help="skip the slow modules (asset pipeline builds, install copies); for iterating")
+    selftest.add_argument("--jobs", type=int, default=0, metavar="N", help="parallel test processes (default: CPU count, at most 8)")
+    selftest.add_argument("--serial", action="store_true", help="one unittest process with verbose output, as before 1.10")
+    selftest.add_argument("--only", action="append", default=[], metavar="MODULE", help="run only this test module, e.g. test_links; repeatable")
+    for name, command in commands.choices.items():
+        # Every command here prints JSON already; a habitual --json must not be a usage error.
+        if name not in TEXT_COMMANDS and not any("--json" in action.option_strings for action in command._actions):
+            command.add_argument("--json", action="store_true", help="accepted for consistency: this command always prints JSON")
     return cli
 
 
 def main(argv=None) -> int:
-    args = parser().parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.debug else logging.WARNING)
+    try:
+        args = parser().parse_args(argv)
+    except UsageError as error:
+        print(json.dumps(usage_error(error), ensure_ascii=False), file=sys.stderr)
+        return 2
     # A mod file name outside the console's code page (a piped cp1252 stdout) must not end the command.
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -556,7 +717,14 @@ def main(argv=None) -> int:
                     extra["scenes"] = args.scenes
                 if args.world:
                     extra["world"] = args.world
-                emit(verify_project(args.path, args.java_home, starter=args.starter, **extra))
+                from .verification import VerificationFailed
+                try:
+                    emit(verify_project(args.path, args.java_home, starter=args.starter, **extra))
+                except VerificationFailed as failure:
+                    # The run started and failed: its report (failures: check, file, cause) is the result on stdout.
+                    emit(failure.report)
+                    print(json.dumps({"error": failure.report["error"]}, ensure_ascii=False), file=sys.stderr)
+                    return 2
         elif args.command == "instances":
             from .launchers import discover
             if args.atlauncher:
@@ -568,6 +736,7 @@ def main(argv=None) -> int:
             emit(deploy(args.path, args.instance, apply=args.apply, allow_mismatch=args.allow_mismatch, unverified=args.unverified,
                         allow_running=args.allow_running))
         elif args.command == "inventory":
+            from .inventory import inventory
             result = inventory(args.instance, args.hash)
             if args.links:
                 from .links import check_instance
@@ -612,11 +781,13 @@ def main(argv=None) -> int:
                 print("\n".join(lag_lines(result)))
             return 0
         elif args.command == "jar":
+            from .inventory import inspect_jar
             result = inspect_jar(args.path, args.hash)
             emit(result)
             return 1 if result["errors"] else 0
         elif args.command == "init":
             version, options = target_arguments(args)
+            options |= {"git": False} if args.no_git else {}
             emit(init_project(args.path, args.mod_id, args.package, args.name, version, with_tests=args.with_tests,
                               examples=not args.no_examples, **options))
         elif args.command == "asset":
@@ -680,12 +851,13 @@ def main(argv=None) -> int:
             return 1 if result["z_fighting"] else 0
         elif args.command == "quickstart":
             version, options = target_arguments(args)
+            options |= {"git": False} if args.no_git else {}
             emit(quickstart_project(args.path, args.mod_id, args.package, args.name, version,
                                     with_tests=not args.no_tests, examples=not args.no_examples, style=args.style,
                                     size=args.size, **options))
         elif args.command == "install":
             from .install import install_toolkit
-            emit(install_toolkit(args.root, args.force))
+            emit(install_toolkit(args.root, args.force, args.keep_backups))
         elif args.command == "gradle":
             # stdout carries nothing else for this command, so its progress lines go there.
             return run_gradle(args.path, args.tasks, args.java_home, options=args.gradle_options, log_path=args.log, out=sys.stdout)
@@ -715,7 +887,17 @@ def main(argv=None) -> int:
                 raise ValueError("Use sources SOURCE_PATH QUERY or sources --project PROJECT [QUERY]")
             return search_sources(Path(args.path), args.query)
         elif args.command == "self-test":
-            return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests"), "-v"], cwd=ROOT)
+            if args.serial:
+                return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests"), "-v"], cwd=ROOT)
+            from .selftest import run_tests
+            result = run_tests(ROOT, quick=args.quick, jobs=args.jobs, only=args.only)
+            emit(result)
+            return 0 if result["status"] == "passed" else 1
+        elif args.command == "texture-check":
+            from .texturecheck import check_textures
+            result = check_textures(args.path)
+            emit(result)
+            return 1 if result["problems"] else 0
         elif args.command == "setup-java":
             from .provision import setup_java
             emit(setup_java(args.plan, args.major) if args.major != 21 else setup_java(args.plan))
@@ -731,7 +913,7 @@ def main(argv=None) -> int:
                     emit(libs.add(args.project, args.add, args.library_version))
                 else:
                     loader, minecraft, _ = libs._project_target(args.project)
-                    emit(libs.resolve(args.resolve, loader, minecraft))
+                    emit(libs.resolve(args.resolve, loader, minecraft, args.library_version))
             else:
                 emit(libs.list_libraries(args.loader, args.minecraft, args.category, args.query))
         elif args.command == "pack":
@@ -750,16 +932,24 @@ def main(argv=None) -> int:
             from .targets import list_targets
             emit(list_targets())
         return 0
-    except (OSError, ValueError, LookupError, ArithmeticError, RuntimeError, TypeError, AttributeError, EOFError, struct.error,
-            zlib.error, zipfile.BadZipFile, subprocess.SubprocessError) as error:
-        # Exit 1 means "the command ran and found problems"; a command that could not run is always JSON on stderr and exit 2.
-        if args.debug:
-            logging.exception("Command failed")
-        print(json.dumps({"error": error_text(error)}, ensure_ascii=False), file=sys.stderr)
-        return 2
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)
         return 130
+    except Exception as error:
+        # Exit 1 means "the command ran and found problems"; a command that could not run is always JSON on stderr and
+        # exit 2. Bad input surfaces as these types; anything else is a bug and keeps its traceback.
+        expected = (OSError, ValueError, LookupError, ArithmeticError, RuntimeError, TypeError, AttributeError, EOFError,
+                    struct.error, subprocess.SubprocessError)
+        if not isinstance(error, expected):
+            import zipfile
+            import zlib
+            if not isinstance(error, (zlib.error, zipfile.BadZipFile)):
+                raise
+        if args.debug:
+            import traceback
+            traceback.print_exception(error, file=sys.stderr)
+        print(json.dumps({"error": error_text(error)}, ensure_ascii=False), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

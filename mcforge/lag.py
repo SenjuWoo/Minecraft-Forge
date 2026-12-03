@@ -146,10 +146,19 @@ def analyse_events(events: list[dict]) -> dict:
             row["pattern"] = "steady overload"
         windows.append(row)
     gameplay = [w for w in windows if "avg_tps" in w and not w.get("pattern", "").startswith("join")]
-    verdict = "no tick lag in this log" if not gameplay else (
-        "freezes: the server thread stops for seconds at a time" if any(w["pattern"] == "freeze" for w in gameplay)
-        else "server tick lag")
-    return {"warnings": len([e for e in events if e["kind"] == "warn"]), "joins": len(joins), "windows": windows,
+    warns = [e for e in events if e["kind"] == "warn"]
+    loading = [w for w in windows if w.get("pattern", "").startswith("join")]
+    if gameplay:
+        verdict = ("freezes: the server thread stops for seconds at a time" if any(w["pattern"] == "freeze" for w in gameplay)
+                   else "server tick lag")
+    elif warns:
+        # A warning whose window has no start (or only join/world-load windows) is still lag: never "no tick lag".
+        behind = max(e["behind_ms"] for e in warns)
+        verdict = (f"behind {behind} ms during join or world load only" if len(loading) == len(warns)
+                   else f"behind {behind} ms, window unknown")
+    else:
+        verdict = "no tick lag in this log"
+    return {"warnings": len(warns), "joins": len(joins), "windows": windows,
             "spark_timeouts": len([e for e in events if e["kind"] == "spark_timeout"]), "verdict": verdict}
 
 
@@ -181,8 +190,9 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
     data = spark.load(path)
     th = next((t for t in data["threads"] if t["name"] == thread), None)
     if th is None:
-        return {"error": f"no thread {thread!r} in the profile",
-                "threads": sorted(t["name"] for t in data["threads"])[:40]}
+        names = sorted(t["name"] for t in data["threads"])[:40]
+        raise ValueError(f"not a spark profile or no {thread!r} thread in it: {path}"
+                         + (f" (threads: {', '.join(names)})" if names else ""))
     src = data["class_sources"]
     cats = defaultdict(float)
     tick_mods, wait_mods = defaultdict(float), defaultdict(float)
@@ -192,8 +202,13 @@ def read_profile(path: Path, thread: str = "Server thread", top: int = 15) -> di
     # (node, in_tick, in_wait, chunk_wait, mods already counted on this path, frame below tickChildren,
     #  nearest mod frame above, inside a tick function, inside an entity selector, inside the selector's entity save)
     stack = [(n, False, False, False, frozenset(), None, None, False, False, False) for n in spark.roots(th)]
+    # Flattened nodes are reached by index: a node that refers to itself or an ancestor must not loop forever.
+    visited: set[int] = set()
     while stack:
         node, in_tick, in_wait, chunk, seen, below, owner, in_fn, in_sel, in_save = stack.pop()
+        if id(node) in visited:
+            continue
+        visited.add(id(node))
         name = spark.frame(node)
         kids = spark.children(th, node)
         in_tick = in_tick or name in TICK_FRAMES
@@ -302,7 +317,7 @@ def read_instance(instance: Path) -> dict:
         for line in opts.read_text(encoding="utf-8", errors="replace").splitlines():
             k, _, v = line.partition(":")
             if k in ("renderDistance", "simulationDistance"):
-                out[k] = int(v) if v.isdigit() else v
+                out[k] = int(v) if v.isascii() and v.isdigit() else v
     dh = inst / "config" / "DistantHorizons.toml"
     if dh.exists():
         t = dh.read_text(encoding="utf-8", errors="replace")
@@ -383,7 +398,7 @@ def tick_functions(jars) -> list[dict]:
                                 untyped += kind in "en" and not TYPED.search(body)
                     if nbt:
                         rows.append({"jar": Path(jar).name, "function": fid, "nbt_selectors": nbt, "untyped": untyped})
-        except (OSError, ValueError, KeyError, AttributeError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
+        except (OSError, ValueError, KeyError, AttributeError, TypeError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
             continue
     return rows
 

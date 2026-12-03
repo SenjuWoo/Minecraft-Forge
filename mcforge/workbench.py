@@ -8,19 +8,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import signal
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from collections import deque
-import zipfile
-
-from . import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTING_FILES = ("build.gradle", "src/gameTest/java/TestMod.java", "src/gameTest/java/SmokeTests.java",
@@ -97,6 +93,16 @@ def check_java(home: Path) -> dict:
     return result
 
 
+def check_javas(homes: list[Path], probe=None) -> list[dict]:
+    """check_java for several homes at once, in order: each probe is a ~60 ms process start."""
+    probe = probe or check_java
+    if len(homes) < 2:
+        return [probe(home) for home in homes]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(homes))) as pool:
+        return list(pool.map(probe, homes))
+
+
 def select_java(explicit: Path | None = None, major: int = 21) -> Path:
     for path in java_candidates(explicit):
         info = check_java(path)
@@ -115,15 +121,20 @@ def verify_vendor() -> dict:
 
 
 def guard_output(path: Path):
+    # Absolute first: a relative path has no ancestors above the working directory, so `report.json` written from
+    # inside an instance, or `--instance ..`, passed every check below.
+    path = Path(os.path.abspath(path))
     resolved = path.resolve()
     launcher = default_launcher().resolve()
     if resolved == launcher or launcher in resolved.parents:
-        raise ValueError("ATLauncher is read-only; select an owned development directory")
+        raise ValueError(f"{path} is inside ATLauncher ({launcher}), which is read-only; select an owned development directory")
     for parent in (path, *path.parents):
         if parent.is_symlink() or (parent.exists() and getattr(parent.lstat(), "st_file_attributes", 0) & 0x400):
-            raise ValueError("Output ancestry contains a symlink/junction; select a direct owned path")
-        if any((parent / marker).exists() for marker in ("instance.json", "mmc-pack.json", "minecraftinstance.json", "launcher_profiles.json")):
-            raise ValueError("Launcher instances are read-only; select an owned development directory")
+            raise ValueError(f"{parent} (in the path of {path}) is a symlink or junction; select a direct owned path")
+        for marker in ("instance.json", "mmc-pack.json", "minecraftinstance.json", "launcher_profiles.json"):
+            if (parent / marker).exists():
+                raise ValueError(f"{path} is inside a launcher instance ({parent} holds {marker}); instances are read-only: "
+                                 "select an owned development directory")
 
 
 def init_project(destination: Path, mod_id: str, package: str, name: str, neo_version: str | None = None, **options) -> dict:
@@ -137,9 +148,15 @@ def quickstart_project(destination: Path, mod_id: str, package: str, name: str, 
                        **options) -> dict:
     """Create the pinned scaffold and dress its example content in one command."""
     from .targets import select_target
-    if not options.get("fetch") and select_target(options.get("loader"), options.get("minecraft"), options.get("target_id"))["id"] != "neoforge-1.21.1":
+    if options.get("fetch"):
+        # A fetched target is never neoforge-1.21.1 (that one is bundled); the GameTest starter exists only there.
         with_tests = False
-    result = init_project(destination, mod_id, package, name, neo_version, with_tests=with_tests, examples=examples, **options)
+    elif select_target(options.get("loader"), options.get("minecraft"), options.get("target_id"))["id"] != "neoforge-1.21.1":
+        with_tests = False
+    # The dressing below adds files: the first commit is made after it, so a new project starts with a clean tree.
+    git = options.pop("git", True)
+    result = init_project(destination, mod_id, package, name, neo_version, with_tests=with_tests, examples=examples,
+                          git=False, **options)
     family = result["lock"]["family"]
     if not examples:
         result["assets"] = []
@@ -152,6 +169,9 @@ def quickstart_project(destination: Path, mod_id: str, package: str, name: str, 
         # The NeoForge and Forge MDKs register example_block and example_item; dress those.
         from .assets import generate_assets
         result["assets"] = generate_assets(destination, style=style, size=size)
+    if git:
+        from .scaffold import commit_scaffold
+        result["git"] = commit_scaffold(destination)
     result["next"] = "verify PROJECT --starter" if with_tests and examples else "verify PROJECT"
     return result
 
@@ -212,8 +232,16 @@ def add_load_tests(project: Path) -> dict:
 
 
 def progress(message: str, stream=None):
-    """Progress lines (log paths): stderr by default; MCFORGE_INFO=off hides them (they are also in the JSON result)."""
-    if os.environ.get("MCFORGE_INFO", "").lower() in {"off", "0", "false", "no"}:
+    """Progress lines (log paths; they are also in the JSON result).
+
+    To an explicit stream always. To stderr only for a person at a terminal or with MCFORGE_INFO=on: stderr stays
+    empty on success for a caller that captures it (Windows PowerShell turns each stderr line into an error record).
+    MCFORGE_INFO=off hides them everywhere.
+    """
+    setting = os.environ.get("MCFORGE_INFO", "").lower()
+    if setting in {"off", "0", "false", "no"}:
+        return
+    if stream is None and setting not in {"on", "1", "true", "yes"} and not sys.stderr.isatty():
         return
     print(message, file=stream or sys.stderr, flush=True)
 

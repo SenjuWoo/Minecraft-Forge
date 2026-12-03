@@ -10,11 +10,12 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
+import subprocess
 import tempfile
 import zipfile
 
 from . import __version__
-from . import workbench
 from .workbench import JAVA_WORDS, add_testing_starter, digest, guard_output, publish_project, verify_vendor
 
 VERSION_KEY = {"neoforge-mdg": "neo_version", "forge-fg": "forge_version", "fabric-loom": "loader_version"}
@@ -119,8 +120,9 @@ def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: s
         strip = len({entry.filename.split("/", 1)[0] for entry in entries}) == 1 and all("/" in entry.filename for entry in entries)
         for entry in entries:
             relative = PurePosixPath(entry.filename)
-            if relative.is_absolute() or ".." in relative.parts or "\\" in entry.filename:
-                raise ValueError("Unsafe template archive path")
+            # A ":" makes a drive-letter or alternate-stream part on Windows, which escapes the stage.
+            if relative.is_absolute() or ".." in relative.parts or "\\" in entry.filename or ":" in entry.filename:
+                raise ValueError(f"Unsafe template archive path: {entry.filename!r}")
             parts = relative.parts[1:] if strip else relative.parts
             if not parts or parts[0] == ".github" or (family == "fabric-loom" and parts == ("LICENSE",)):
                 continue
@@ -247,11 +249,23 @@ def strip_example_java(text: str) -> str:
         text = _cut(text, position, position + len(line) - 1)
     if re.search(r"\bEXAMPLE_|addCreative", text):
         raise ValueError("example content is still referenced")
-    body = "\n".join(line for line in text.splitlines() if not line.startswith("import "))
+    return _prune_imports(text)
+
+
+def _prune_imports(text: str, *, code_only: bool = False) -> str:
+    """Drop single-type imports whose simple name the code no longer mentions; collapse blank runs.
+
+    code_only: whole-line comments and qualified uses (DeferredRegister.Blocks) do not count as a use.
+    """
+    lines = [line for line in text.splitlines() if not line.startswith("import ")]
+    if code_only:
+        lines = [line for line in lines if not line.lstrip().startswith(("//", "*", "/*"))]
+    body = "\n".join(lines)
+    use = r"(?<![\w.])" if code_only else r"\b"
     kept = []
     for line in text.splitlines(keepends=True):
         imported = re.fullmatch(r"import ([\w.]+)\.(\w+);\s*", line)
-        if imported and not re.search(r"\b" + imported[2] + r"\b", body):
+        if imported and not re.search(use + imported[2] + r"\b", body):
             continue
         kept.append(line)
     return re.sub(r"\n{3,}", "\n\n", "".join(kept))
@@ -284,6 +298,249 @@ def strip_examples(stage: Path, mod_id: str, package: str) -> list[str]:
     return warnings
 
 
+TEMPLATE_MAIN = "ExampleMod"
+# A main class with one of these simple names would shadow java.lang inside the mod's package.
+JAVA_LANG_NAMES = frozenset({"Boolean", "Byte", "Character", "Class", "Double", "Enum", "Error", "Exception", "Float", "Integer",
+                             "Iterable", "Long", "Math", "Module", "Number", "Object", "Override", "Package", "Process", "Record",
+                             "Runnable", "Runtime", "Short", "String", "System", "Thread", "Throwable", "Void"})
+# Example code of the templates' main and client classes, removed without examples; any of it left means the template changed.
+EXAMPLE_LEFTOVERS = re.compile(r"\bConfig\b|commonSetup|onServerStarting|onClientSetup|ClientModEvents|IConfigScreenFactory"
+                               r"|HELLO|MINECRAFT NAME|getUser\(\)|Hello Fabric world|DIRT BLOCK")
+FABRIC_EXAMPLE_MIXINS = ("ExampleMixin", "ExampleClientMixin")
+
+
+def pascal_case(text: str) -> str:
+    return "".join(word[:1].upper() + word[1:] for word in re.findall(r"[A-Za-z0-9]+", text))
+
+
+def main_class_name(stage: Path, mod_id: str, name: str) -> str | None:
+    """`<PascalName>`, else `<PascalModId>Mod`: a valid identifier that collides with no class or import the template has."""
+    sources = list(stage.joinpath("src").rglob("*.java"))
+    taken = set(JAVA_LANG_NAMES) | {"Config", TEMPLATE_MAIN + "Client"}
+    taken |= {path.stem for path in sources if path.stem not in (TEMPLATE_MAIN, TEMPLATE_MAIN + "Client")}
+    for path in sources:
+        if path.stem in (TEMPLATE_MAIN, TEMPLATE_MAIN + "Client"):
+            taken |= set(re.findall(r"(?m)^import\s+(?:static\s+)?[\w.]*\.(\w+)\s*;", path.read_text(encoding="utf-8")))
+    for candidate in (pascal_case(name), pascal_case(mod_id) + "Mod"):
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", candidate) and not {candidate, candidate + "Client"} & taken:
+            return candidate
+    return None
+
+
+def _source_texts(stage: Path) -> dict[Path, str]:
+    texts = {}
+    for path in stage.joinpath("src").rglob("*"):
+        if path.is_file() and path.suffix in {".java", ".json", ".toml", ".properties", ".mcmeta", ".md", ".txt"}:
+            texts[path] = path.read_text(encoding="utf-8")
+    return texts
+
+
+def _apply(plan: dict[Path, str | None]):
+    """Write the planned files (None deletes); every text was computed and checked before the first write."""
+    for path, text in plan.items():
+        if text is None:
+            path.unlink()
+    for path, text in plan.items():
+        if text is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def rename_main_class(stage: Path, main: str) -> dict[Path, str | None]:
+    """Plan `ExampleMod` -> main and `ExampleModClient` -> mainClient in every source text and file name under src."""
+    word = re.compile(r"\b" + TEMPLATE_MAIN + r"(Client)?\b")
+    plan: dict[Path, str | None] = {}
+    for path, text in _source_texts(stage).items():
+        target = path
+        if path.suffix == ".java" and word.fullmatch(path.stem):
+            target = path.with_name(word.sub(lambda match: main + (match[1] or ""), path.stem) + ".java")
+            plan[path] = None
+        if target != path or word.search(text):
+            plan[target] = word.sub(lambda match: main + (match[1] or ""), text)
+    return plan
+
+
+def _member_start(text: str, start: int) -> int:
+    """Move a match start up over the annotation lines directly above it."""
+    start = text.rfind("\n", 0, start) + 1
+    while start:
+        above = text.rfind("\n", 0, start - 1) + 1
+        if not text[above:start].strip().startswith("@"):
+            break
+        start = above
+    return start
+
+
+def _drop_member(text: str, kind: str, name: str) -> str:
+    """Remove a method (kind "void") or nested class (kind "class") with its annotations and the line comments above them."""
+    match = re.search(r"(?m)^[ \t]*(?:(?:public|private|protected|static|final)\s+)*" + kind + r"\s+" + name + r"\b", text)
+    if not match:
+        return text
+    body = text.index("{", match.end())
+    end = _skip_code(text, body + 1, lambda depth, char: depth == -1 and char == "}")
+    return _cut(text, _member_start(text, match.start()), end - 1)
+
+
+def _drop_statement(text: str, needle: str) -> str:
+    """Remove the statement (or annotation) on the line holding needle, with the line comments directly above it."""
+    while (position := text.find(needle)) >= 0:
+        start = text.rfind("\n", 0, position) + 1
+        if text[start:position].lstrip().startswith(("//", "/*", "*")) or '"' in text[start:position].replace(needle, ""):
+            raise ValueError(f"{needle} sits in a comment or string")
+        if needle.startswith("@"):
+            if text[position + len(needle):position + len(needle) + 1] == "(":
+                end = _skip_code(text, position + len(needle), lambda depth, char: depth == 0 and char == ")")
+            else:
+                end = position + len(needle)
+        else:
+            end = _skip_code(text, start, lambda depth, char: depth == 0 and char == ";")
+        cut = _cut(text, start, end - 1)
+        if len(cut) >= len(text):
+            raise ValueError(f"could not remove {needle}")
+        text = cut
+    return text
+
+
+def _tidy(text: str) -> str:
+    # No blank line left right after an opening or before a closing brace.
+    text = re.sub(r"\n(?:[ \t]*\n)+([ \t]*\})", r"\n\1", re.sub(r"(\{[ \t]*\n)(?:[ \t]*\n)+", r"\1", text))
+    return _prune_imports(text, code_only=True)
+
+
+def clean_template_java(text: str, role: str) -> str:
+    """Strip the template's example config use, setup logging and their listeners from the main or client class."""
+    for kind, name in (("void", "commonSetup"), ("void", "onServerStarting"), ("void", "onClientSetup"), ("class", "ClientModEvents")):
+        text = _drop_member(text, kind, name)
+    # The bus registrations go with their last handler: the buses reject a subscriber without @SubscribeEvent methods.
+    for needle in ("this::commonSetup", "EVENT_BUS.register(this)", "Config.SPEC", "IConfigScreenFactory.class",
+                   'LOGGER.info("Hello Fabric world!")'):
+        text = _drop_statement(text, needle)
+    if role == "client":
+        text = _drop_statement(text, "@EventBusSubscriber")
+    text = _tidy(text)
+    if EXAMPLE_LEFTOVERS.search(text):
+        raise ValueError(f"template example code is still referenced ({EXAMPLE_LEFTOVERS.search(text)[0]})")
+    if text.count("{") != text.count("}"):
+        raise ValueError("unbalanced braces after removing the example code")
+    return text
+
+
+def clean_template_examples(stage: Path, mod_id: str, package: str, main: str) -> dict[Path, str | None]:
+    """Plan the removal of the example config, setup logs and Fabric example mixins; raises ValueError for a template it does not know."""
+    plan: dict[Path, str | None] = {}
+    java = stage.joinpath("src/main/java", *package.split("."))
+    roles = {java / f"{main}.java": "main", java / f"{main}Client.java": "client",
+             stage.joinpath("src/client/java", *package.split("."), "client", f"{main}Client.java"): "client"}
+    if not (java / f"{main}.java").is_file():
+        raise ValueError(f"{main}.java not found")
+    for path, role in roles.items():
+        if path.is_file():
+            plan[path] = clean_template_java(path.read_text(encoding="utf-8"), role)
+    if (java / "Config.java").is_file():
+        plan[java / "Config.java"] = None
+    for path in stage.joinpath("src").rglob("*.java"):
+        if path.stem in FABRIC_EXAMPLE_MIXINS:
+            plan[path] = None
+    for path in stage.joinpath("src").glob("*/resources/*.mixins.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for key in ("mixins", "client", "server"):
+            if isinstance(data.get(key), list):
+                data[key] = [entry for entry in data[key] if entry not in FABRIC_EXAMPLE_MIXINS]
+        plan[path] = json.dumps(data, indent="\t") + "\n"
+    remaining = [path for path in stage.joinpath("src").rglob("*.java") if plan.get(path, "") is not None]
+    for path in remaining:
+        text = plan.get(path) or path.read_text(encoding="utf-8")
+        if re.search(r"\bConfig\.|\b(?:" + "|".join(FABRIC_EXAMPLE_MIXINS) + r")\b", text):
+            raise ValueError(f"{path.name} still uses the removed example config or mixins")
+    lang = stage / "src/main/resources/assets" / mod_id / "lang/en_us.json"
+    if lang.is_file():
+        rows = json.loads(lang.read_text(encoding="utf-8"))
+        kept = {key: value for key, value in rows.items() if not key.startswith(f"{mod_id}.configuration.")}
+        if kept != rows:
+            plan[lang] = json.dumps(kept, indent=2, ensure_ascii=False) + "\n"
+    return plan
+
+
+def clean_scaffold(stage: Path, mod_id: str, package: str, name: str) -> tuple[str, list[str]]:
+    """Without examples: rename the template's main/client classes after the mod and remove the example code.
+
+    Each step is planned in memory and written only when the whole plan checks out; an unexpected template keeps its
+    files and adds a warning. Returns the main class's simple name and the warnings.
+    """
+    warnings = []
+    main = TEMPLATE_MAIN
+    if stage.joinpath("src/main/java", *package.split("."), TEMPLATE_MAIN + ".java").is_file():
+        chosen = main_class_name(stage, mod_id, name)
+        if chosen is None:
+            warnings.append(f"Kept the class name {TEMPLATE_MAIN}: neither {pascal_case(name)!r} nor "
+                            f"{pascal_case(mod_id) + 'Mod'!r} is a free Java class name")
+        else:
+            try:
+                plan = rename_main_class(stage, chosen)
+            except ValueError as error:  # a source text that is not UTF-8
+                warnings.append(f"Kept the class name {TEMPLATE_MAIN}: {error}")
+            else:
+                _apply(plan)
+                main = chosen
+    try:
+        plan = clean_template_examples(stage, mod_id, package, main)
+    except (ValueError, KeyError) as error:
+        # Never block the scaffold on an unexpected template: keep its example code and say so.
+        warnings.append(f"Kept the template's example config and setup code: {error}")
+    else:
+        _apply(plan)
+    return main, warnings
+
+
+def _git_in_work_tree(path: Path) -> bool:
+    if os.environ.get("GIT_DIR") or os.environ.get("GIT_WORK_TREE"):
+        return True
+    return any((parent / ".git").exists() for parent in (path, *path.parents))
+
+
+def commit_scaffold(project: Path, message: str = "Initial scaffold") -> dict:
+    """Make a new project a Git repository with one commit of everything in it. Never raises: failures are the reason.
+
+    Skipped when MCFORGE_GIT=0, when git is not on PATH, or inside an existing work tree. The user's Git identity is
+    used; only without one the commit is made as mcforge <mcforge@localhost> (never a name derived from the machine).
+    """
+    project = Path(os.path.abspath(project))
+    result = {"initialized": False, "commit": None, "reason": None}
+    if os.environ.get("MCFORGE_GIT", "").strip().lower() in {"0", "false", "no", "off"}:
+        return dict(result, reason="MCFORGE_GIT=0")
+    git = shutil.which("git")
+    if not git:
+        return dict(result, reason="no git executable on PATH")
+    if _git_in_work_tree(project):
+        return dict(result, reason="inside an existing Git work tree")
+
+    def run(*arguments: str) -> subprocess.CompletedProcess:
+        return subprocess.run([git, *arguments], cwd=project, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=120)
+
+    try:
+        identity = run("-c", "user.useConfigOnly=true", "var", "GIT_COMMITTER_IDENT").returncode == 0
+        options = ["-c", "commit.gpgsign=false"]
+        options += ["-c", "user.useConfigOnly=true"] if identity else ["-c", "user.name=mcforge", "-c", "user.email=mcforge@localhost"]
+        steps = [("init", "-q", "-b", "main"), ("add", "-A")]
+        if os.name == "nt" and (project / "gradlew").is_file():
+            # Windows checkouts do not track the executable bit; Linux and macOS clones need it to run ./gradlew.
+            steps.append(("add", "--chmod=+x", "--", "gradlew"))
+        steps.append((*options, "commit", "-q", "-m", message))
+        for step in steps:
+            completed = run(*step)
+            result["initialized"] = result["initialized"] or step[0] == "init" and completed.returncode == 0
+            if completed.returncode:
+                lines = (completed.stderr or completed.stdout).strip().splitlines()
+                label = "commit" if "commit" in step else step[0]
+                return dict(result, reason=f"git {label} failed: " + (lines[-1] if lines else f"exit {completed.returncode}"))
+        head = run("rev-parse", "HEAD")
+        result["commit"] = head.stdout.strip() if head.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as error:
+        return dict(result, reason=f"git failed: {error}")
+    return result
+
+
 def loader_version_ok(target: dict, version: str) -> bool:
     if target["family"] == "neoforge-mdg":
         minecraft = target["minecraft"].split(".")
@@ -295,21 +552,36 @@ def loader_version_ok(target: dict, version: str) -> bool:
 
 def init_project(destination: Path, mod_id: str, package: str, name: str, neo_version: str | None = None, *,
                  with_tests: bool = False, examples: bool = True, loader: str | None = None, minecraft: str | None = None,
-                 loader_version: str | None = None, target_id: str | None = None, fetch: bool = False) -> dict:
+                 loader_version: str | None = None, target_id: str | None = None, fetch: bool = False, git: bool = True) -> dict:
+    """Create a project; without examples the template's example code goes and its main class is named after the mod.
+
+    git: make the published project a Git repository with one commit (also skipped by MCFORGE_GIT=0). A caller that
+    writes more files after this returns passes git=False and calls commit_scaffold itself.
+    """
     destination = Path(os.path.abspath(destination))
     guard_output(destination)
     if destination.exists():
-        raise ValueError("Destination must not exist; existing files are never overwritten")
+        raise ValueError(f"Destination must not exist: {destination} (existing files are never overwritten); "
+                         f"choose a new folder, e.g. {destination.with_name(destination.name + '-new')}")
     if not destination.parent.is_dir():
-        raise ValueError("Destination parent must already exist")
+        raise ValueError(f"Destination parent must already exist: {destination.parent}; create it first, or choose a "
+                         f"folder inside an existing one, e.g. {Path.cwd() / destination.name}")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", mod_id):
-        raise ValueError("mod-id must match [a-z][a-z0-9_]{1,63}")
+        suggestion = re.sub(r"[^a-z0-9_]+", "_", mod_id.lower()).strip("_")[:64]
+        suggestion = suggestion if re.fullmatch(r"[a-z][a-z0-9_]{1,63}", suggestion) else "my_mod"
+        raise ValueError(f"mod-id {mod_id!r} must match [a-z][a-z0-9_]{{1,63}} (a lowercase letter, then lowercase letters, "
+                         f"digits or underscores), e.g. {suggestion}")
     if (with_tests or loader == "fabric" or str(target_id).startswith("fabric")) and len(mod_id) > 58:
-        raise ValueError("--with-tests requires mod-id at most 58 characters to leave room for _tests")
+        raise ValueError(f"--with-tests requires mod-id at most 58 characters to leave room for _tests; {mod_id!r} has "
+                         f"{len(mod_id)}, e.g. {mod_id[:58].rstrip('_')}")
     if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+", package) or any(p in JAVA_WORDS for p in package.split(".")):
-        raise ValueError("package must be dotted lowercase Java identifiers, without Java keywords")
+        raise ValueError(f"package {package!r} must be dotted lowercase Java identifiers, without Java keywords, "
+                         f"e.g. dev.example.{mod_id if mod_id not in JAVA_WORDS else 'mymod'}")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}", name):
-        raise ValueError("name must be 1-80 plain letters, numbers, spaces, underscores, dots or hyphens")
+        suggestion = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 _.-]+", " ", name)).strip(" _.-")[:80]
+        suggestion = suggestion if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}", suggestion) else "My Mod"
+        raise ValueError(f"name {name!r} must be 1-80 plain letters, numbers, spaces, underscores, dots or hyphens, "
+                         f"starting with a letter or digit, e.g. {suggestion!r}")
     from .targets import resolve_remote, select_target
     if fetch:
         target = resolve_remote(loader or "neoforge", minecraft or "", loader_version or neo_version)
@@ -335,6 +607,11 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
         if with_tests:
             # Without examples the test mod keeps its arena and reporter, plus a load test instead of the example tests.
             add_testing_starter(stage, mod_id, package, load_only=not examples)
+        main = TEMPLATE_MAIN
+        if not examples:
+            # After the test overlay, so the rename also reaches any test class that names the main class.
+            main, cleaned = clean_scaffold(stage, mod_id, package, name)
+            warnings += cleaned
         from .project import read_target
         actual = read_target(stage)
         lock = {"toolkit_version": __version__, "minecraft": actual["minecraft"]}
@@ -344,6 +621,8 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
                      "template_commit": target.get("commit"), "template_sha256": target["sha256"],
                      "gradle_wrapper_sha256": target["gradle_wrapper_sha256"],
                      "loader": target["loader"], "family": family, "target_id": target["id"], "template_tier": target["tier"]})
+        if stage.joinpath("src/main/java", *package.split("."), main + ".java").is_file():
+            lock["main_class"] = f"{package}.{main}"
         if with_tests:
             lock["with_tests"] = True
         if not examples:
@@ -355,7 +634,7 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
         lock["target"] = actual
         loader_line = {"neoforge-mdg": "NeoForge", "forge-fg": "Forge", "fabric-loom": "Fabric loader"}[family] + f" {actual[VERSION_KEY[family]]}"
         (stage / "mcforge-project.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
-        (stage / "AGENTS.md").write_text(f"# Mod authoring\n\nRead mcforge-project.json and STATE.md first. Target Minecraft {actual['minecraft']} / {loader_line} / Java {actual['java_major']}.\nToolkit: {workbench.ROOT}\nRead that toolkit's AGENTS.md, then only the guide needed for this task (start with: guide {GUIDE[family]}).\nUse the pinned Gradle wrapper. Keep ATLauncher, installed mods, worlds and saves read-only.\nVerify signatures in exact generated sources; build success does not prove gameplay compatibility.\nDo not publish without explicit authorization.\n", encoding="utf-8")
+        (stage / "AGENTS.md").write_text(f"# Mod authoring\n\nRead mcforge-project.json and STATE.md first. Target Minecraft {actual['minecraft']} / {loader_line} / Java {actual['java_major']}.\nToolkit: `minecraft-forge` on PATH, or the folder holding Minecraft-Forge.ps1; `minecraft-forge doctor` checks it.\nRead that toolkit's AGENTS.md, then only the guide needed for this task (start with: guide {GUIDE[family]}).\nUse the pinned Gradle wrapper. Keep ATLauncher, installed mods, worlds and saves read-only.\nVerify signatures in exact generated sources; build success does not prove gameplay compatibility.\nDo not publish without explicit authorization.\n", encoding="utf-8")
         (stage / "WORKSPACE_OWNERSHIP.md").write_text("# Workspace ownership\n\nProject root and active source: this directory. One owner for all agents.\nLocal/private; no remote or publication authorized. Version: the project's Gradle version property.\nRead-only references: launcher instances and all installed mods/saves. Outputs: build/ and run/.\nRecovery: preserve source and read STATE.md before continuing.\n", encoding="utf-8")
         (stage / "STATE.md").write_text("# State\n\nGoal: replace the official example with the requested mod.\nDone: pinned template created; no builds or runtime checks yet.\nNext: inspect source and Gradle tasks; implement one feature and add meaningful tests.\nBuild: toolkit gradle command, project path, build. Output: build/libs/.\nRuntime: unverified.\n", encoding="utf-8")
         if target["tier"] != "bundled":
@@ -370,6 +649,10 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
         publish_project(stage, destination)
     next_step = "verify PROJECT --starter" if with_tests and examples else "gradle PROJECT tasks; verify PROJECT"
     result = {"project": str(destination), "lock": lock, "next": next_step}
+    result["git"] = commit_scaffold(destination) if git else {"initialized": False, "commit": None, "reason": "not requested"}
+    if result["git"]["reason"] and (result["git"]["initialized"] or result["git"]["reason"].startswith("git ")):
+        # A failed Git step is reported, never fatal; skips (MCFORGE_GIT=0, no git, existing work tree) are only the reason.
+        warnings.append(f"Git: {result['git']['reason']}")
     if warnings:
         result["warnings"] = warnings
     return result

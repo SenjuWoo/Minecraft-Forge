@@ -14,6 +14,7 @@ minecraft-forge pipeline <Mod>/source --mob NAME                  # <Mod>/asset-
 python -I <Mod>/asset-pipeline/build_assets.py all --validate     # geo, textures, cube lists, animations, gen/ Java constants
 minecraft-forge kit <Mod>/source geomob --mob NAME                # entity, model, renderer, registration, springs
 minecraft-forge kit <Mod>/source boss --mob NAME                  # optional: boss bar, phases, attack table, shake, music
+minecraft-forge texture-check <Mod>/source                        # glow masks: base, size, a lit texel
 minecraft-forge devshots <Mod>/source --subject ID:NAME           # scripted client screenshot run
 minecraft-forge verify <Mod>/source --client                      # compile, package, server load, client run
 minecraft-forge devlog <Mod>/source                               # gate the client log (errors, sounds, traces)

@@ -74,11 +74,15 @@ def _without_comments(text: str) -> str:
             if char == "\\" and index + 1 < len(text):
                 index += 1
                 output.append(text[index])
-            elif char == quote:
+            elif text.startswith(quote, index):
+                output.append(quote[1:])
+                index += len(quote) - 1
                 quote = None
         elif char in "\"'":
-            quote = char
-            output.append(char)
+            # A Groovy triple-quoted string may hold single quotes and `//` (a URL): close it only on its own triple.
+            quote = char * 3 if text.startswith(char * 3, index) else char
+            output.append(quote)
+            index += len(quote) - 1
         elif text.startswith("//", index):
             end = text.find("\n", index)
             index = len(text) if end == -1 else end

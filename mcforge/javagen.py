@@ -440,11 +440,14 @@ def model_class(era: str, package: str, name: str, entity: str, mod_id: str, ass
 
     def emit(part, parent_variable, parent_expression):
         variable = _camel(part["name"])
-        cubes = "CubeListBuilder.create()" + "".join(
-            f".texOffs({cube['uv'][0]}, {cube['uv'][1]})" + (".mirror()" if cube.get("mirror") else "")
-            + f".addBox({', '.join(number(value) for value in (*cube['origin'], *cube['size']))}"
-            + (f", new CubeDeformation({number(cube['inflate'])})" if cube.get("inflate") else "") + ")"
-            for cube in part["cubes"])
+        cubes, mirrored = "CubeListBuilder.create()", False
+        for cube in part["cubes"]:
+            # mirror() stays on for every later box of the same builder, so a plain box after a mirrored one resets it.
+            flip = ".mirror()" if cube.get("mirror") else ".mirror(false)" if mirrored else ""
+            mirrored = bool(cube.get("mirror"))
+            cubes += (f".texOffs({int(round(cube['uv'][0]))}, {int(round(cube['uv'][1]))})" + flip
+                      + f".addBox({', '.join(number(value) for value in (*cube['origin'], *cube['size']))}"
+                      + (f", new CubeDeformation({number(cube['inflate'])})" if cube.get("inflate") else "") + ")")
         pose = ("PartPose.offsetAndRotation(" + ", ".join(number(value) for value in (*part["pivot"], *part["rotation"])) + ")"
                 if any(part.get("rotation", (0, 0, 0))) else "PartPose.offset(" + ", ".join(number(value) for value in part["pivot"]) + ")")
         declaration = f"PartDefinition {variable} = " if part["children"] else ""
@@ -514,7 +517,16 @@ public class {name} extends MobRenderer<{entity}, {entity}Model> {{
     return _finish(package, body, "fabric", extra)
 
 
+JAVA_KEYWORDS = frozenset((
+    "abstract assert boolean break byte case catch char class const continue default do double else enum extends final "
+    "finally float for goto if implements import instanceof int interface long native new package private protected public "
+    "return short static strictfp super switch synchronized this throw throws transient try void volatile while "
+    "true false null var yield record sealed permits").split())
+# Names model_class already uses inside createBodyLayer() and setupAnim(): a bone variable must not shadow them.
+MODEL_LOCALS = frozenset(("root", "mesh", "entity", "limbSwing", "limbSwingAmount", "ageInTicks", "netHeadYaw", "headPitch"))
+
+
 def _camel(name: str) -> str:
     head, *rest = name.split("_")
     value = head + "".join(part.capitalize() for part in rest)
-    return value + "Part" if value in {"root", "entity", "this", "super", "class", "new", "default", "switch", "case"} else value
+    return value + "Part" if value in JAVA_KEYWORDS or value in MODEL_LOCALS else value

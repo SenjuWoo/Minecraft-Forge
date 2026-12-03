@@ -6,11 +6,12 @@ sampled milliseconds spark stores per node.
 """
 from __future__ import annotations
 
-import gzip
 from pathlib import Path
 import struct
+import zlib
 
 MAX_PROFILE_BYTES = 256 * 1024 * 1024
+MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024
 
 
 def _varint(b: bytes, i: int) -> tuple[int, int]:
@@ -62,22 +63,32 @@ def _ints(wt: int, v) -> list[int]:
     return out
 
 
+def _new_node() -> dict:
+    return {"cls": "", "m": "", "t": 0.0, "kids": [], "refs": []}
+
+
 def _node(b: bytes) -> dict:
-    node = {"cls": "", "m": "", "t": 0.0, "kids": [], "refs": []}
-    for fn, wt, v in _fields(b):
-        if fn == 1 and wt == 1:
-            node["t"] += struct.unpack("<d", v)[0]
-        elif fn == 2:
-            node["kids"].append(_node(v))
-        elif fn == 3:
-            node["cls"] = v.decode("utf-8", "replace")
-        elif fn == 4:
-            node["m"] = v.decode("utf-8", "replace")
-        elif fn == 8:
-            node["t"] = node["t"] or sum(_doubles(wt, v))
-        elif fn == 9:
-            node["refs"] += _ints(wt, v)
-    return node
+    # Iterative: the nested format can be thousands of frames deep, past Python's recursion limit.
+    root = _new_node()
+    pending = [(b, root)]
+    while pending:
+        data, node = pending.pop()
+        for fn, wt, v in _fields(data):
+            if fn == 1 and wt == 1:
+                node["t"] += struct.unpack("<d", v)[0]
+            elif fn == 2:
+                child = _new_node()
+                node["kids"].append(child)
+                pending.append((v, child))
+            elif fn == 3:
+                node["cls"] = v.decode("utf-8", "replace")
+            elif fn == 4:
+                node["m"] = v.decode("utf-8", "replace")
+            elif fn == 8:
+                node["t"] = node["t"] or sum(_doubles(wt, v))
+            elif fn == 9:
+                node["refs"] += _ints(wt, v)
+    return root
 
 
 def _thread(b: bytes) -> dict:
@@ -98,12 +109,41 @@ def load(path: Path) -> dict:
     if path.stat().st_size > MAX_PROFILE_BYTES:
         raise ValueError(f"profile larger than {MAX_PROFILE_BYTES} bytes")
     raw = path.read_bytes()
-    if raw[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(raw)
     try:
-        return _load(raw)
-    except (IndexError, ValueError, struct.error, UnicodeError) as error:
+        if raw[:2] == b"\x1f\x8b":
+            raw = _gunzip(raw)
+        data = _load(raw)
+        # Every index into the flattened node list is checked here, where the file name is known.
+        for th in data["threads"]:
+            count, nodes, refs = len(th["flat"]), list(th["flat"]), list(th["refs"])
+            while nodes:
+                node = nodes.pop()
+                refs += node["refs"]
+                nodes += node["kids"]
+            for ref in refs:
+                if ref >= count:
+                    raise ValueError(f"thread {th['name']!r} refers to node {ref} of {count}")
+        return data
+    except (IndexError, ValueError, struct.error, UnicodeError, zlib.error, EOFError) as error:
         raise ValueError(f"not a readable spark profile ({type(error).__name__}: {error}): {path}") from None
+
+
+def _gunzip(raw: bytes) -> bytes:
+    """gzip.decompress with a ceiling on the output: a small file must not inflate into all of memory."""
+    stream = zlib.decompressobj(wbits=31)
+    out = bytearray()
+    data = raw
+    while not stream.eof:
+        chunk = stream.decompress(data, MAX_DECOMPRESSED_BYTES + 1 - len(out))
+        out += chunk
+        if len(out) > MAX_DECOMPRESSED_BYTES:
+            raise ValueError(f"profile decompresses past {MAX_DECOMPRESSED_BYTES} bytes")
+        data = stream.unconsumed_tail
+        if not chunk and not data:
+            break
+    if not stream.eof:
+        raise EOFError("compressed profile ends before the end-of-stream marker")
+    return bytes(out)
 
 
 def _load(raw: bytes) -> dict:

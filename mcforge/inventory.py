@@ -47,6 +47,9 @@ def _manifest(data: bytes) -> dict:
 def inspect_jar(path: Path, hash_file: bool = False) -> dict:
     """Inspect bounded metadata, never extract or execute an installed mod."""
     path = Path(path)
+    # Nothing at the path is a usage error; a file that exists but cannot be read (or a dangling link) is a result row.
+    if not path.exists() and not path.is_symlink():
+        raise ValueError(f"No such file: {path}")
     result = new_result(str(path), path.name)
     try:
         result["size_bytes"] = path.stat().st_size
@@ -120,9 +123,12 @@ def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
                     for dependency in declarations:
                         if not isinstance(dependency, dict):
                             raise ValueError("dependency must be a table")
+                        # NeoForge defaults a dependency without `type` to required; Forge's mods.toml uses `mandatory`.
+                        default = ("required" if dependency["mandatory"] else "optional") if "mandatory" in dependency else \
+                            "required" if name == "META-INF/neoforge.mods.toml" else None
                         result["dependencies"].append({
                             "owner": owner, "mod_id": dependency.get("modId"),
-                            "type": dependency.get("type", ("required" if dependency["mandatory"] else "optional") if "mandatory" in dependency else None),
+                            "type": dependency.get("type", default),
                             "version_range": dependency.get("versionRange"),
                             "side": dependency.get("side"), "ordering": dependency.get("ordering"),
                             **({"reason": str(dependency["reason"])[:400]} if dependency.get("reason") else {}),
@@ -240,6 +246,8 @@ def _crashes(instance: Path) -> list[dict]:
 def inventory(instance: Path, hash_files: bool = False) -> dict:
     """Inventory actual files, independently of potentially stale launcher listings."""
     instance = Path(instance)
+    if not instance.is_dir():
+        raise ValueError(f"No such instance folder: {instance}")
     from .launchers import describe, game_dir
     result = _instance_summary(instance) if (instance / "instance.json").is_file() else describe(instance)
     result["instance"] = result.pop("path")

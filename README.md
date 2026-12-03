@@ -57,7 +57,7 @@ cd Minecraft-Forge
 
 On Linux/macOS use `python -m mcforge ...` from this folder.
 
-`install` copies the toolkit to `%LOCALAPPDATA%\Minecraft-Tools\Minecraft-Forge` (or `~/.local/share/minecraft-forge`) with a launcher (`Minecraft-Forge.cmd` / `Minecraft-Forge`) that runs from any folder; relative paths mean the folder you run it in. Update with `install --force` from a newer copy: the previous install becomes a `Minecraft-Forge.bak-<time>` folder beside it (listed as `backups` in the result; delete the ones you no longer want) and its `local/` cache moves into the new install. To remove it, delete the install folder, its `.bak-*` siblings and, if no other copy uses them, `Minecraft-Tools\jdks`. Nothing else was changed on the machine.
+`install` copies the toolkit to `%LOCALAPPDATA%\Minecraft-Tools\Minecraft-Forge` (or `~/.local/share/minecraft-forge`) with a launcher (`Minecraft-Forge.cmd` / `Minecraft-Forge`) that runs from any folder; relative paths mean the folder you run it in. Update with `install --force` from a newer copy: the previous install becomes a `Minecraft-Forge.bak-<time>` folder beside it and its `local/` cache moves into the new install. One rollback is kept (`install --force --keep-backups N` for more); older ones are removed and listed as `removed_backups`. To remove it, delete the install folder, its `.bak-*` siblings and, if no other copy uses them, `Minecraft-Tools\jdks`. Nothing else was changed on the machine.
 
 First builds download Minecraft, the loader and libraries into your shared Gradle cache (`GRADLE_USER_HOME`, else `~/.gradle`) and can take several minutes and gigabytes; later builds, and other Gradle projects, reuse them. `MCFORGE_GRADLE_ISOLATED=1` keeps a private cache in `local/gradle/` instead (used by CI); `MCFORGE_GRADLE_HOME=DIR` names another folder.
 
@@ -128,9 +128,9 @@ Generated art is original and procedural (standard-library PNG writer): no downl
 
 ## Commands
 
-`doctor` `targets` `instances` `inventory` `links` `preflight` `lag` `study` `packcompat` `jar` `init` `quickstart` `add` `asset` `bbmodel` `preview` `model-check` `voxel` `ground` `audio-check` `devshots` `devlog` `kit` `pipeline` `tests` `libs` `pack` `plan` `capabilities` `gradle` `verify` `deploy` `sources` `search` `updates` `setup-java` `install` `self-test` `guide`.
+`doctor` `targets` `instances` `inventory` `links` `preflight` `lag` `study` `packcompat` `jar` `init` `quickstart` `add` `asset` `bbmodel` `preview` `model-check` `voxel` `ground` `audio-check` `texture-check` `devshots` `devlog` `kit` `pipeline` `tests` `libs` `pack` `plan` `capabilities` `gradle` `verify` `deploy` `sources` `search` `updates` `setup-java` `install` `self-test` `guide`.
 
-`capabilities` prints all of them with every option as JSON. Every metadata command emits JSON and a stable exit code: 0 success, 1 the command ran and found problems (`doctor` not ready, `model-check` z-fighting, `audio-check` or `devlog` problems, `jar`/`inventory` errors, `links` broken references between mods or classes too new for the instance's Java), 2 the command could not run (one JSON `{"error": ...}` line on stderr). Gradle output goes to a log under `PROJECT/build/mcforge/logs/` with a bounded failure tail on stderr; `MCFORGE_INFO=off` hides progress lines.
+`capabilities` prints all of them with every option as JSON. Every metadata command emits JSON and a stable exit code: 0 success, 1 the command ran and found problems (`doctor` not ready, `model-check` z-fighting, `audio-check` or `devlog` problems, `jar`/`inventory` errors, `links` broken references between mods or classes too new for the instance's Java), 2 the command could not run (one JSON `{"error": ...}` line on stderr). A wrong call answers with the right one: the usage error carries `usage`, `did_you_mean`, `choices` and a working `example`. A failed `verify` or `self-test` ends with a `failures` list (`check`, `file`, `cause`); `doctor` splits its `checks` by cause and gives each failure its `fix`. `--json` is accepted wherever JSON is printed. Gradle output goes to a log under `PROJECT/build/mcforge/logs/` with a bounded failure tail on stderr; progress lines appear on a terminal or with `MCFORGE_INFO=on`, never in a captured run.
 
 Guides ship with the tool, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mobs|worldgen|api|backport|assets|audio|libraries|launchers|packs|performance|tools|testing` (the same files are in [docs/](docs/)).
 
@@ -161,9 +161,12 @@ Project targets are locked (game, loader, Java, Gradle distribution and checksum
 ## Development checks
 
 ```powershell
+python -m mcforge self-test --quick
 python -m mcforge self-test
 python scripts/package.py
 python scripts/verify_package.py
 ```
+
+`self-test --quick` (seconds) is the loop while editing; the full run is the gate. `package.py` ships tracked files only, builds the archive twice and writes `dist/Minecraft-Forge-<version>.zip` with its `.sha256` and `.receipt.json` (commit, file count, size); the same commit gives the same bytes on Windows and Linux.
 
 See [CHANGELOG](CHANGELOG.md), [roadmap](docs/ROADMAP.md), [contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [security](SECURITY.md) and [third-party notices](THIRD-PARTY.md). MIT licence, see [LICENSE](LICENSE).

@@ -93,6 +93,11 @@ def select_target(loader: str | None = None, minecraft: str | None = None, targe
         if target_id not in data["targets"]:
             raise ValueError(f"Unknown target {target_id}; bundled: {', '.join(sorted(data['targets']))}")
         chosen = target_id
+        named = data["targets"][chosen]
+        # --target used to win silently over a contradicting --loader / --minecraft.
+        if (loader and loader.lower() != named["loader"]) or (minecraft and minecraft != named["minecraft"]):
+            raise ValueError(f"--target {target_id} is {named['loader']} {named['minecraft']}, which contradicts "
+                             f"--loader {loader or named['loader']} --minecraft {minecraft or named['minecraft']}; pass one or the other")
     elif loader is None and minecraft is None:
         chosen = data["default"]
     else:
@@ -212,6 +217,9 @@ def resolve_remote(loader: str, minecraft: str, loader_version: str | None = Non
     cache = _root() / "local/templates"
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / record["archive"]
-    if not path.is_file():
-        path.write_bytes(raw)
+    # Rewrite a damaged cache file (the name comes from the hash, so a truncated copy could never be repaired).
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != record["sha256"]:
+        temporary = path.with_name(path.name + ".part")
+        temporary.write_bytes(raw)
+        temporary.replace(path)
     return verify_template(record)

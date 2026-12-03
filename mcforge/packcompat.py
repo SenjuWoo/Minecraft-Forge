@@ -52,7 +52,10 @@ class _Source:
         if self.path.is_file():
             if self.path.stat().st_size > MAX_PACK_BYTES:
                 raise ValueError("Pack exceeds 1 GiB inspection limit")
-            self.zip = zipfile.ZipFile(self.path)
+            try:
+                self.zip = zipfile.ZipFile(self.path)
+            except zipfile.BadZipFile as error:
+                raise ValueError(f"{self.path}: {error}") from None
             infos = self.zip.infolist()
             if len(infos) > MAX_ENTRIES:
                 raise ValueError("Pack has too many entries")
@@ -94,6 +97,8 @@ def _in_range(value, target: tuple[int, int]) -> bool | None:
         if isinstance(bound, int):
             return (bound, 0)
         return None
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], int):
+        value = value[0]  # [34]: that one format, like a plain 34
     if isinstance(value, dict):
         low, high = key(value.get("min_inclusive")), key(value.get("max_inclusive"))
     elif isinstance(value, list) and len(value) == 2 and all(isinstance(part, int) for part in value):
@@ -265,8 +270,16 @@ def build(pack: Path, minecraft: str, *, out: Path | None = None, instance: Path
     compat_name = f"{stem}-compat"
     game = None
     if instance is not None:
-        from .launchers import game_dir
-        game = game_dir(Path(instance))
+        from .launchers import describe, game_dir
+        instance = Path(instance)
+        if not instance.is_dir():
+            raise ValueError(f"Instance not found: {instance}")
+        game = game_dir(instance)
+        # Never create a game folder: it must hold mods/, launcher metadata, or a file only a real game folder has.
+        if not ((game / "mods").is_dir() or describe(instance)["launcher"] != "unknown"
+                or (game / "options.txt").is_file() or (game / "launcher_profiles.json").is_file()):
+            raise ValueError(f"Not a launcher instance (no mods folder, launcher metadata, options.txt or "
+                             f"launcher_profiles.json): {instance}")
         destination = game / "resourcepacks" / compat_name
     else:
         destination = Path(os.path.abspath(out))
@@ -316,14 +329,21 @@ def build(pack: Path, minecraft: str, *, out: Path | None = None, instance: Path
                 outputs[relative] = model
         blockstates = []
         for jar_path in mod_jars or []:
-            jars.append((Path(jar_path).name, zipfile.ZipFile(jar_path)))
+            try:
+                jars.append((Path(jar_path).name, zipfile.ZipFile(jar_path)))
+            except (OSError, zipfile.BadZipFile) as error:
+                raise ValueError(f"--mod-jar {jar_path}: {error}") from None
         if jars:
             for relative, name in sorted(effective.items()):
                 if not BLOCKSTATE.fullmatch(relative):
                     continue
                 for label, jar in jars:
                     try:
-                        mine = json.loads(jar.read(relative).decode("utf-8-sig"))
+                        info = jar.getinfo(relative)
+                        if info.file_size > MAX_ENTRY_BYTES:
+                            raise ValueError(f"{label}: {relative} exceeds the inspection limit")
+                        with jar.open(info) as stream:
+                            mine = json.loads(stream.read(MAX_ENTRY_BYTES + 1)[:MAX_ENTRY_BYTES].decode("utf-8-sig"))
                     except KeyError:
                         continue
                     except (ValueError, UnicodeDecodeError):

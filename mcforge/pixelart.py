@@ -133,13 +133,29 @@ def _read_png(data: bytes) -> Image:
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
     if depth != 8 or interlace or channels is None or width * height > 4096 * 4096:
         raise ValueError("Unsupported PNG: need 8-bit, non-interlaced, at most 4096x4096")
-    raw = zlib.decompress(b"".join(chunks))
+    if not width or not height:
+        raise ValueError("PNG has a zero width or height")
     stride = width * channels
+    expected = height * (1 + stride)
+    # Inflate at most one byte past what the header's dimensions need: a small file cannot expand into gigabytes.
+    raw = zlib.decompressobj().decompress(b"".join(chunks), expected + 1)
+    if len(raw) > expected:
+        raise ValueError(f"PNG image data is larger than its {width}x{height} header allows")
+    if len(raw) < expected:
+        raise ValueError("PNG data is truncated or corrupt (the image data ends early)")
+    # tRNS for grey and RGB names one 16-bit sample value per channel that is fully transparent.
+    key = None
+    if transparency and colour == 0 and len(transparency) >= 2:
+        key = bytes((transparency[1],)) if transparency[0] == 0 else None
+    elif transparency and colour == 2 and len(transparency) >= 6:
+        key = bytes(transparency[1::2][:3]) if not any(transparency[0:6:2]) else None
     previous = bytearray(stride)
     image: Image = []
     offset = 0
     for _ in range(height):
         kind = raw[offset]
+        if kind > 4:
+            raise ValueError(f"PNG row uses filter type {kind}; only 0-4 exist")
         line = bytearray(raw[offset + 1:offset + 1 + stride])
         offset += 1 + stride
         for index in range(stride):
@@ -163,15 +179,17 @@ def _read_png(data: bytes) -> Image:
             if colour == 6:
                 row += pixel
             elif colour == 2:
-                row += pixel + b"\xff"
+                row += pixel + (b"\x00" if pixel == key else b"\xff")
             elif colour == 0:
-                row += bytes((pixel[0], pixel[0], pixel[0], 255))
+                row += bytes((pixel[0], pixel[0], pixel[0], 0 if pixel == key else 255))
             elif colour == 4:
                 row += bytes((pixel[0], pixel[0], pixel[0], pixel[1]))
             else:
                 index = pixel[0]
+                if palette is None or index * 3 + 3 > len(palette):
+                    raise ValueError(f"PNG pixel uses palette index {index}, but the palette has {len(palette or b'') // 3} entries")
                 alpha = transparency[index] if transparency and index < len(transparency) else 255
-                row += (palette or b"\x00" * 768)[index * 3:index * 3 + 3] + bytes((alpha,))
+                row += palette[index * 3:index * 3 + 3] + bytes((alpha,))
         image.append(row)
     return image
 

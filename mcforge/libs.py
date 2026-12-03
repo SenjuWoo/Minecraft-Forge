@@ -146,10 +146,16 @@ def add(project: Path, slug: str, version: str | None = None) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", resolved["maven"].rsplit(":", 1)[1]):
         raise ValueError("Version contains characters that are not safe in a Gradle coordinate")
     path = project / "build.gradle"
-    text = path.read_text(encoding="utf-8-sig")
+    raw = path.read_bytes()
+    # The user's file keeps its line endings and BOM; the write is a replace, never a half-written build script.
+    bom, crlf = raw.startswith(b"\xef\xbb\xbf"), b"\r\n" in raw
+    text = raw.decode("utf-8-sig").replace("\r\n", "\n")
     pattern = re.compile(r"\n// mcforge libs: " + re.escape(slug) + r" .*?// end mcforge libs: " + re.escape(slug) + r"\n", re.S)
     text = pattern.sub("", text)
-    path.write_text(text.rstrip("\n") + "\n" + snippet(family, project, resolved["maven"], slug), encoding="utf-8", newline="\n")
+    text = text.rstrip("\n") + "\n" + snippet(family, project, resolved["maven"], slug)
+    temporary = path.with_name(path.name + ".mcforge.tmp")
+    temporary.write_bytes((b"\xef\xbb\xbf" if bom else b"") + (text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+    temporary.replace(path)
     required = [item.get("slug") or item["project_id"] for item in resolved["dependencies"] if item["type"] == "required"]
     return resolved | {"project": str(project), "written": str(path), "required_dependencies": required,
                        "next": ("Declare the dependency in your mod metadata (mods.toml / fabric.mod.json) with the library's mod id, "

@@ -9,6 +9,7 @@ is replaced by `--force`; the scene script belongs to the project and is kept.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 
@@ -22,12 +23,31 @@ SUBJECT = re.compile(r"[a-z0-9_.-]+:[a-z0-9_./-]+")
 
 
 def default_subject(project: Path, mod_id: str) -> str:
+    """The subject recorded by the last devshots run, else the project's first mob (add mob, then kit geomob), else a pig."""
+    lock_path = project / "mcforge-project.json"
+    lock = read_json(lock_path) if lock_path.is_file() else {}
+    recorded = (lock.get("devshots") or {}).get("subject") if isinstance(lock.get("devshots"), dict) else None
+    if isinstance(recorded, str) and SUBJECT.fullmatch(recorded):
+        return recorded
     manifest = project / "mcforge-content.json"
     if manifest.is_file():
         for key in sorted(read_json(manifest).get("content", {})):
             if key.startswith("mob:"):
                 return f"{mod_id}:{key[4:]}"
+    for key in sorted(lock.get("kits") or {}):
+        if key.startswith("geomob:"):
+            return f"{mod_id}:{key[len('geomob:'):]}"
     return "minecraft:pig"
+
+
+def _write_lock(path: Path, lock: dict):
+    """Replace the project lock in one step: a temp file in the same folder, then os.replace (same text mode as before)."""
+    temp = path.with_name(path.name + ".tmp")
+    try:
+        temp.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def gradle_block(subject: str) -> str:
@@ -85,7 +105,7 @@ def add_devshots(project: Path, subject: str | None = None, *, force: bool = Fal
         text = text.rstrip("\n") + "\n\n" + block
     build.write_text(text, encoding="utf-8", newline="\n")
     lock["devshots"] = {"subject": subject}
-    lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    _write_lock(lock_path, lock)
     return {"project": str(project), "driver": str(target), "scenes": str(scenes), "scenes_written": scenes_written,
             "subject": subject, "run": "runDevShots",
             "screenshots": str(project / "run-devshots" / "screenshots"),

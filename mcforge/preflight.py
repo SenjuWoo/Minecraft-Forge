@@ -33,7 +33,7 @@ MAX_ERRORS = 100
 SAME_LAUNCH_SECONDS = 30
 RUNNING_SECONDS = 120  # a log this fresh with no verdict: the game is still open
 BLOCKING_DEPENDENCIES = ("missing", "outside_range", "incompatible")
-FABRIC_PLATFORM = {"minecraft", "java", "fabricloader", "fabric", "quilt_loader"}
+FABRIC_PLATFORM = {"minecraft", "java", "fabricloader", "quilt_loader"}  # "fabric" is a mod: Fabric API provides it
 
 MIXIN = "Lorg/spongepowered/asm/mixin/"
 INJECTION = MIXIN + "injection/"
@@ -82,7 +82,7 @@ def _parse_version(version: str) -> list:
             current.append(child)
             current = child
             stack.append(child)
-        elif char.isdigit():
+        elif char.isascii() and char.isdigit():  # int() rejects superscript and other Unicode digits
             if not digit and index > start:
                 current.append(item(False, text[start:index], True))
                 start = index
@@ -242,6 +242,17 @@ class _Scan:
         except READ_ERRORS as error:
             self.unread(label, error)
             return
+        # The archive opened but a metadata file did not parse: what it declares was not checked. Errors in metadata the
+        # loader skips (fabric.mod.json beside a mods.toml) are read errors only, not a row.
+        for text in meta["errors"]:
+            self.error(f"{label}: {text}")
+        if meta["errors"]:
+            skipped = [name for name in meta["metadata"] if name.endswith(".json") or name == "META-INF/mods.toml"] \
+                if "META-INF/neoforge.mods.toml" in meta["metadata"] else \
+                [name for name in meta["metadata"] if name.endswith(".json")] if "META-INF/mods.toml" in meta["metadata"] else []
+            relevant = [text for text in meta["errors"] if not any(text.startswith(name + ":") for name in skipped)]
+            if relevant:
+                self.unreadable_rows.append({"file": label, "error": "; ".join(relevant)[:300]})
         # A nested mods.toml with version ${file.jarVersion} and no manifest version: the parent's jarjar metadata.json
         # names the artifact version FML resolves it to.
         for mod in meta["mods"]:
@@ -293,7 +304,10 @@ class _Scan:
         self.config_data.setdefault(config, data)
         package = str(data.get("package") or "").replace(".", "/").strip("/")
         lists = ["mixins", "client" if self.side == "client" else "server"]
-        names = [name for key in lists for name in (data.get(key) or []) if isinstance(name, str)]
+        for key in lists:
+            if data.get(key) is not None and not isinstance(data[key], list):
+                self.error(f"{record['label']}: {config}: \"{key}\" is not a list")
+        names = [name for key in lists if isinstance(data.get(key), list) for name in data[key] if isinstance(name, str)]
         # priority and default_require are filled by resolve() once every config (and so every parent) is known
         settings = {"mod_id": mod_id, "file": record["label"], "config": config, "plugin": data.get("plugin"),
                     "default_require": 0, "priority": 1000}
@@ -327,6 +341,9 @@ class _Scan:
             self.error(f"{record['label']}: {config}: refmap {name}: {error}")
             return None
         mappings = refmap.get("mappings") if isinstance(refmap, dict) else None
+        if mappings is not None and not isinstance(mappings, dict):
+            self.error(f"{record['label']}: {config}: refmap {name}: \"mappings\" is not an object")
+            mappings = None
         values = [value for table in (mappings or {}).values() if isinstance(table, dict) for value in table.values() if isinstance(value, str)]
         foreign = [value for value in values if _INTERMEDIARY.search(value)]
         environments = list((refmap.get("data") or {}).keys()) if isinstance(refmap, dict) and isinstance(refmap.get("data"), dict) else []
@@ -817,7 +834,8 @@ def _row(kind, severity, guarded, target, method, at, a, b, loser, note) -> dict
 
 # ---------------------------------------------------------------- C. last launch
 
-_PREFIX = re.compile(r"\[[^\]]*\] \[[^\]]*\] \[STDERR/?\]: \[[^\]]*\]: |^\s*\[[^\]]*\]\s*\[[^\]]*\]\s*(?:\[[^\]]*\]\s*)?:\s*")
+# The unanchored STDERR alternative excludes "[" inside brackets: with [^\]]* a long run of "[" made it quadratic.
+_PREFIX = re.compile(r"\[[^\[\]]*\] \[[^\[\]]*\] \[STDERR/?\]: \[[^\[\]]*\]: |^\s*\[[^\]]*\]\s*\[[^\]]*\]\s*(?:\[[^\]]*\]\s*)?:\s*")
 _CRITICAL = re.compile(r"Critical injection failure: \w+ ([\w$<>]+)(\([^)\s]*\)\S*)? in ([\w.$/-]+?):([\w.$]+) from mod ([\w.-]+)")
 _CONFLICT = re.compile(r"@Redirect conflict\. Skipping ([\w.$/-]+?):([\w.$]+) from mod ([\w.-]+)->@Redirect::([\w$<>]+)(\S*)"
                        r".*?already redirected by ([\w.$/-]+?):([\w.$]+) from mod ([\w.-]+)->@Redirect::([\w$<>]+)")
@@ -1088,11 +1106,38 @@ def last_launch(game_dir) -> dict | None:
         hs = max(game.glob("hs_err_pid*.log"), key=lambda path: path.stat().st_mtime, default=None)
     except OSError:
         hs = None
+    # A file that cannot be read (a folder named like a report, a locked file) is skipped with a note, before the
+    # newest-evidence choice, so it neither wins that choice nor aborts the run.
+    skipped = []
+    report = report_text = None
+    for path in list(reports):
+        try:
+            report_text = _read_head(path, MAX_REPORT_BYTES)
+        except OSError as error:
+            skipped.append(f"{path.name}: {error}")
+            reports.remove(path)
+            continue
+        report = path
+        break
+    hs_verdict = None
+    if hs is not None:
+        try:
+            hs_verdict = _jvm_crash(hs)
+        except OSError as error:
+            skipped.append(f"{hs.name}: {error}")
+            hs = None
+    log_text = ""
+    if log is not None:
+        try:
+            log_text = _read_tail(log)
+        except OSError as error:
+            skipped.append(f"logs/latest.log: {error}")
+            log = None
     if not reports and log is None and hs is None:
-        return None
+        return None if not skipped else {"kind": "unknown", "source_file": None, "time": None, "stale_reports": [], "mods": [],
+                                         "lines": [], "skipped": skipped, "next": NEXT["unknown"]}
     log_time, hs_time = _mtime(log), _mtime(hs)
-    report, report_time = (reports[0], _mtime(reports[0])) if reports else (None, None)
-    log_text = _read_tail(log) if log else ""
+    report_time = _mtime(report)
 
     def same_launch(path, when):
         return log_time is not None and when is not None and (path.name in log_text or abs(log_time - when) <= SAME_LAUNCH_SECONDS)
@@ -1100,9 +1145,9 @@ def last_launch(game_dir) -> dict | None:
     newest = max(time_ for time_ in (log_time, hs_time, report_time) if time_ is not None)
     verdict, source, when = None, None, None
     if hs is not None and hs_time == newest and not (log_time and log_time > hs_time + SAME_LAUNCH_SECONDS):
-        verdict, source, when = _jvm_crash(hs), hs, hs_time
+        verdict, source, when = hs_verdict, hs, hs_time
     elif report is not None and (log is None or report_time >= log_time or same_launch(report, report_time)):
-        verdict = classify(_read_head(report, MAX_REPORT_BYTES)) or {"kind": "exception", "mods": [], "lines": []}
+        verdict = classify(report_text) or {"kind": "exception", "mods": [], "lines": []}
         source, when = report, report_time
         if verdict["kind"] == "exception" and log_text:
             # A generic report of the same launch: the log may name the mixin or member behind it.
@@ -1114,7 +1159,10 @@ def last_launch(game_dir) -> dict | None:
         if verdict is None:
             debug = game / "logs" / "debug.log"
             if debug.is_file():
-                verdict = classify(_read_tail(debug))
+                try:
+                    verdict = classify(_read_tail(debug))
+                except OSError as error:
+                    skipped.append(f"logs/debug.log: {error}")
                 if verdict is not None:
                     source = debug
         if verdict is None:
@@ -1128,6 +1176,8 @@ def last_launch(game_dir) -> dict | None:
         shown = str(source)
     result = {"kind": kind, "source_file": shown, "time": _stamp(when) if when else None, "stale_reports": stale}
     result.update({key: value for key, value in verdict.items() if key != "kind"})
+    if skipped:
+        result["skipped"] = skipped
     result["next"] = verdict.get("next") or NEXT[kind]
     if kind == "unknown":
         # A log written moments ago (debug.log keeps ticking at the title screen) means the game is still open.
@@ -1375,7 +1425,9 @@ def _last_launch_lines(result: dict) -> list[str]:
             (f" in {last['frame_mod']}" if last.get("frame_mod") else "") + (f" ({last['root']})" if last.get("root") else "")
     elif last["kind"] == "exception":
         what += f": {last.get('description') or last.get('root') or ''}"
-    lines = [f"last launch: {what.strip()}  [{last['source_file']}, {last['time']}]"]
+    lines = [f"last launch: {what.strip()}" + (f"  [{last['source_file']}, {last['time']}]" if last.get("source_file") else "")]
+    if last.get("skipped"):
+        lines.append(f"  skipped (unreadable): {'; '.join(last['skipped'][:5])}")
     if last.get("stale_reports"):
         lines.append(f"  stale crash reports (earlier launches, not this failure): {', '.join(last['stale_reports'][:5])}"
                      + (f" +{len(last['stale_reports']) - 5} more" if len(last["stale_reports"]) > 5 else ""))
@@ -1422,6 +1474,7 @@ def summary_lines(result: dict, full: bool = False) -> list[str]:
                      f"{links['checked_refs']} cross-jar references; unresolved {links['unresolved']}"
                      f"{f' ({reasons})' if reasons else ''}; read errors {len(links['errors'])}; "
                      f"java {links['java']} ({links.get('java_source', '--java')}); {links['seconds']} s")
+        lines.extend(f"    read error: {_cut(text)}" for text in links["errors"][:SAMPLE_ROWS])
     unreadable = result.get("unreadable") or []
     if unreadable:
         lines.append(f"unreadable: {len(unreadable)} JARs not checked (open each one; the loader may refuse it as well)")
@@ -1429,6 +1482,10 @@ def summary_lines(result: dict, full: bool = False) -> list[str]:
         lines.extend(f"  {row['file']}: {_cut(row['error'])}" for row in shown)
         if len(unreadable) > len(shown):
             lines.append(f"  (+{len(unreadable) - len(shown)} more: --all)")
+    errors = result.get("errors") or []
+    if errors:
+        lines.append(f"read errors: {result['read_errors']} (first {min(SAMPLE_ROWS, len(errors))}; the JSON output lists up to {MAX_ERRORS})")
+        lines.extend(f"  {_cut(text)}" for text in errors[:SAMPLE_ROWS])
     hard_rows, soft_rows = _partition(result)
     stats = (f"{result['jars']} jars (+{result['nested_jars']} nested), read errors {result['read_errors']}, "
              f"{result['seconds']['total']} s")

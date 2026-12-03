@@ -40,7 +40,8 @@ class GradleRunnerTests(unittest.TestCase):
         with patch("mcforge.project.inspect_project", return_value=self.info), \
                 patch.object(workbench, "select_java", return_value=self.root / "jdk"), \
                 patch.object(workbench.subprocess, "Popen", side_effect=child), \
-                contextlib.redirect_stderr(stderr):
+                patch.dict(os.environ, {"MCFORGE_INFO": "on"}),                 contextlib.redirect_stderr(stderr):
+            # MCFORGE_INFO=on: progress lines reach a captured stderr only on request (a terminal gets them anyway).
             result = workbench.run_gradle(self.root, ["tasks"], options=options, log_path=log)
         return result, commands, stderr.getvalue()
 

@@ -46,7 +46,7 @@ class Cli040Tests(unittest.TestCase):
             code, output, _ = self.invoke(["install", "--root", "target", "--force"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output)["root"], "target")
-        installer.assert_called_once_with(Path("target"), True)
+        installer.assert_called_once_with(Path("target"), True, 1)
 
 
 if __name__ == "__main__":

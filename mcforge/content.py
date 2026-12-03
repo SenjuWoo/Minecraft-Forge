@@ -340,7 +340,7 @@ def _fabric_entrypoints(project: Path, entrypoints: dict[str, list[str]]) -> lis
                 added.append(f"{side}: {name}")
     if added:
         indent = "\t" if "\n\t" in text else 2
-        path.write_text(json.dumps(data, indent=indent) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(json.dumps(data, indent=indent, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     return added
 
 
@@ -351,7 +351,11 @@ def _record(project: Path, kind: str, name: str, style: str, writer: Writer, sta
         manifest = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(manifest, dict) or not isinstance(manifest.get("content"), dict):
             raise ValueError("Existing content manifest must contain a JSON object")
-    hashes = {relative: hashlib.sha256((project / relative).read_bytes()).hexdigest() for relative in writer.created}
+    # A rerun creates only what is missing: the hashes of files written by earlier runs stay, so an unedited file
+    # is still recognised as generated.
+    previous = manifest["content"].get(f"{kind}:{name}")
+    hashes = dict(previous.get("files") or {}) if isinstance(previous, dict) and isinstance(previous.get("files"), dict) else {}
+    hashes.update({relative: _sha256(project / relative) for relative in writer.created})
     manifest["toolkit_version"] = __version__
     manifest["content"][f"{kind}:{name}"] = {"style": style, "java": status["status"], "files": hashes, "skipped": writer.skipped}
     path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
@@ -381,18 +385,20 @@ def import_bbmodel(project: Path, source: Path, *, block: str | None = None, ent
     parsed = shapes.read_bbmodel(json.loads(source.read_text(encoding="utf-8-sig")))
     lock = json.loads((project / "mcforge-project.json").read_text(encoding="utf-8-sig"))
     mod_id, package = lock["mod_id"], lock["package"]
-    if not parsed["textures"]:
-        raise ValueError("The Blockbench project embeds no texture; in Blockbench, save the texture into the project first")
-    texture = parsed["textures"][0]["png"]
-    pixelart.read_png(texture)
+    manifest_path = project / "mcforge-content.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig")) if manifest_path.is_file() else {"content": {}}
     from . import preview
     if block:
         model = shapes.bbmodel_to_block_model(parsed, f"{mod_id}:block/{name}")
+        texture = shapes.block_texture(parsed)
+        pixelart.read_png(texture)
         writer = Writer(project, mod_id, True)
         layout = facts(lock["minecraft"])["layout"]
-        writer.asset(f"textures/block/{name}.png", texture)
-        writer.asset(f"models/block/{name}.json", _json(model))
+        assets = f"src/main/resources/assets/{mod_id}"
+        skipped = _write_unless_edited(writer, manifest, force,
+                                       [(f"{assets}/textures/block/{name}.png", texture), (f"{assets}/models/block/{name}.json", _json(model))])
         writer.flush()
+        _remember(project, manifest_path, manifest, f"block:{name}", writer.created)
         optional = Writer(project, mod_id, False)
         from .project import project_family
         optional.optional_tags = javagen.kit_for(lock.get("family") or project_family(project), lock["minecraft"]) is None
@@ -401,10 +407,18 @@ def import_bbmodel(project: Path, source: Path, *, block: str | None = None, ent
         optional.flush()
         rendered = preview.preview_block_model(project, mod_id, project / f"src/main/resources/assets/{mod_id}/models/block/{name}.json",
                                                project / "build/mcforge/previews" / f"{name}.png")
-        return {"project": str(project), "block": name, "elements": len(model["elements"]), "created": writer.created + optional.created,
-                "kept": optional.skipped, "preview": rendered["preview"],
-                "next": "A block with this shape still needs a Block registered in Java (add furniture shows the pattern); then verify PROJECT"}
-    rig = shapes.bbmodel_to_rig(parsed)
+        result = {"project": str(project), "block": name, "elements": len(model["elements"]), "created": writer.created + optional.created,
+                  "kept": optional.skipped, "skipped": skipped, "preview": rendered["preview"],
+                  "next": "A block with this shape still needs a Block registered in Java (add furniture shows the pattern); then verify PROJECT"}
+        if skipped:
+            result["warning"] = _EDITED_WARNING
+        return result
+    rig = shapes.bbmodel_to_rig(parsed, java=True)
+    if not parsed["textures"]:
+        raise ValueError("The Blockbench project embeds no texture; in Blockbench, save the texture into the project first")
+    texture = parsed["textures"][0]["png"]
+    pixelart.read_png(texture)
+    texture_path = f"src/main/resources/assets/{mod_id}/textures/entity/{name}.png"
     for part in shapes.walk_parts(rig["parts"]):
         part["role"] = _role(part["name"])
     from .project import project_family
@@ -419,31 +433,73 @@ def import_bbmodel(project: Path, source: Path, *, block: str | None = None, ent
     rendered = preview.preview_rig(rig, pixelart.read_png(texture), output)["preview"]
     if not kit:
         writer = Writer(project, mod_id, True)
-        writer.asset(f"textures/entity/{name}.png", texture)
+        skipped = _write_unless_edited(writer, manifest, force, [(texture_path, texture)])
         writer.flush()
-        return {"project": str(project), "entity": name, "bones": sum(1 for _ in shapes.walk_parts(rig["parts"])), "created": writer.created,
-                "java": "not_generated", "preview": rendered,
-                "next": f"No Java kit for {family} on Minecraft {lock['minecraft']}: export the model class from Blockbench or write it (guide content)"}
+        _remember(project, manifest_path, manifest, f"mob:{name}", writer.created)
+        result = {"project": str(project), "entity": name, "bones": sum(1 for _ in shapes.walk_parts(rig["parts"])), "created": writer.created,
+                  "skipped": skipped, "java": "not_generated", "preview": rendered,
+                  "next": f"No Java kit for {family} on Minecraft {lock['minecraft']}: export the model class from Blockbench or write it (guide content)"}
+        if skipped:
+            result["warning"] = _EDITED_WARNING
+        return result
     if not entity_path.is_file():
         result = add_content(project, "mob", name, force=force, rig_override=(rig, texture))
         result["imported_from"] = str(source)
         return result
-    manifest_path = project / "mcforge-content.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig")) if manifest_path.is_file() else {"content": {}}
     relative = model_path.relative_to(project).as_posix()
-    recorded = manifest.get("content", {}).get(f"mob:{name}", {}).get("files", {}).get(relative)
-    if model_path.is_file() and not force and recorded != hashlib.sha256(model_path.read_bytes()).hexdigest():
+    if not force and _hand_edited(project, manifest, relative):
         raise ValueError(f"{relative} was edited since it was generated; pass --force to replace it with the Blockbench model")
     extra = {cls + "Entity": f"{content_package}.{cls}Entity"}
     era = kit[1]
     source_text = javagen.model_class(era, content_package + ".client", cls + "EntityModel", cls + "Entity", mod_id, name, rig, extra)
     writer = Writer(project, mod_id, True)
     writer.raw(relative, source_text.encode("utf-8"))
-    writer.asset(f"textures/entity/{name}.png", texture)
+    skipped = _write_unless_edited(writer, manifest, force, [(texture_path, texture)])
     writer.flush()
-    entry = manifest.setdefault("content", {}).setdefault(f"mob:{name}", {"files": {}})
-    for created in writer.created:
-        entry.setdefault("files", {})[created] = hashlib.sha256((project / created).read_bytes()).hexdigest()
+    _remember(project, manifest_path, manifest, f"mob:{name}", writer.created)
+    result = {"project": str(project), "entity": name, "bones": sum(1 for _ in shapes.walk_parts(rig["parts"])), "created": writer.created,
+              "skipped": skipped, "java": "model class replaced", "preview": rendered, "next": "verify PROJECT --load"}
+    if skipped:
+        result["warning"] = _EDITED_WARNING
+    return result
+
+
+_EDITED_WARNING = "files listed in skipped were edited since they were written and are kept; pass --force to replace them"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _hand_edited(project: Path, manifest: dict, relative: str) -> bool:
+    """True when the file exists and matches no hash the toolkit recorded for it (or none is recorded).
+
+    Any content entry counts, not only the one being imported: `add furniture X` records the block model under furniture:X, and
+    importing its Blockbench project with --block X replaces that model when it is still untouched.
+    """
+    path = project / relative
+    if not path.is_file():
+        return False
+    recorded = {(entry.get("files") or {}).get(relative) for entry in (manifest.get("content") or {}).values() if isinstance(entry, dict)}
+    return _sha256(path) not in recorded
+
+
+def _write_unless_edited(writer: Writer, manifest: dict, force: bool, files: list[tuple[str, bytes]]) -> list[str]:
+    """Queue each file on the (force) writer unless it was edited by hand; returns the kept ones."""
+    skipped = []
+    for relative, data in files:
+        if not force and _hand_edited(writer.project, manifest, relative):
+            skipped.append(relative)
+        else:
+            writer.raw(relative, data)
+    return skipped
+
+
+def _remember(project: Path, manifest_path: Path, manifest: dict, key: str, created: list[str]):
+    """Record the hashes of the files just written under the content entry, keeping the entry's other files."""
+    if not created:
+        return
+    entry = manifest.setdefault("content", {}).setdefault(key, {"files": {}})
+    for relative in created:
+        entry.setdefault("files", {})[relative] = _sha256(project / relative)
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-    return {"project": str(project), "entity": name, "bones": sum(1 for _ in shapes.walk_parts(rig["parts"])), "created": writer.created,
-            "java": "model class replaced", "preview": rendered, "next": "verify PROJECT --load"}

@@ -67,11 +67,12 @@ class NoExamplesTests(Temp):
         result = init_project(path, "horse", "dev.example.horse", "Horse", with_tests=True, examples=False)
         testing = path / "src/gameTest/java/dev/example/horse/testing"
         self.assertEqual(sorted(p.name for p in testing.iterdir()), ["ArenaTests.java", "LoadSmokeTest.java", "TestMod.java"])
-        main = (path / "src/main/java/dev/example/horse/ExampleMod.java").read_text(encoding="utf-8")
+        main = (path / "src/main/java/dev/example/horse/Horse.java").read_text(encoding="utf-8")
         self.assertNotIn("EXAMPLE_", main)
         lang = json.loads((path / "src/main/resources/assets/horse/lang/en_us.json").read_text(encoding="utf-8"))
         self.assertFalse({"itemGroup.horse", "block.horse.example_block", "item.horse.example_item"} & set(lang))
-        self.assertIn("horse.configuration.title", lang)
+        # The example config goes without examples, and its lang rows with it.
+        self.assertNotIn("horse.configuration.title", lang)
         self.assertEqual((result["lock"]["examples"], result["lock"]["starter"], result["lock"]["with_tests"]), (False, False, True))
         self.assertEqual(result["next"], "gradle PROJECT tasks; verify PROJECT")
         self.assertNotIn("warnings", result)
@@ -92,7 +93,7 @@ class NoExamplesTests(Temp):
                                        "--target", "forge-1.20.1", "--no-examples"])
         self.assertEqual(code, 0)
         self.assertFalse(json.loads(output)["lock"]["examples"])
-        self.assertNotIn("EXAMPLE_", (self.root / "c/src/main/java/dev/example/cli/ExampleMod.java").read_text(encoding="utf-8"))
+        self.assertNotIn("EXAMPLE_", (self.root / "c/src/main/java/dev/example/cli/C.java").read_text(encoding="utf-8"))
 
 
 class ModelCheckTests(Temp):

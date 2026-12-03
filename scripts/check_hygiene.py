@@ -21,8 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_TEXT = {
     "stale legacy account link": re.compile("Shugoki" + "Fable"),
     "unexpanded manifest version": re.compile(r"0\.0" + "NONE"),
-    "machine-local Windows path": re.compile(r"[A-Za-z]:\\Users\\", re.IGNORECASE),
-    "machine-local backup path": re.compile(r"[A-Za-z]:\\Backup\\", re.IGNORECASE),
+    # Either slash, single or JSON-escaped (doubled).
+    "machine-local Windows path": re.compile(r"[A-Za-z]:[\\/]{1,2}Users[\\/]", re.IGNORECASE),
+    "machine-local backup path": re.compile(r"[A-Za-z]:[\\/]{1,2}Backup[\\/]", re.IGNORECASE),
     "credential-shaped GitHub token": re.compile(
         r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})\b"
     ),
@@ -64,9 +65,9 @@ def tracked_files(root: Path = ROOT) -> list[Path]:
         ["git", "-C", str(root), "ls-files", "-z"],
         check=True,
         capture_output=True,
-        text=True,
     )
-    return [root / name for name in result.stdout.split("\0") if name]
+    # Decoded as UTF-8 here: the locale's code page would mangle a non-ASCII name and the file would go unscanned.
+    return [root / name for name in result.stdout.decode("utf-8", errors="surrogateescape").split("\0") if name]
 
 
 def scan(paths: list[Path], root: Path = ROOT, blocked=BLOCKED_WORD_HASHES) -> list[str]:
@@ -84,7 +85,10 @@ def scan(paths: list[Path], root: Path = ROOT, blocked=BLOCKED_WORD_HASHES) -> l
             continue
         try:
             text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+        except UnicodeDecodeError:
+            continue  # binary: checked by path only
+        except OSError as error:
+            problems.append(f"{relative}: tracked file cannot be read ({error.__class__.__name__})")
             continue
         for label, pattern in FORBIDDEN_TEXT.items():
             if pattern.search(text):

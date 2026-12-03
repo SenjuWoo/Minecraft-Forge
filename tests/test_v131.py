@@ -36,7 +36,12 @@ class InstalledLauncherTests(Temp):
         install.install_toolkit(root)
         first = install.install_toolkit(root, force=True)
         second = install.install_toolkit(root, force=True)
-        self.assertEqual(sorted(second["backups"]), sorted([first["backup"], second["backup"]]))
+        # One rollback is kept: the older backup is removed and reported.
+        self.assertEqual(second["backups"], [second["backup"]])
+        self.assertEqual(second["removed_backups"], [first["backup"]])
+        third = install.install_toolkit(root, force=True, keep_backups=2)
+        self.assertEqual(sorted(third["backups"]), sorted([second["backup"], third["backup"]]))
+        self.assertEqual(third["removed_backups"], [])
 
 
 class ErrorContractTests(Temp):

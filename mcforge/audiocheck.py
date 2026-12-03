@@ -24,6 +24,10 @@ JAVA_PATTERNS = (
     re.compile(r"SoundEvent\s*\.\s*(?:createVariableRangeEvent|createFixedRangeEvent|of)\s*\(\s*(?:new\s+)?(?:ResourceLocation|Identifier)"
                r"(?:\s*\.\s*(?:fromNamespaceAndPath|of|tryBuild))?\s*\(\s*[^,()]+,\s*\"([a-z0-9_./-]+)\""),
     re.compile(r"(?:SOUND_EVENTS|SOUNDS)\s*\.\s*register\s*\(\s*\"([a-z0-9_./-]+)\""),
+    # The id wrapped in a helper (kit boss): DeferredHolder.create(Registries.SOUND_EVENT, id("music.x")),
+    # event.register(Registries.SOUND_EVENT, id("music.x"), ...), SoundEvent.createVariableRangeEvent(id("music.x")).
+    re.compile(r"(?:DeferredHolder\s*\.\s*create|register)\s*\(\s*Registries\s*\.\s*SOUND_EVENT\s*,\s*\w+\s*\(\s*\"([a-z0-9_./-]+)\""),
+    re.compile(r"SoundEvent\s*\.\s*(?:createVariableRangeEvent|createFixedRangeEvent|of)\s*\(\s*\w+\s*\(\s*\"([a-z0-9_./-]+)\""),
 )
 
 
@@ -147,6 +151,9 @@ def check_audio(project: Path, *, measure: bool = True) -> dict:
         row = {"file": f"assets/{mod_id}/sounds/{path}.ogg", "referenced": path in used, **info}
         if "error" in info:
             problems.append(f"{row['file']}: {info['error']}")
+        elif not info["sample_rate"] or info["duration"] == 0:
+            problems.append(f"{row['file']}: sample rate {info['sample_rate']} Hz, duration {info['duration']} s: "
+                            "the file holds no playable audio; re-encode it")
         else:
             if info["channels"] != 1:
                 warnings.append(f"{row['file']}: {info['channels']} channels; positional sounds must be mono (stereo plays without attenuation)")

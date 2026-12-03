@@ -218,11 +218,13 @@ def generate_assets(project: Path, specs: list[tuple[str, str]] | None = None, *
     created: list[str] = []
     skipped: list[str] = []
     generated: list[dict] = []
+    # Every spec is checked before the first file is written, so a bad one leaves the project untouched.
     for asset_id, kind in specs:
         if not isinstance(asset_id, str) or not ASSET_ID.fullmatch(asset_id):
             raise ValueError(f"Invalid asset id: {asset_id!r}; use [a-z0-9_] 2-64 characters")
         if kind not in KINDS:
             raise ValueError(f"Invalid asset kind: {kind!r}; use block or item")
+    for asset_id, kind in specs:
         resolved = resolve_style(style, asset_id)
         texture = texture_bytes(asset_id, kind, resolved, size)
         files: list[tuple[Path, bytes]] = []
@@ -240,7 +242,8 @@ def generate_assets(project: Path, specs: list[tuple[str, str]] | None = None, *
             if layout["item_definitions"]:
                 files.append((assets_root / "items" / f"{asset_id}.json",
                               _json({"model": {"type": "minecraft:model", "model": f"{mod_id}:block/{asset_id}"}})))
-            lang[f"block.{mod_id}.{asset_id}"] = _display_name(asset_id)
+            if force or f"block.{mod_id}.{asset_id}" not in lang:
+                lang[f"block.{mod_id}.{asset_id}"] = _display_name(asset_id)
         else:
             files.extend([
                 (assets_root / "models/item" / f"{asset_id}.json",
@@ -250,7 +253,8 @@ def generate_assets(project: Path, specs: list[tuple[str, str]] | None = None, *
             if layout["item_definitions"]:
                 files.append((assets_root / "items" / f"{asset_id}.json",
                               _json({"model": {"type": "minecraft:model", "model": f"{mod_id}:item/{asset_id}"}})))
-            lang[f"item.{mod_id}.{asset_id}"] = _display_name(asset_id)
+            if force or f"item.{mod_id}.{asset_id}" not in lang:
+                lang[f"item.{mod_id}.{asset_id}"] = _display_name(asset_id)
         record = {"id": asset_id, "kind": kind, "style": resolved,
                   "texture_sha256": hashlib.sha256(texture).hexdigest(), "files": [], "skipped": []}
         for path, data in files:

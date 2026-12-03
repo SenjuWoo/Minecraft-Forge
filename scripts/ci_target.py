@@ -91,6 +91,9 @@ def main() -> int:
                      "content/client/CaveBoarEntityModel.class"):
             assert f"{package}/{name}" in names, f"{name} missing from the mod JAR"
     assert not any(name.startswith(f"{package}/testing/") for name in names), "test code leaked into the mod JAR"
+    # --no-examples names the main class after the mod (no ExampleMod left); the lock records it.
+    main_class = lock["main_class"].replace(".", "/") + ".class"
+    assert main_class in names and "ExampleMod" not in main_class, f"{main_class} missing from the mod JAR"
     assert f"assets/{mod_id}/textures/entity/cave_boar.png" in names
     if target == "neoforge-1.21.1":
         for name in ("ci_sentinel/CiSentinelEntity.class", "ci_sentinel/client/CiSentinelModel.class", "kit/SpringBones.class",

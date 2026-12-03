@@ -21,6 +21,7 @@ PRODUCT_NAMES = (
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "SECURITY.md",
+    "uabs-companion.json",
 )
 
 # Templates the commands copy: the devshots driver and scene script and the voxel example spec.

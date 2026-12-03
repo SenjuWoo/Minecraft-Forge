@@ -35,6 +35,16 @@ def template_files() -> list[str]:
                   if path.is_file() and "__pycache__" not in path.parts and path.suffix in (".py", ".json", ".md", ".txt"))
 
 
+def _write_lock(path: Path, lock: dict):
+    """Replace the project lock in one step: a temp file in the same folder, then os.replace (same text mode as before)."""
+    temp = path.with_name(path.name + ".tmp")
+    try:
+        temp.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def add_mob(target: Path, mob: str) -> list[str]:
     """Copy the example mob package to mobs/<mob>/ and list it in pipeline.json; returns the created paths."""
     config_path = target / "pipeline.json"
@@ -45,6 +55,9 @@ def add_mob(target: Path, mob: str) -> list[str]:
         raise ValueError(f"{mob!r} would collide with a media folder; choose another id")
     created = []
     package = target / "mobs"
+    if (package / mob).exists():
+        raise ValueError(f"{(package / mob).relative_to(target).as_posix()} already exists but is not listed in pipeline.json; "
+                         "move it away or choose another id")
     if not (package / "__init__.py").is_file():
         package.mkdir(parents=True, exist_ok=True)
         (package / "__init__.py").write_text('"""Mob packages beside the first one (mob/); see lib/paths.py."""\n',
@@ -79,7 +92,7 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
             raise ValueError(f"--add needs an existing pipeline in {target}; run pipeline PROJECT --mob FIRST first")
         created = add_mob(target, mob)
         lock.setdefault("pipelines", {})[mob] = Path(os.path.relpath(target, project)).as_posix()
-        (project / "mcforge-project.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+        _write_lock(project / "mcforge-project.json", lock)
         script = target / "build_assets.py"
         return {"project": str(project), "pipeline": str(target), "mob": mob, "created": created, "refreshed": [], "kept": [],
                 "next": [f"python -I \"{script}\" all --validate --mob {mob}",
@@ -87,7 +100,8 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
                          f"replace the example in mobs/{mob}/ with your design; mobs/{mob}/palette.json (optional) replaces the shared palette for it"]}
     if config_path.is_file():
         existing = read_json(config_path)
-        if existing.get("mob") != mob and mob not in existing.get("mobs", []) and not force:
+        # --force refreshes lib/ only; it never turns the pipeline into another mob's.
+        if existing.get("mob") != mob and mob not in existing.get("mobs", []):
             raise ValueError(f"{target} already holds the pipeline of {existing.get('mob')!r}; pass --add to build {mob!r} "
                              "as a second mob with the same lib, or --dir DIR for a separate pipeline")
     created, kept, refreshed = [], [], []
@@ -110,7 +124,7 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
         config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
         created.append("pipeline.json")
     lock.setdefault("pipelines", {})[mob] = Path(os.path.relpath(target, project)).as_posix()
-    (project / "mcforge-project.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    _write_lock(project / "mcforge-project.json", lock)
     script = target / "build_assets.py"
     return {"project": str(project), "pipeline": str(target), "mob": mob, "created": created, "refreshed": refreshed, "kept": kept,
             "next": [f"python -I \"{script}\" check", f"python -I \"{script}\" all --validate",

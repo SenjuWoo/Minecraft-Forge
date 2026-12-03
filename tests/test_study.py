@@ -164,11 +164,10 @@ class StudyTest(unittest.TestCase):
         self.assertFalse(report["jars"][0]["opened"])
         self.assertTrue(study([good])["jars"][0]["opened"])
 
-    def test_a_missing_file_is_reported_not_raised(self):
+    def test_a_missing_file_is_a_usage_error_naming_it(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        report = study([folder / "absent.jar"])
-        self.assertTrue(report["jars"][0]["errors"])
-        self.assertIn("absent.jar", summary_lines(report)[0])
+        with self.assertRaisesRegex(ValueError, "No such file: .*absent.jar"):
+            study([folder / "absent.jar"])
 
 if __name__ == "__main__":
     unittest.main()
