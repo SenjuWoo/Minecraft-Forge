@@ -155,6 +155,14 @@ class Doctor(unittest.TestCase):
         self.assertIn("setup-java --major 21", failed["toolchain.jdk"]["fix"])
         self.assertTrue(all(row["ok"] for row in result["checks"]["payload"]))
 
+    def test_a_probe_that_timed_out_beside_others_is_asked_again_alone(self):
+        calls = []
+
+        def probe(home):
+            calls.append(home)
+            return {"home": home, "error": "Command 'java -version' timed out after 15 seconds"} if calls.count(home) == 1 else {"home": home}
+        self.assertEqual(workbench.check_javas(["a", "b"], probe), [{"home": "a"}, {"home": "b"}])
+
     def test_a_damaged_template_is_a_payload_failure(self):
         with patch("mcforge.targets.verify_all_templates", side_effect=ValueError("Template hash mismatch: x.zip")):
             result = cli.doctor()

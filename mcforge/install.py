@@ -123,10 +123,16 @@ def ensure_real_dir(folder: Path) -> dict:
     return result | {"created": True, "method": "mkdir"}
 
 
-def prune_backups(target: Path, keep: int) -> list[str]:
-    """Remove all but the newest `keep` backups of this install root; returns the removed paths."""
+def prune_backups(target: Path, keep: int, newest: Path | None = None) -> list[str]:
+    """Remove all but the newest `keep` backups of this install root; returns the removed paths.
+
+    `newest` is the backup this run just made: names carry a one-second stamp, so two installs in the same second
+    sort by their random suffix and the fresh rollback could be the one removed.
+    """
     prefix = target.name + ".bak-"
-    backups = sorted(path for path in target.parent.iterdir() if path.is_dir() and path.name.startswith(prefix))
+    backups = sorted(path for path in target.parent.iterdir() if path.is_dir() and path.name.startswith(prefix) and path != newest)
+    if newest is not None and newest.is_dir():
+        backups.append(newest)
     removed = []
     for path in backups[:max(0, len(backups) - keep)]:
         if (path / "local").exists():
@@ -176,7 +182,7 @@ def install_toolkit(root: Path | None = None, force: bool = False, keep_backups:
         if backup is not None and not target.exists():
             backup.rename(target)
         raise
-    removed = prune_backups(target, keep_backups)
+    removed = prune_backups(target, keep_backups, backup)
     launcher = launcher_path(target)
     prefix = target.name + ".bak-"
     return {

@@ -39,6 +39,12 @@ class InstalledLauncherTests(Temp):
         # One rollback is kept: the older backup is removed and reported.
         self.assertEqual(second["backups"], [second["backup"]])
         self.assertEqual(second["removed_backups"], [first["backup"]])
+        # Backups made in the same second sort by a random suffix: the one just made is still the one kept.
+        with patch.object(install.time, "strftime", return_value="20260101-000000"):
+            for _ in range(4):
+                again = install.install_toolkit(root, force=True)
+                self.assertEqual(again["backups"], [again["backup"]])
+        second = again
         third = install.install_toolkit(root, force=True, keep_backups=2)
         self.assertEqual(sorted(third["backups"]), sorted([second["backup"], third["backup"]]))
         self.assertEqual(third["removed_backups"], [])

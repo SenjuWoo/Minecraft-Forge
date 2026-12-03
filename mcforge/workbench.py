@@ -84,7 +84,8 @@ def check_java(home: Path) -> dict:
         result["error"] = "java executable missing"
         return result
     try:
-        completed = subprocess.run([str(java), "-version"], capture_output=True, text=True, timeout=15)
+        completed = subprocess.run([str(java), "-version"], capture_output=True, text=True, timeout=15,
+                                   stdin=subprocess.DEVNULL)
         output = completed.stderr + completed.stdout
         match = re.search(r'version "(?:1\.)?(\d+)', output)
         result.update(major=int(match[1]) if match else None, version=output.splitlines()[0] if output else "", exit_code=completed.returncode)
@@ -99,8 +100,11 @@ def check_javas(homes: list[Path], probe=None) -> list[dict]:
     if len(homes) < 2:
         return [probe(home) for home in homes]
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(8, len(homes))) as pool:
-        return list(pool.map(probe, homes))
+    with ThreadPoolExecutor(max_workers=min(4, len(homes))) as pool:
+        results = list(pool.map(probe, homes))
+    # Several cold JVM starts at once can each outlast the probe timeout on a slow or scanned disk (seen on a hosted
+    # Windows runner: every probe timed out together). A probe that timed out is asked again, alone.
+    return [probe(home) if "timed out" in str(result.get("error", "")) else result for home, result in zip(homes, results)]
 
 
 def select_java(explicit: Path | None = None, major: int = 21) -> Path:
