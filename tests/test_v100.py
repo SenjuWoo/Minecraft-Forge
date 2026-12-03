@@ -416,6 +416,20 @@ class CliTests(Temp):
         result = json.loads(self.invoke(["plan", "a bright red ore block"])[1])
         self.assertNotIn("character mob (GeckoLib)", {step.get("route") for step in result["steps"]})
 
+    def test_plan_sends_a_boss_request_to_study_and_kit_boss(self):
+        # A boss named after a finished mod ("like X's Y with phases") went to plain `add mob` before 1.9.1.
+        for request in ("make a boss mob like Cataclysm Ignis with phases, boss bar, attacks and music", "a new boss for my pack"):
+            result = json.loads(self.invoke(["plan", request])[1])
+            routes = {step.get("route"): step for step in result["steps"]}
+            self.assertIn("character mob (GeckoLib)", routes, request)
+            commands = " ".join(routes["character mob (GeckoLib)"]["commands"])
+            self.assertIn("study REFERENCE.jar", commands)
+            self.assertIn("kit PROJECT boss", commands)
+        for request in ("a boss-room door block", "a phase-changing ore", "add a bossa nova music disc",
+                        "a cinematic menu screen texture pack", "fix my pack that crashes when a boss spawns"):
+            result = json.loads(self.invoke(["plan", request])[1])
+            self.assertNotIn("character mob (GeckoLib)", {step.get("route") for step in result["steps"]}, request)
+
     def test_entity_and_audio_guides_print(self):
         for topic, marker in (("entities", "[-rx, -ry, rz]"), ("audio", "libvorbis")):
             code, output, _ = self.invoke(["guide", topic])

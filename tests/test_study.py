@@ -109,6 +109,31 @@ class StudyTest(unittest.TestCase):
         self.assertEqual(report["code"]["boss_bar_mobs"], 3)   # BossBase itself, King, Lich
         self.assertEqual(report["code"]["goal_classes"], 1)
 
+    def test_datapack_functions_and_a_tick_tag_are_counted(self):
+        report = study_jar(self.jar({"data/bosses/function/tick.mcfunction": "say hi\n", "data/bosses/function/hard/spawn.mcfunction": "say x\n",
+                                     "data/minecraft/tags/function/tick.json": {"values": ["bosses:tick"]},
+                                     "data/minecraft/tags/function/load.json": {"values": []}}))
+        self.assertEqual((report["data"]["functions"], report["data"]["tick_tags"]), (2, 1))
+        self.assertIn("functions 2 (runs every tick", "\n".join(summary_lines({"jars": [report]})))
+
+    def test_a_base_class_bar_behind_a_gate_counts_only_for_mobs_that_override_it(self):
+        # One mod family keeps the bar on a base every mob extends and shows it only where hasBossBar() is overridden.
+        bar = ClassFile("ref/BossInfo", "net/minecraft/server/level/ServerBossEvent").build()
+        base = ClassFile("ref/ModEntity", "net/minecraft/world/entity/PathfinderMob")
+        base.field("bossInfo", "Lref/BossInfo;")
+        base.method("hasBossBar", "()Z")
+        boss = ClassFile("ref/GolemEntity", "ref/ModEntity")
+        boss.method("hasBossBar", "()Z")
+        minion = ClassFile("ref/ImpEntity", "ref/ModEntity")
+        elite = ClassFile("ref/GolemKingEntity", "ref/GolemEntity")   # inherits the override
+        report = study_jar(self.jar({"ref/BossInfo.class": bar, "ref/ModEntity.class": base.build(), "ref/GolemEntity.class": boss.build(),
+                                     "ref/ImpEntity.class": minion.build(), "ref/GolemKingEntity.class": elite.build()}))
+        mobs = {row["class"]: row for row in report["mobs"]}
+        self.assertTrue(mobs["GolemEntity"]["boss_bar"])
+        self.assertTrue(mobs["GolemKingEntity"]["boss_bar"])
+        self.assertFalse(mobs["ImpEntity"]["boss_bar"], "the base gates its bar; Imp does not override the gate")
+        self.assertEqual(report["code"]["boss_bar_mobs"], 3)   # ModEntity (holds it), Golem, GolemKing
+
     def test_a_broken_archive_is_reported_not_raised(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         path = folder / "broken.jar"

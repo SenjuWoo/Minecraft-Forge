@@ -53,6 +53,8 @@ FEATURES = {
 ENTITY_TEXTURE_DIRS = {"entity", "entities", "mob", "mobs", "geo", "model", "models"}
 OTHER_TEXTURE_DIRS = {"block", "blocks", "item", "items", "gui", "screens", "particle", "particles", "painting", "mob_effect",
                       "environment", "misc", "font", "colormap", "effect", "trims", "map", "armor", "slot", "atlas", "overlay"}
+# A boolean method that switches an inherited boss bar on: hasBossBar, showBossBar, isBoss...
+BOSS_GATE = re.compile(rb"(?<![A-Za-z])(?:has|show|is|should|use|display)(?:BossBar|BossInfo|BossEvent|Boss)(?![A-Za-z])")
 PHASE_WORDS =re.compile(rb"(?i)phase|enrage|berserk|second_?form|stage_?(?:two|2)|awaken")
 ATTACK_WORDS = re.compile(rb"(?i)(?:slam|charge|leap|sweep|smash|roar|summon|beam|laser|breath|dash|stomp|slash|combo|grab|teleport|meteor|shockwave|spin|bite|stab|volley|barrage)")
 
@@ -186,7 +188,8 @@ def study_jar(path: Path) -> dict:
                 raise ValueError("archive has too many entries")
             result["opened"] = True
             supers, class_data = {}, {}
-            data_counts = {"structures": 0, "loot_tables": 0, "advancements": 0, "recipes": 0, "worldgen": 0, "shaders": 0, "tags": 0}
+            data_counts = {"structures": 0, "loot_tables": 0, "advancements": 0, "recipes": 0, "worldgen": 0, "shaders": 0, "tags": 0,
+                           "functions": 0, "tick_tags": 0}
             for info in infos:
                 name = info.filename
                 lower = name.lower()
@@ -252,6 +255,10 @@ def study_jar(path: Path) -> dict:
                                 data_counts["worldgen"] += 1
                             elif kind == "tags":
                                 data_counts["tags"] += 1
+                                if parts[3] in ("function", "functions") and parts[-1] == "tick.json":
+                                    data_counts["tick_tags"] += 1
+                            elif kind in ("function", "functions") and lower.endswith(".mcfunction"):
+                                data_counts["functions"] += 1
                 except READ_ERRORS as error:
                     if len(result["errors"]) < 20:
                         result["errors"].append(f"{name}: {error}")
@@ -274,11 +281,24 @@ def study_jar(path: Path) -> dict:
             bar = FEATURES["boss_bar"][0]
             wrappers = [name.encode() for name in class_data if _extends(name, supers, bar.decode())]
 
-            def has_bar(name, seen=()):
-                data = class_data.get(name)
-                if data is None or name in seen:
-                    return False
-                return bar in data or any(wrapper in data for wrapper in wrappers) or has_bar(supers.get(name), (*seen, name))
+            def holds_bar(data):
+                return bar in data or any(wrapper in data for wrapper in wrappers)
+
+            def has_bar(name):
+                # Direct, or inherited from the nearest ancestor that holds one. A holder that also declares a boolean
+                # gate (hasBossBar, showBossBar, isBoss...) shows the bar only for subclasses that override the gate:
+                # one family keeps the bar on the base every mob extends, so inheritance alone overcounts.
+                chain, current = [], name
+                while current in class_data and current not in chain:
+                    data = class_data[current]
+                    if holds_bar(data):
+                        if not chain:
+                            return True
+                        gates = set(BOSS_GATE.findall(data))
+                        return not gates or any(gate in class_data[below] for below in chain for gate in gates)
+                    chain.append(current)
+                    current = supers.get(current)
+                return False
 
             inner_of: dict[str, list[str]] = {}
             for other in class_data:
@@ -360,7 +380,8 @@ def summary_lines(report: dict, mobs: int = 6) -> list[str]:
                      f"render layers {code.get('render_layer', 0)}, multipart {code.get('multipart', 0)}, camera shake {code.get('camera_shake', 0)}, music classes {code.get('custom_music', 0)}")
         data = jar["data"]
         lines.append(f"  data     structures {data.get('structures', 0)}, loot tables {data.get('loot_tables', 0)}, advancements {data.get('advancements', 0)}, "
-                     f"worldgen {data.get('worldgen', 0)}, shaders {data.get('shaders', 0)}")
+                     f"worldgen {data.get('worldgen', 0)}, shaders {data.get('shaders', 0)}, functions {data.get('functions', 0)}"
+                     + (" (runs every tick: `lag --instance` measures what it costs)" if data.get("tick_tags") else ""))
         for row in s["largest_models"][:mobs]:
             lines.append(f"    model {row['model']}: {row['cubes']} cubes, {row['bones']} bones, depth {row['depth']}, rotated {row['rotated_cubes']}, texture {row['texture']}")
         for row in s["richest_files"][:mobs]:

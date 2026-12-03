@@ -32,7 +32,8 @@ ROUTES = [
      ["bbmodel PROJECT FILE.bbmodel --block ID", "bbmodel PROJECT FILE.bbmodel --entity ID", "preview PROJECT FILE.bbmodel"], "content",
      ["Block models: one rotation axis per cube; entity models: rotate bones, not cubes", "Embed the texture in the .bbmodel before importing"]),
     (("animation", "animated", "geckolib", "keyframe", "physics", "boss fight", "custom model", "character", "companion", "jiggle",
-      "spring", "high quality", "detailed"), "character mob (GeckoLib)",
+      "spring", "high quality", "detailed", r"re:boss(?:es)?\b(?!-)", r"re:(?:boss|health) phases?\b", "camera shake", "screen shake", "attack pattern"),
+     "character mob (GeckoLib)",
      ["study REFERENCE.jar  (a finished mod of the quality asked for: its cube, clip, attack and boss-bar counts are the budget)",
       "libs --add geckolib --project PROJECT --version PACK_VERSION", "pipeline PROJECT --mob NAME  (then: python -I asset-pipeline/build_assets.py all --validate)",
       "kit PROJECT geomob --mob NAME", "kit PROJECT boss --mob NAME  (a boss: bar, health phases, attack table, shake, music)",
@@ -131,6 +132,8 @@ ROUTES = [
 ]
 MISSING_MODELS = "resource pack models the game cannot read"
 LAUNCH_FAILURE = "launch failure"
+CHARACTER_MOB = "character mob (GeckoLib)"
+CRASH_WORDS = re.compile(r"\b(?:crash|won't start|broken pack|freez|lag\b|tps\b)")
 PACK_FIXES = {MISSING_MODELS, "silent exit while loading", "server tick lag", LAUNCH_FAILURE}
 # "make a mod that ..." names something to build: symptom words in it do not turn the request into a pack fix.
 BUILD_INTENT = re.compile(r"\b(?:create|make|build|write|code|develop)\b(?:\s+\w+){0,4}?\s+(?:new\s+)?(?:\w+\s+)?mod\b"
@@ -144,7 +147,8 @@ def plan(request: str) -> dict:
     loader = next((value for word, value in LOADER_WORDS.items() if re.search(r"\b" + word + r"\b", text)), None)
     matched = []
     for words, label, commands, guide, pitfalls in ROUTES:
-        if any(re.search(r"\b" + re.escape(word), text) for word in words):
+        # A word matches as a prefix at a word start; "re:" entries are regular expressions, also anchored at a word start.
+        if any(re.search(r"\b" + (word[3:] if word.startswith("re:") else re.escape(word)), text) for word in words):
             matched.append({"route": label, "commands": commands, "guide": guide, "pitfalls": pitfalls})
     # A backport names two versions; the project targets the older one (the pack's), not the first one mentioned.
     backport = any(route["guide"] == "backport" for route in matched)
@@ -162,6 +166,9 @@ def plan(request: str) -> dict:
                     for _, label, commands, guide, pitfalls in ROUTES if label == MISSING_MODELS]
     if BUILD_INTENT.search(text):
         matched = [route for route in matched if route["route"] != LAUNCH_FAILURE]
+    elif CRASH_WORDS.search(text):
+        # "my pack crashes when a boss spawns" is a pack fix: no character-mob build route in front of the diagnosis.
+        matched = [route for route in matched if route["route"] != CHARACTER_MOB]
     # Fixing an existing pack needs no new project: drop routes that only matched words like "block" or
     # "resource pack" (creating a pack) in the symptom.
     if any(route["route"] in PACK_FIXES for route in matched):

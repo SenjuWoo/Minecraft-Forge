@@ -40,6 +40,7 @@ Use it before the checklist, and read the numbers as a budget, not a score:
 - **Encounter before geometry.** Across the boss mods measured, what separates them from an ordinary mob is the fight: a boss bar, 5 to 19 attack goals, phases keyed to health, telegraphed attacks with their own clips, camera shake, music, an arena structure, loot and advancements. Their models are small (100 to 550 cubes) and mostly rotated cubes with painted detail.
 - **Cube count is not quality.** A model of thousands of axis-aligned cubes reads as stair-steps on every slanted form and costs frame time; one rotated cube per limb segment with detail in the texture reads cleaner. Spend cubes on silhouette (horns, plates, weapons), paint the rest.
 - **Clips per boss**: idle, walk, hurt, death, an intro, a phase change and one clip per attack (8 to 14 attacks in the references), with sound or particle keyframes on the contact frames.
+- **Reading the rows.** `geo 0` with many Java model classes is a boss mod that builds its models in code (no GeckoLib), so count its attacks and shake, not its cubes. A bar held by a base class every mob extends counts only for mobs that override its gate (`hasBossBar`, `isBoss`). A JAR with no classes and `functions N (runs every tick ...)` is a data-pack add-on that changes other bosses: `lag --instance` measures its tick cost.
 - Write the measured row of the closest reference into the project's plan next to your own target, then compare with `study` on your built JAR before release.
 
 ## Order of work

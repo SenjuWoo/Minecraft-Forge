@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 - 2026-12-02
+
+- `plan`: a boss request ("a boss like X with phases", "camera shake", "attack pattern") now routes to the character-mob path (`study` the reference, `pipeline`, `kit geomob`, `kit boss`) instead of only `add mob`.
+- `study`: a boss bar held by a base class every mob extends counts only for mobs that override its gate (`hasBossBar`, `isBoss`...); one measured mod family read 26 bosses of 26 mobs, now 4 plus the base. Data-pack functions are counted, and a tick tag is named with a pointer to `lag`.
+- `guide mobs`: how to read `study` rows for code-built models, gated bars and data-pack boss add-ons.
+
 ## 1.9.0 - 2026-12-02
 
 Packs that crash, the quality bar, boss encounters and angled model parts. No command or option was removed.
