@@ -43,6 +43,8 @@ def check_textures(project: Path) -> dict:
     ``textures`` counts the entity textures that are not masks. ``glow_texels`` counts mask texels with alpha > 0.
     """
     project = Path(project).resolve()
+    if not project.is_dir():
+        raise ValueError(f"No such project folder: {project}; texture-check PATH takes the mod project's folder")
     files = sorted(path for path in (project / "src/main/resources/assets").glob("*/textures/entity/**/*.png") if path.is_file())
     relative = {path: path.relative_to(project).as_posix() for path in files}
     masks = [path for path in files if path.stem.endswith(SUFFIX)]

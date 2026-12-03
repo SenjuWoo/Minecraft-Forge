@@ -41,10 +41,15 @@
 
 - `guide backport` (newer Minecraft content in an older pack as one mod), `packcompat` (a resource pack's newer-format models rewritten into an overlay pack), the class-version check in `links` (classes compiled for a newer Java than the instance runs), plan routes for both.
 
+## Added in 1.10.0
+
+- The command line as a contract (JSON usage errors with a working example, quiet stderr, `failures` lists from `verify` and `self-test`, `doctor` checks by cause), a parallel `self-test` with `--quick`, packages rebuilt byte for byte with a checksum and a receipt, one install rollback, a scaffold with no example leftovers and a first commit, `texture-check`, the machine lock around client runs.
+- Next: an off-screen window for the client run (the lock stops two runs colliding; the window still takes focus), one archive walk shared by `preflight` and `links`, a pin refresh (newer loader, Gradle plugin and library releases exist; pins move only through the template refresh and all seven targets).
+
 ## Added in 1.9.0
 
 - `preflight` (launch-blocking faults in a mod set, last-launch reader), `study` (the measured bar of finished mods), `kit boss` (boss encounters), oriented parts and paint detail in the asset pipeline, tick-function findings in `lag`, failure causes in `verify`.
-- Next: a detached client run with a receipt and per-stage timing, pure JSON on stdout for every `--json`, a scaffold that leaves no example class names, a client proof of the boss kit's shake and music.
+- Next: a detached client run with a receipt and per-stage timing, a client proof of the boss kit's shake and music.
 
 ## Added in 1.8.0
 

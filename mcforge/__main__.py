@@ -678,9 +678,17 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    cli = parser()
     try:
-        args = parser().parse_args(argv)
+        args = cli.parse_args(argv)
     except UsageError as error:
+        if error.command is None:
+            # An unknown option is rejected by the root parser: name the command it was given to all the same.
+            given = next((word for word in (sys.argv[1:] if argv is None else argv) if not str(word).startswith("-")), None)
+            commands = next(action.choices for action in cli._actions if isinstance(action, argparse._SubParsersAction))
+            if given in commands:
+                error.command = given
+                error.usage = " ".join(commands[given].format_usage().split()).removeprefix("usage: ")
         print(json.dumps(usage_error(error), ensure_ascii=False), file=sys.stderr)
         return 2
     # A mod file name outside the console's code page (a piped cp1252 stdout) must not end the command.

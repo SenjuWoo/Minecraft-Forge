@@ -144,6 +144,8 @@ def install_toolkit(root: Path | None = None, force: bool = False, keep_backups:
     if target == source or target in source.parents or (source in target.parents and (source / "local") not in target.parents):
         raise ValueError(f"Install root {target} must be outside the source tree {source} (not the tree, a folder in it or "
                          "a folder above it); use --root for a dedicated location")
+    if target.exists() and not target.is_dir():
+        raise ValueError(f"Install root {target} is a file; --root takes a folder")
     if keep_backups < 0:
         raise ValueError("--keep-backups must be 0 or more")
     if target.exists() and not force:

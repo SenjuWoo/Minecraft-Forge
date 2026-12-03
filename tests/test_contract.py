@@ -55,6 +55,17 @@ class UsageErrors(unittest.TestCase):
         self.assertEqual(error["example"], cli.EXAMPLES["add"])
         self.assertEqual(error["help"], "minecraft-forge add --help")
 
+    def test_unknown_option_gets_its_commands_example(self):
+        error = json.loads(run(["verify", ".", "--bogus"])[2])
+        self.assertEqual(error["example"], cli.EXAMPLES["verify"])
+        self.assertTrue(error["usage"].startswith("minecraft-forge verify"))
+        self.assertEqual(json.loads(run(["--bogus"])[2])["example"], cli.EXAMPLES["plan"])
+
+    def test_texture_check_refuses_a_folder_that_is_not_a_project(self):
+        code, out, err = run(["texture-check", str(ROOT / "local" / "no-such-project")])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("no-such-project", json.loads(err)["error"])
+
     def test_missing_required_option_is_json(self):
         code, _, err = run(["init", "somewhere"])
         self.assertEqual(code, 2)

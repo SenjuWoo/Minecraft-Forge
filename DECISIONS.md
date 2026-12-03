@@ -1,5 +1,18 @@
 # Decisions
 
+## 1.10.0
+
+- A wrong call is answered with the right one: usage errors are JSON with a working example, because the caller is usually a program that will retry from that text. The exit codes did not change.
+- Progress lines are for a terminal. A captured stderr stays empty on success: one shell turns any stderr line into an error record, and a caller cannot tell progress from failure.
+- A failed `verify` keeps exit 2 and its one-line error, and adds the report on stdout. Changing the exit code to 1 would have broken callers that treat 1 as "ran, found problems in the mod set".
+- `self-test` runs one process per test module in parallel. The modules share no state; the full run stays the gate and `--quick` is only the loop.
+- Packages ship tracked files only and are built twice. The allowlist alone let any stray file in a product folder ship; the receipt names the commit so an archive can be rebuilt and compared.
+- `install` keeps one rollback. Twelve had piled up on one machine; a backup that still holds a `local/` cache is never removed.
+- A new project is a Git repository by default: the first diff then shows only the user's work. It never happens inside an existing work tree and never invents an identity from the machine.
+- The machine lock is optional and probed. No lock tool is a note in the receipt, not a failure; a held lock stops the client with the holder's name and the way to override it.
+- Parser choice lists live in `mcforge/names.py` as literals with a test against their owners: importing the generators for three lists cost a quarter of every start.
+- Pins were left alone. Newer loader, plugin and library releases exist; a pin moves only through the template refresh and all seven CI targets, as its own increment.
+
 ## 1.9.0
 
 - `preflight` exits 1 only for rows predicted to stop the launch. Mixin collisions behind a config plugin and link rows that fail only when their code runs are risk: a pack that plays carries dozens of them, and a gate that fails on them would be ignored. A row becomes blocking when the last launch's log confirms it; a failure older than the last change to `mods/` is stale.
