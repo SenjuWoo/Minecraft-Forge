@@ -105,6 +105,104 @@ def _git_ignored(project: Path, git: str | None, rel_paths: list[str]) -> set[st
     return {path for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
 
 
+def _glob_regex(pattern: str) -> re.Pattern:
+    """One gitignore glob (leading slash already stripped) as a regex over a posix path."""
+    out, i, n = [], 0, len(pattern)
+    while i < n:
+        char = pattern[i]
+        if char == "*":
+            if pattern[i:i + 2] == "**":
+                if pattern[i:i + 3] == "**/":
+                    out.append("(?:.*/)?")
+                    i += 3
+                else:
+                    out.append(".*")
+                    i += 2
+            else:
+                out.append("[^/]*")
+                i += 1
+        elif char == "?":
+            out.append("[^/]")
+            i += 1
+        elif char == "[":
+            j = i + 1
+            if j < n and pattern[j] == "!":
+                j += 1
+            if j < n and pattern[j] == "]":
+                j += 1
+            while j < n and pattern[j] != "]":
+                j += 1
+            if j >= n:
+                out.append(re.escape("["))
+                i += 1
+            else:
+                stuff = pattern[i + 1:j].replace("\\", "\\\\")
+                out.append("[" + ("^" + stuff[1:] if stuff.startswith("!") else stuff) + "]")
+                i = j + 1
+        elif char == "\\" and i + 1 < n:
+            out.append(re.escape(pattern[i + 1]))
+            i += 2
+        else:
+            out.append(re.escape(char))
+            i += 1
+    return re.compile("^" + "".join(out) + "$")
+
+
+def _link_dir_ignored(project: Path, rel: str) -> bool:
+    """Whether the project's own ignore patterns ignore the directory at rel (posix, to the project).
+
+    git check-ignore will not match a symlink-to-folder against a dir-only pattern on
+    Linux (the link is not a directory to git, and a child path through the link resolves
+    outside the work tree), so a link folder is decided here from the pattern files
+    themselves: .git/info/exclude, then each .gitignore from the root down to the folder's
+    parent, last match wins. Only folders are evaluated: every candidate here is a directory.
+    """
+    parts = rel.split("/")
+
+    def git_dir() -> Path:
+        dotgit = project / ".git"
+        try:
+            if dotgit.is_file():
+                text = dotgit.read_text(encoding="utf-8", errors="replace").strip()
+                if text.startswith("gitdir:"):
+                    target = Path(text.split(":", 1)[1].strip())
+                    return target if target.is_absolute() else project / target
+        except OSError:
+            pass
+        return dotgit
+
+    sources = [(0, git_dir() / "info" / "exclude")]
+    sources += [(depth, project.joinpath(*parts[:depth]) / ".gitignore") for depth in range(len(parts))]
+    verdict = False
+    for base_depth, path in sources:
+        try:
+            lines = path.read_bytes()[:1_000_000].decode("utf-8", "replace").splitlines()
+        except OSError:
+            continue
+        candidates = ["/".join(parts[base_depth:k]) for k in range(base_depth + 1, len(parts) + 1)]
+        for line in lines:
+            line = line.rstrip()
+            if not line.strip() or line.startswith("#"):
+                continue
+            negated = line.startswith("!")
+            pattern = line[1:] if negated else line
+            anchored = pattern.startswith("/")
+            pattern = pattern.lstrip("/")
+            if pattern.endswith("/"):
+                pattern = pattern[:-1]
+            anchored = anchored or "/" in pattern
+            if not pattern:
+                continue
+            regex = _glob_regex(pattern)
+            if anchored:
+                matched = any(regex.match(candidate) for candidate in candidates)
+            else:
+                matched = any(regex.match(candidate.rsplit("/", 1)[-1]) for candidate in candidates)
+            if matched:
+                verdict = not negated
+    return verdict
+
+
 def _inputs(project: Path) -> dict:
     from .project import _without_comments
     files = []
@@ -126,7 +224,7 @@ def _inputs(project: Path) -> dict:
         # through a sentinel child path: a dir-only ignore pattern ("linked/") does not
         # match a bare symlink path on Linux, because git does not consider the link a
         # directory, while the sentinel's leading directory matches by name.
-        asked, queries = {}, []
+        asked, queries, link_dirs = {}, [], []
         for name in directories:
             rel = (relative / name).as_posix()
             for query in (rel, rel + "/"):
@@ -137,11 +235,15 @@ def _inputs(project: Path) -> dict:
                 sentinel = rel + "/.mcforge-ignore-probe"
                 asked[sentinel] = rel
                 queries.append(sentinel)
+                link_dirs.append(rel)
         for name in entries:
             rel = (relative / name).as_posix()
             asked[rel] = rel
             queries.append(rel)
         ignored = {asked[q] for q in _git_ignored(project, git, queries) if q in asked}
+        if git is not None:
+            # git would not match some link folders at all (see _link_dir_ignored): decide those from the patterns.
+            ignored |= {rel for rel in link_dirs if rel not in ignored and _link_dir_ignored(project, rel)}
         if ignored:
             directories[:] = [name for name in directories if (relative / name).as_posix() not in ignored]
         for name in directories + sorted(entries):

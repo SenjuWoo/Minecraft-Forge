@@ -71,7 +71,15 @@ class VerifyIgnoredFolders(Temp):
                 self.skipTest("cannot create a junction here")
         else:
             os.symlink(outside, project / "linked")
-        inputs = _inputs(project)   # must not raise
+        try:
+            inputs = _inputs(project)   # must not raise
+        except ValueError as error:
+            # Keep the evidence in the failure: which git queries matched, on this platform.
+            from mcforge.verification import _git_ignored as check, _own_repo_git
+            git_exe = _own_repo_git(project)
+            probes = {str(q): sorted(check(project, git_exe, q)) for q in
+                      (["linked"], ["linked/"], ["linked/.mcforge-ignore-probe"], ["linked/o.txt"])}
+            raise AssertionError(f"{error}\nown_git={git_exe!r} probes={probes}") from error
         self.assertFalse(any(key.startswith("linked/") for key in inputs))
 
     def test_unignored_junction_still_refuses(self):
@@ -87,6 +95,43 @@ class VerifyIgnoredFolders(Temp):
             os.symlink(outside, project / "openlink")
         with self.assertRaisesRegex(ValueError, "does not follow links"):
             _inputs(project)
+
+
+class LinkDirPatterns(Temp):
+    """The pattern matcher for link folders (git check-ignore cannot match some of them on Linux)."""
+
+    def match(self, files, rel):
+        from mcforge.verification import _link_dir_ignored
+        project = self.root / "proj"
+        shutil.rmtree(project, ignore_errors=True)
+        (project / ".git").mkdir(parents=True, exist_ok=True)
+        for relative, text in files.items():
+            path = project / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return _link_dir_ignored(project, rel)
+
+    def test_dir_only_basename_and_anchored(self):
+        self.assertTrue(self.match({".gitignore": "linked/\n"}, "linked"))
+        self.assertTrue(self.match({".gitignore": "linked\n"}, "a/linked"))
+        self.assertTrue(self.match({".gitignore": "/linked\n"}, "linked"))
+        self.assertFalse(self.match({".gitignore": "/linked\n"}, "a/linked"))
+        self.assertFalse(self.match({".gitignore": "refs/\n"}, "linked"))
+
+    def test_contents_only_pattern_and_negation(self):
+        self.assertFalse(self.match({".gitignore": "linked/*\n"}, "linked"))
+        self.assertFalse(self.match({".gitignore": "linked/\n!linked\n"}, "linked"))
+        self.assertTrue(self.match({".gitignore": "linked/\n!linked\nlinked\n"}, "linked"))
+
+    def test_nested_gitignore_overrides_root(self):
+        files = {".gitignore": "a/linked/\n", "a/.gitignore": "!linked\n"}
+        self.assertFalse(self.match(files, "a/linked"))
+        self.assertTrue(self.match({".gitignore": "a/linked/\n"}, "a/linked"))
+
+    def test_globs(self):
+        self.assertTrue(self.match({".gitignore": "link*/\n"}, "linked"))
+        self.assertTrue(self.match({".gitignore": "*/linked\n"}, "a/linked"))
+        self.assertFalse(self.match({".gitignore": "*/linked\n"}, "linked"))
 
 
 class RigLook(Temp):
