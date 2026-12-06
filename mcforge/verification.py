@@ -80,7 +80,7 @@ def _own_repo_git(project: Path) -> str | None:
     if done.returncode != 0:
         return None
     top = done.stdout.decode("utf-8", "replace").strip()
-    if os.path.normcase(os.path.abspath(top)) != os.path.normcase(str(project.resolve())):
+    if os.path.normcase(str(Path(top).resolve())) != os.path.normcase(str(project.resolve())):
         return None
     return git
 
@@ -102,7 +102,7 @@ def _git_ignored(project: Path, git: str | None, rel_paths: list[str]) -> set[st
         return set()
     if done.returncode not in (0, 1):   # 1 = nothing ignored; other codes = could not ask
         return set()
-    return {path.rstrip("/") for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
+    return {path for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
 
 
 def _inputs(project: Path) -> dict:
@@ -122,12 +122,26 @@ def _inputs(project: Path) -> dict:
         # Git-ignored working folders (a reference extract, a nested worktree, a junction
         # to either) are not verification inputs: prune them before the link check and
         # before they eat the file budget. A link that is not ignored still refuses.
-        # Directories are asked about with a trailing slash: a dir-only ignore pattern
-        # ("linked/") does not match a bare symlink-to-folder path on Linux, because git
-        # does not consider the link a directory unless the slash says so.
-        queries = [(relative / name).as_posix() + "/" for name in directories]
-        queries += [(relative / name).as_posix() for name in entries]
-        ignored = _git_ignored(project, git, queries)
+        # Directories are asked about with a trailing slash, and a link to a folder also
+        # through a sentinel child path: a dir-only ignore pattern ("linked/") does not
+        # match a bare symlink path on Linux, because git does not consider the link a
+        # directory, while the sentinel's leading directory matches by name.
+        asked, queries = {}, []
+        for name in directories:
+            rel = (relative / name).as_posix()
+            for query in (rel, rel + "/"):
+                asked[query] = rel
+                queries.append(query)
+            path = Path(base) / name
+            if path.is_symlink() or (path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
+                sentinel = rel + "/.mcforge-ignore-probe"
+                asked[sentinel] = rel
+                queries.append(sentinel)
+        for name in entries:
+            rel = (relative / name).as_posix()
+            asked[rel] = rel
+            queries.append(rel)
+        ignored = {asked[q] for q in _git_ignored(project, git, queries) if q in asked}
         if ignored:
             directories[:] = [name for name in directories if (relative / name).as_posix() not in ignored]
         for name in directories + sorted(entries):
