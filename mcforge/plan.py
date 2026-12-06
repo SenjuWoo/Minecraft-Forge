@@ -31,6 +31,14 @@ ROUTES = [
     (("blockbench", "bbmodel"), "Blockbench model",
      ["bbmodel PROJECT FILE.bbmodel --block ID", "bbmodel PROJECT FILE.bbmodel --entity ID", "preview PROJECT FILE.bbmodel"], "content",
      ["Block models: one rotation axis per cube; entity models: rotate bones, not cubes", "Embed the texture in the .bbmodel before importing"]),
+    (("blockbench mcp", "bbmodel mcp", "minecraft mcp", "modding mcp", "mcp server", "ai tools", "ai-tools"), "AI MCP tools",
+     ["ai-tools  (pinned optional servers and their status)", "ai-tools blockbench-headless --install  (edit/animate .bbmodel files by MCP, no Blockbench app needed)",
+      "ai-tools minecraft-modding --install  (source/mapping lookup across versions)", "guide tools"], "tools",
+     ["The servers are provisioned per user at pinned commits and registered by the AI client, never bundled: "
+      "the Blockbench one is GPL-3.0 and ships outside this MIT toolkit",
+      "Headless Blockbench MCP edits files on disk inside its --root; reopen a model in Blockbench after headless "
+      "edits and never edit the same file both ways at once",
+      "The CLI stays the evidence path: preview, model-check, bbmodel import and verify read the same files"]),
     (("animation", "animated", "geckolib", "keyframe", "physics", "boss fight", "custom model", "character", "companion", "jiggle",
       "spring", "high quality", "detailed", r"re:boss(?:es)?\b(?!-)", r"re:(?:boss|health) phases?\b", "camera shake", "screen shake", "attack pattern"),
      "character mob (GeckoLib)",

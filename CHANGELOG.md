@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.11.0 - 2026-12-06
+
+Two pinned optional AI MCP servers join the workbench, provisioned like `setup-java` and never bundled (the toolkit stays MIT and server-free by default). No command or option was removed.
+
+- New `ai-tools [NAME] [--install] [--force]`: status JSON for the pins (installed? at the pin? Node fit? the exact `mcp_config` for an AI client), or provisioning. `--install` clones the pinned commit into the per-user ai-tools root (`%LOCALAPPDATA%\Minecraft-Tools\ai-tools`, `~/.local/share/minecraft-forge/ai-tools`, or `MCFORGE_AI_TOOLS_ROOT`), npm-installs/builds it there, verifies the checkout is the pin, probes it over MCP stdio (initialize + tools/list), and records provenance beside it. An existing folder is refused unless `--force` moves it aside.
+- `blockbench-headless` (jasonjgardner/blockbench-mcp-plugin @ `97a8a80`, GPL-3.0-or-later, external): edits `.bbmodel` files directly by MCP - groups/cubes/UVs/textures, animations and keyframes, validation gates, renders and Bedrock/Java/GeckoLib exports - with no Blockbench app, confined to `--root {project}`. Validated live: create/edit/validate/keyframe/export/render cycles, and its output passes `model-check`.
+- `minecraft-modding` (adhi-jp/minecraft-modding-mcp 9.0.0-rc.2 @ `5d0a135`, MIT, external): source/mapping lookup across versions, class/version diffs, mod JAR inspection, Mixin/access validation and NBT tools, complementing `sources`. Validated live against a real NeoForge JAR.
+- `doctor`: `optional_tools` gains `blockbench_headless` and `minecraft_modding` entrypoints (null until provisioned), and the `mcp` line now says what is and is not registered.
+- `plan`: MCP/Blockbench-MCP requests route to `ai-tools` and `guide tools`.
+- Guides/facts updated (`guide tools`, AGENTS, skill, THIRD-PARTY pins and licences). Evaluated and not adopted: live-only Blockbench bridges that need the desktop app (the same upstream release ships that plugin for later), and a modding server whose native dependencies do not build on the tested Node 26 host.
+
 ## 1.10.1 - 2026-12-05
 
 Sixteen field lessons folded in. No command or option was removed.

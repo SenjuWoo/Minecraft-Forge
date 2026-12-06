@@ -68,7 +68,28 @@ The [CurseForge API](https://docs.curseforge.com/rest-api/) uses an `x-api-key` 
 
 Use an existing image editor for final textures, Blockbench for an appropriate model workflow, Blender for assets that need it, or an audio tool for sound. Resolve the installed tool and exact export format when that task arises. Do not preload editor bridges, cloud APIs or asset-generation services for ordinary Java work. A tool being available does not require using it.
 
-No Minecraft MCP server is registered or running by default. The CLI supplies the current workflows without standing schemas or a background process. Add a project-scoped, on-demand MCP only if a future operation needs persistent editor/game state that the CLI cannot inspect efficiently.
+No Minecraft MCP server is registered by the toolkit, and the CLI supplies the current workflows without standing schemas or a background process. Two pinned servers are available *on demand* for the work the CLI cannot do (editing a model interactively, looking sources up across versions); `ai-tools` provisions them, an AI client registers them:
+
+| Tool | Pinned upstream | Role |
+|---|---|---|
+| `blockbench-headless` | jasonjgardner/blockbench-mcp-plugin @ `97a8a80` (GPL-3.0-or-later, external) | Create/edit/animate `.bbmodel` files on disk by MCP: bones, cubes, face UVs, textures, keyframes, validation gates, renders, Bedrock/Java/GeckoLib exports. No Blockbench app needed; `--root {project}` confines it to one project folder. Several agents can work at once (writes carry a revision; a stale one is refused). |
+| `minecraft-modding` | adhi-jp/minecraft-modding-mcp 9.0.0-rc.2 @ `5d0a135` (MIT, external) | Source/mapping lookup across Minecraft versions, class and version diffs, mod JAR inspection, Mixin/access-widener/access-transformer validation, NBT tools. Complements `sources`, which reads a project's own prepared artifacts. |
+
+```text
+ai-tools                                  status of both pins (installed? current? server command?)
+ai-tools blockbench-headless --install    provision one tool
+ai-tools --install                        provision both
+```
+
+`--install` is the one network operation, like `setup-java`: it clones the pinned commit (never a moving branch) into the per-user ai-tools root (`%LOCALAPPDATA%\Minecraft-Tools\ai-tools`, `~/.local/share/minecraft-forge/ai-tools`, or `MCFORGE_AI_TOOLS_ROOT`), installs/builds it there with npm, probes it over MCP stdio (`initialize` + `tools/list`), and records provenance beside it. It needs git, Node and npm once; running the server afterwards needs only Node. An existing folder is refused unless `--force` moves it aside. The GPL-3.0 Blockbench server is **not** redistributed in this toolkit's package; the pin and its licence are recorded in THIRD-PARTY.md.
+
+`ai-tools` output includes a ready `mcp_config` per tool. Register it with the AI client (for Hermes/Claude/Codex/Grok/Kimi chats, the bundle's `game-minecraft` profile wires both servers per project; the toolbox can also start them on demand by describing the task). Fresh chats pick the registration up; this toolkit never edits another app's config itself.
+
+Rules of use:
+
+- Headless Blockbench edits files on disk; a model open in the Blockbench desktop app does not reload automatically. Reopen after headless edits, and do not edit the same file both ways at once. (The desktop app's own live MCP plugin ships with the same upstream release if the app is installed.)
+- The CLI stays the evidence path: `preview`, `model-check`, `bbmodel` import, `pipeline` generators and `verify` read the same files the MCP writes, so an MCP-made model still passes through the project's own gates before it ships.
+- A modified or older provision shows as installed but not `pin_current`; reinstall with `--force` to move to the pin. Recheck a pin when upstream releases (the modding server is pinned at an RC).
 
 ## Tool failure
 

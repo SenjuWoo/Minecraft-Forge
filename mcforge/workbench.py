@@ -51,6 +51,16 @@ def jdk_root() -> Path:
     return Path.home() / ".local/share/minecraft-forge-jdks"
 
 
+def ai_tools_root() -> Path:
+    """Where `ai-tools --install` puts the optional pinned MCP servers: shared by every toolkit copy
+    (MCFORGE_AI_TOOLS_ROOT overrides), beside the provisioned JDKs."""
+    if os.environ.get("MCFORGE_AI_TOOLS_ROOT"):
+        return Path(os.environ["MCFORGE_AI_TOOLS_ROOT"])
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Minecraft-Tools" / "ai-tools"
+    return Path.home() / ".local/share/minecraft-forge/ai-tools"
+
+
 def java_candidates(explicit: Path | None = None) -> list[Path]:
     candidates = [explicit] if explicit else []
     candidates += [Path(os.environ[key]) for key in ("MCFORGE_JAVA_HOME", "JAVA_HOME") if os.environ.get(key)]

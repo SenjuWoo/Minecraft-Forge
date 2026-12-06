@@ -8,6 +8,13 @@ Downloaded Gradle distributions, NeoForge, Minecraft, Mojang mappings, Parchment
 
 Optional `setup-java` uses the [official Adoptium API](https://api.adoptium.net/) and official Temurin21 GitHub releases. It resolves an immutable release URL, verifies the published SHA-256 and retains that JDK's license/notices. Java is not included in the portable toolkit. Installed mods are inspected locally and never bundled by the toolkit package command.
 
+Optional `ai-tools` provisions two pinned MCP servers into the per-user ai-tools root (never into the toolkit package, which keeps their licences and supply chain separate):
+
+- Blockbench headless MCP: [jasonjgardner/blockbench-mcp-plugin](https://github.com/jasonjgardner/blockbench-mcp-plugin) at commit `97a8a80d3a37bf95c5e136d93d2c7da399fff753` (post-v1.10.1 main), GPL-3.0-or-later. Its own LICENSE is retained in the provisioned copy. Because the toolkit is MIT, this server is cloned at install time from the pinned commit and is not redistributed here.
+- Minecraft modding MCP: [adhi-jp/minecraft-modding-mcp](https://github.com/adhi-jp/minecraft-modding-mcp) at commit `5d0a135fee7f978a922f68da10cf5c4f6ff1b9ba` (9.0.0-rc.2), MIT. Its LICENSE is retained in the provisioned copy.
+
+Both are built with npm in the provisioned folder only; their dependencies retain their own licences. `ai-tools` records the pin, upstream and licence beside each install (`MCFORGE-AI-TOOL.json`) and probes the server over MCP stdio after building.
+
 ## Templates added in 1.0.0
 
 Recorded with source URL, commit or version and SHA-256 in `vendor/targets.json` (refresh: `scripts/vendor_templates.py`).

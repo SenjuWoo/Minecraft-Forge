@@ -65,6 +65,15 @@ def guide_text(topic: str) -> str:
 OPTIONAL_TOOLS = ("blockbench", "magick", "ffmpeg", "krita", "gimp", "aseprite", "audacity", "blender", "rg")
 
 
+def _ai_installed() -> dict:
+    """Doctor's view of the optional pinned MCP servers (`ai-tools`): entrypoint when provisioned, else None."""
+    try:
+        from .aitools import installed_entrypoints
+        return installed_entrypoints()
+    except (ImportError, OSError, ValueError):
+        return {"blockbench_headless": None, "minecraft_modding": None}
+
+
 def emit(value, output: Path | None = None):
     text = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
     if output:
@@ -132,9 +141,9 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
             "target": {"minecraft": info["target"].get("minecraft") if info else "1.21.1",
                        "neoforge": info["target"].get("neo_version") if info else template["neo_version"], "java": required_java},
             "ready": ready, "java": java, "targets": targets, "git": shutil.which("git"), "rg": shutil.which("rg"),
-            "optional_tools": {name: shutil.which(name) for name in OPTIONAL_TOOLS},
+            "optional_tools": {**{name: shutil.which(name) for name in OPTIONAL_TOOLS}, **_ai_installed()},
             "template": {"verified": True, "commit": template["commit"], "sha256": template["sha256"]},
-            "gradle_cache": _gradle_cache(), "mcp": "not needed; no server registered",
+            "gradle_cache": _gradle_cache(), "mcp": "none registered by the toolkit; optional pinned servers on demand via ai-tools (guide tools)",
             "missing": [] if ready else [f"JDK {required_java} with javac and a resolved project target; run setup-java --major {required_java}, inspect project errors/drift or guide tools"]}
     if info:
         result["target"]["loader"] = info.get("loader", "neoforge")
@@ -396,6 +405,7 @@ EXAMPLES = {
     "search": "minecraft-forge search geckolib --loader neoforge --minecraft 1.21.1",
     "sources": "minecraft-forge sources --project PATH DeferredRegister",
     "setup-java": "minecraft-forge setup-java --major 21 --plan",
+    "ai-tools": "minecraft-forge ai-tools blockbench-headless --install",
     "tests": "minecraft-forge tests PATH",
     "libs": "minecraft-forge libs --add geckolib --project PATH",
     "pack": 'minecraft-forge pack PATH --kind resource --name "Stone Age" --retexture block/stone',
@@ -630,6 +640,10 @@ def parser() -> argparse.ArgumentParser:
     setup = commands.add_parser("setup-java", help="explicitly provision a verified local JDK (8, 17, 21 or 25)")
     setup.add_argument("--plan", action="store_true", help="resolve official package identity without downloading it")
     setup.add_argument("--major", type=int, choices=(8, 17, 21, 25), default=21, help="17: Forge 1.20.1; 21: NeoForge 1.21.x; 25: 26.x and Fabric Loom; 8: ForgeGradle 7 run tasks")
+    aitools = commands.add_parser("ai-tools", help="pinned optional AI MCP tools (Blockbench .bbmodel editing; Minecraft source/mapping lookup): status, or --install to provision")
+    aitools.add_argument("name", nargs="?", choices=("blockbench-headless", "minecraft-modding", "all"), help="tool to inspect or install; default: all")
+    aitools.add_argument("--install", action="store_true", help="clone the pinned commit into the per-user ai-tools root, build it, and probe it over MCP stdio (network; needs git, Node and npm)")
+    aitools.add_argument("--force", action="store_true", help="with --install: move an existing install aside and replace it with the pin")
     tests = commands.add_parser("tests", help="add game-test wiring and a load smoke test to a NeoForge project before Minecraft 1.21.5")
     tests.add_argument("path", type=Path)
     libs = commands.add_parser("libs", help="catalog of popular libraries; resolve or add an exact release (network)")
@@ -910,6 +924,9 @@ def main(argv=None) -> int:
             result = check_textures(args.path)
             emit(result)
             return 1 if result["problems"] else 0
+        elif args.command == "ai-tools":
+            from .aitools import install as ai_install, status as ai_status
+            emit(ai_install(args.name, force=args.force) if args.install else ai_status(args.name))
         elif args.command == "setup-java":
             from .provision import setup_java
             emit(setup_java(args.plan, args.major) if args.major != 21 else setup_java(args.plan))
