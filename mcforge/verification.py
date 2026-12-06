@@ -102,7 +102,7 @@ def _git_ignored(project: Path, git: str | None, rel_paths: list[str]) -> set[st
         return set()
     if done.returncode not in (0, 1):   # 1 = nothing ignored; other codes = could not ask
         return set()
-    return {path for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
+    return {path.rstrip("/") for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
 
 
 def _inputs(project: Path) -> dict:
@@ -122,7 +122,12 @@ def _inputs(project: Path) -> dict:
         # Git-ignored working folders (a reference extract, a nested worktree, a junction
         # to either) are not verification inputs: prune them before the link check and
         # before they eat the file budget. A link that is not ignored still refuses.
-        ignored = _git_ignored(project, git, [(relative / name).as_posix() for name in directories + entries])
+        # Directories are asked about with a trailing slash: a dir-only ignore pattern
+        # ("linked/") does not match a bare symlink-to-folder path on Linux, because git
+        # does not consider the link a directory unless the slash says so.
+        queries = [(relative / name).as_posix() + "/" for name in directories]
+        queries += [(relative / name).as_posix() for name in entries]
+        ignored = _git_ignored(project, git, queries)
         if ignored:
             directories[:] = [name for name in directories if (relative / name).as_posix() not in ignored]
         for name in directories + sorted(entries):
