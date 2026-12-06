@@ -8,7 +8,7 @@ Project commands live in mob/, never in lib/ (`pipeline --force` refreshes lib/)
     ALL_ORDER = ["rig", "model", "texture", "overlays", "cubes", "blocks", "anim", "sheets", "sprites", "sounds"]
 adds them (ALL_ORDER is optional and replaces the default order).
 
-Several mobs (pipeline.json "mobs"): every command runs once per mob, each in its own process (PIPELINE_MOB); select
+Several mobs (discovered by lib/paths.py): every command runs once per mob, each in its own process (PIPELINE_MOB); select
 with --mob NAME[,NAME] (default: all). plan and release run once.
 """
 from __future__ import annotations

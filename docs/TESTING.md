@@ -83,12 +83,28 @@ Bare NeoForge 1.21.1 `init` keeps the stock MDK, which contains **zero GameTests
 - `runAfterDelay(ticks, ...)` stages a provocation after spawn settles.
 - Breeding: `canParent()` needs tame (for horses), grown (not a baby), full health and in love; two parents within 3 blocks breed after the breed goal's 60-tick timer even where pathfinding is broken.
 - **Mock players are not in the level.** `GameTestHelper.makeMockPlayer` creates a `Player` that is never added, so `TamableAnimal.getOwner()` (a level lookup by UUID) returns null: `isOwnedBy(player)` is false and owner-only interactions silently refuse. `makeMockServerPlayerInLevel()` works; it is marked deprecated for removal in 1.21.1 and is in creative mode, so `ItemUtils.createFilledResult` keeps the empty container in hand and puts the filled item in the inventory: assert on the inventory. Remove that player from the `PlayerList` when the test ends, or hostile mobs in later tests path toward it.
+- **The vanilla mock cannot hold synced attachments, and it will not take damage yet.** Its embedded connection rejects NeoForge's `neoforge:sync_attachments` payload, so any test that syncs an attachment fails with "Payload neoforge:sync_attachments may not be sent to the client!" on placeNewPlayer. A fresh mock also ignores damage for its first 60 ticks (spawn invulnerability). For employee/attachment tests use a mob enrolled through the mod's own path, or build the survival player below.
+- **A survival mock player, built by hand (NeoForge 1.21.1).** The vanilla mock always reports creative, so mob targeting, creative-exempt rules and hostility checks never fire, and synced attachments throw as above. This recipe (verified: a suite of 24 GameTests including a survival-targeting test went from failing to passing) registers the sync channel on an embedded connection and sets survival:
+
+```java
+var cookie = CommonListenerCookie.createInitial(profile, false);
+Connection c = new Connection(PacketFlow.SERVERBOUND);
+new EmbeddedChannel(c);
+ChannelAttributes.getOrCreateCommonChannels(c, ConnectionProtocol.PLAY)
+        .add(ResourceLocation.fromNamespaceAndPath("neoforge", "sync_attachments"));
+ServerPlayer p = new ServerPlayer(server, level, profile, cookie.clientInformation());
+server.getPlayerList().placeNewPlayer(c, p, cookie);
+p.setGameMode(GameType.SURVIVAL);
+// ... use p ...
+server.getPlayerList().remove(p);
+```
 - **A movement test that passes in 2 ticks is probably not testing movement.** Assert the start condition (distance) and a minimum elapsed tick count, then `succeedWhen` the end condition.
 - Natural spawns without a world: after an `add_spawns` biome modifier, assert `biome.getMobSettings().getMobs(MobCategory.CREATURE).unwrap()` contains your type with the expected weight and group sizes (the modified settings are visible there), plus one biome that must not have it.
 
 - An attack test that cannot pass early: assert the starting distance, a minimum number of elapsed ticks, the health drop and the displacement, against a NoAI husk at a known range. Add the negative next to it (a villager, a golem, a second mob of the kind and a tamed wolf inside the area stay unharmed).
 - Comparing a server event with what the client drew: compare against the frame at the server's tick, not the newest frame. A spawn packet lands a tick after the shot while the arm is still moving, which read as a random 0.15-0.3 block error until the trace used the pose at fire time (then 0.004-0.013).
 - Receipts follow the inputs: regenerate assets before `verify`, never between `verify` and `verify --check`, and never let a background generator write into the mod while `verify` runs.
+- **Parallel package builds: sibling worktrees plus a run-slot lock.** To build one mod in several checkouts at once, put the git worktrees in a sibling folder, never under the project (`verify` hashes the project tree; git-ignored folders inside it are skipped, but a nested worktree that is not ignored counts as inputs and its `.git` file is a link). Give each worktree its own paths config, and wrap `verify`/`devshots` in a file-lock slot runner (for example 3 server runs and 1 client run at a time) so several Gradle game runs do not exhaust RAM. `verify --client` already takes the machine's screen lock when a lock tool is present.
 - A screenshot nobody opened proves nothing. Looks are verified by opening the PNGs, comparing them with the brief's checklist and writing down what was seen.
 
 ## Client screenshot automation
@@ -99,6 +115,8 @@ Bare NeoForge 1.21.1 `init` keeps the stock MDK, which contains **zero GameTests
 
 - `DevShots.java`, the engine: creates a flat creative world (it also dismisses the first-launch accessibility screen of a new game directory), then plays a script one step at a time and quits. `devshots --force` replaces it.
 - `DevScenes.java`, the script, yours and never overwritten: scenes built from steps. Starter scenes: `turntable` (ten shots), `uv` (orientation proof with the UV test texture, including straight above and below) and `night`.
+
+Two scene shapes worth knowing: `shotPlayer(name, yaw, pitch, factor)` shoots the local player's own body (a costume, a transformation, a render layer) from a client-only camera stand, because teleporting the spectator player would move the body being shot; end such a scene with `restoreCamera()`. And `shotHud(name)` turns the GUI back on for one shot (the run hides it for clean entity shots). A HUD screenshot alone cannot catch a row drawn past its panel frame — that failure passed every gate until a human saw it in game — so measure the row in the scene (`DevShots.hudRow("sin_row", mc.font.width(text), PANEL_W)`) and gate `overflow` with a devlog rule.
 
 ```java
 if (DevShots.wanted("attack")) {

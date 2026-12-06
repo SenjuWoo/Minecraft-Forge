@@ -22,6 +22,10 @@ ALL_FACES = frozenset(NAMES.values())
 MAX_FILE = 64 * 1024 * 1024
 
 
+class _Elementless(ValueError):
+    """A block/item model that only names a parent: no elements, so nothing to compare."""
+
+
 def _turned(rotation) -> bool:
     return any(abs(float(angle)) > 1e-9 for angle in (rotation or (0, 0, 0)))
 
@@ -139,6 +143,8 @@ def load_boxes(path: Path) -> tuple[str, list[dict]]:
         return "bbmodel", _bbmodel_boxes(data)
     if "elements" in data:
         return "block", _block_boxes(data)
+    if "parent" in data:
+        raise _Elementless(f"block/item model without elements (parent {data['parent']!r}): nothing to compare")
     raise ValueError("Unknown model format: expected .bbmodel, .geo.json or a block model with elements")
 
 
@@ -156,10 +162,19 @@ def _hidden(plane: float, axis: int, sign: int, rect: list[tuple[float, float]],
 
 
 def check_model(path: Path, eps: float = 0.01) -> dict:
-    """Report same-facing coplanar overlapping faces (z-fighting) in a model file."""
+    """Report same-facing coplanar overlapping faces (z-fighting) in a model file.
+
+    An elementless block/item model (only a parent) is reported as skipped with an
+    empty finding list: it has no boxes to compare, which is not a failure. Naming
+    it directly or finding it while walking a folder gives the same answer.
+    """
     if not 0 < eps <= 1:
         raise ValueError("--eps must be between 0 and 1 pixel")
-    kind, boxes = load_boxes(path)
+    try:
+        kind, boxes = load_boxes(path)
+    except _Elementless as skipped:
+        return {"file": str(path), "format": "block", "cubes": 0, "frames": 0, "eps": eps,
+                "z_fighting": [], "status": "skipped", "reason": str(skipped)}
     frames: dict[tuple, list[dict]] = {}
     for box in boxes:
         frames.setdefault(box["frame"], []).append(box)
@@ -190,3 +205,50 @@ def check_model(path: Path, eps: float = 0.01) -> dict:
             "note": "Cubes are compared within one rigid frame (same rotations about the same pivots) at the rest pose; "
                     "posed frames and cubes in different frames are not checked. Every cube counts as opaque, so an overlap "
                     "covered by another cube is skipped."}
+
+
+def _model_files(folder: Path) -> list[Path]:
+    """Model files under a folder: every .bbmodel and .geo.json, plus .json under a models/ or geo/ folder."""
+    found = []
+    for path in folder.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.suffix == ".bbmodel" or path.name.endswith(".geo.json"):
+            found.append(path)
+        elif path.suffix == ".json" and {"models", "geo"} & set(path.relative_to(folder).parts[:-1]):
+            found.append(path)
+    return sorted(found)
+
+
+def check_path(path: Path, eps: float = 0.01) -> dict:
+    """model-check a file, or every model under a folder (``model-check .`` beside audio-check/texture-check).
+
+    A folder result carries the per-file results, the elementless models it skipped (with the reason) and any
+    file it could not read as a problem: one unreadable model never hides the rest, and the overall status is
+    "error" while a problem stands. ``z_fighting`` is the total finding count; ``findings`` flattens them.
+    """
+    path = Path(path)
+    if not path.is_dir():
+        return check_model(path, eps)
+    candidates = _model_files(path)
+    if not candidates:
+        raise ValueError(f"No model files under {path}: expected .bbmodel, .geo.json or models under models/ or geo/")
+    results, skipped, problems, findings = [], [], [], []
+    for candidate in candidates:
+        try:
+            result = check_model(candidate, eps)
+        except Exception as error:   # one malformed model must not hide the rest of the folder
+            problems.append({"file": str(candidate), "error": str(error)})
+            continue
+        if result["status"] == "skipped":
+            skipped.append({"file": result["file"], "reason": result["reason"]})
+            continue
+        results.append(result)
+        findings.extend({**finding, "file": result["file"]} for finding in result["z_fighting"])
+    status = "error" if problems else "z_fighting" if findings else "clean"
+    return {"file": str(path), "format": "folder", "eps": eps, "models": len(results), "results": results,
+            "skipped": skipped,
+            "problems": problems, "cubes": sum(result["cubes"] for result in results),
+            "z_fighting": len(findings), "findings": findings, "status": status,
+            "note": "Folder check over .bbmodel/.geo.json files and .json under models/ or geo/; elementless "
+                    "block/item models are skipped, not failed. Per-file notes are in models."}

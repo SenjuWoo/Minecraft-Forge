@@ -457,7 +457,7 @@ def parser() -> argparse.ArgumentParser:
     instances.add_argument("--root", type=Path, action="append", help="launcher folder to read instead of the default locations; repeatable")
     ship = commands.add_parser("deploy", help="plan (or with --apply perform) copying the verified mod JAR into one instance")
     ship.add_argument("path", type=Path, help="project directory")
-    ship.add_argument("--instance", type=Path, required=True, help="instance folder from: instances")
+    ship.add_argument("--instance", type=Path, required=True, help="instance folder or name from: instances")
     ship.add_argument("--apply", action="store_true", help="write into the instance; without it only the plan is printed")
     ship.add_argument("--allow-mismatch", action="store_true", help="deploy although loader, Minecraft version or a required dependency differ")
     ship.add_argument("--allow-running", action="store_true", help="apply although a game is running from the instance")
@@ -470,7 +470,7 @@ def parser() -> argparse.ArgumentParser:
     link = commands.add_parser("links", help="predict NoSuchMethodError / AbstractMethodError / NoClassDefFoundError between "
                                "installed mods, and classes compiled for a newer Java than the game runs, from their class files (read-only)")
     link_source = link.add_mutually_exclusive_group(required=True)
-    link_source.add_argument("--instance", type=Path, help="instance folder from: instances")
+    link_source.add_argument("--instance", type=Path, help="instance folder or name from: instances")
     link_source.add_argument("--mods-dir", type=Path, help="any folder of JARs, e.g. a copy of mods/ with an update applied")
     link.add_argument("--java", type=int, help="Java feature version the game runs on (class versions, multi-release JARs); default: "
                       "the instance's Java path, else the Java its Minecraft version requires; 21 for --mods-dir")
@@ -478,7 +478,7 @@ def parser() -> argparse.ArgumentParser:
     flight = commands.add_parser("preflight", help="before launching: FML dependency failures (nested JARs included), mixin collisions "
                                  "between mods, what ended the last launch, and the link check (read-only)")
     flight_source = flight.add_mutually_exclusive_group(required=True)
-    flight_source.add_argument("--instance", type=Path, help="instance folder from: instances")
+    flight_source.add_argument("--instance", type=Path, help="instance folder or name from: instances")
     flight_source.add_argument("--mods-dir", type=Path, help="any folder of JARs, e.g. a copy of mods/ with a change applied")
     flight.add_argument("--minecraft", help="Minecraft version for minecraft dependency rows (default: the instance's)")
     flight.add_argument("--loader-version", help="NeoForge/Forge version for neoforge/forge dependency rows (default: the instance's)")
@@ -588,8 +588,8 @@ def parser() -> argparse.ArgumentParser:
     textures = commands.add_parser("texture-check", help="entity textures before the build: every glow mask has its base texture, "
                                    "the same size and a lit texel; a glow layer in the code has a mask")
     textures.add_argument("path", type=Path, help="project directory")
-    check = commands.add_parser("model-check", help="find z-fighting (same-facing coplanar overlapping faces) in a .bbmodel, .geo.json or block model")
-    check.add_argument("file", type=Path)
+    check = commands.add_parser("model-check", help="find z-fighting (same-facing coplanar overlapping faces) in a .bbmodel, .geo.json or block model, or every model under a folder")
+    check.add_argument("file", type=Path, help="model file, or a folder to walk (.bbmodel/.geo.json anywhere, .json under models/ or geo/)")
     check.add_argument("--eps", type=float, default=0.01, help="plane tolerance in pixels (default 0.01)")
     quick = commands.add_parser("quickstart", help="create a pinned project and generate starter assets in one command")
     quick.add_argument("path", type=Path)
@@ -698,6 +698,10 @@ def main(argv=None) -> int:
         except (AttributeError, ValueError, OSError):
             pass
     try:
+        if getattr(args, "instance", None) is not None:
+            # --instance accepts a bare instance name as written in plans (WooVoid), not only a full path.
+            from .launchers import resolve_instance
+            args.instance = resolve_instance(args.instance)
         if args.command == "doctor":
             result = doctor(args.java_home, args.project)
             emit(result)
@@ -853,10 +857,10 @@ def main(argv=None) -> int:
             emit(result)
             return 1 if result["problems"] else 0
         elif args.command == "model-check":
-            from .modelcheck import check_model
-            result = check_model(args.file, args.eps)
+            from .modelcheck import check_path
+            result = check_path(args.file, args.eps)
             emit(result)
-            return 1 if result["z_fighting"] else 0
+            return 2 if result["status"] == "error" else 1 if result["status"] == "z_fighting" else 0
         elif args.command == "quickstart":
             version, options = target_arguments(args)
             options |= {"git": False} if args.no_git else {}

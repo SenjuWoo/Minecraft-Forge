@@ -50,7 +50,7 @@ def _write_lock(path: Path, lock: dict):
         temp.unlink(missing_ok=True)
 
 
-def gradle_block(subject: str) -> str:
+def gradle_block(subject: str, mod_id: str = "") -> str:
     return f"""{BEGIN}
 neoForge {{
     runs {{
@@ -61,6 +61,7 @@ neoForge {{
             loadedMods = [neoForge.mods[project.mod_id], neoForge.mods["${{project.mod_id}}_tests"]]
             systemProperty 'mcforge.devshots', 'true'
             systemProperty 'mcforge.devshots.subject', '{subject}'
+            systemProperty 'mcforge.devshots.modid', '{mod_id or "{project.mod_id}"}'
             systemProperty 'mcforge.trace', 'true'
             programArguments.addAll('--width', '1280', '--height', '800')
         }}
@@ -97,7 +98,7 @@ def add_devshots(project: Path, subject: str | None = None, *, force: bool = Fal
                           encoding="utf-8", newline="\n")
     build = project / "build.gradle"
     text = build.read_text(encoding="utf-8")
-    block = gradle_block(subject)
+    block = gradle_block(subject, lock["mod_id"])
     if BEGIN in text and END in text:
         start, end = text.index(BEGIN), text.index(END) + len(END)
         text = text[:start] + block.rstrip("\n") + text[end:]

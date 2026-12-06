@@ -71,7 +71,14 @@ def java(m: dict) -> str:
              f"public final class {cls} {{", f"    private {cls}() {{}}", ""]
     for b in m["bones"]:
         lines.append(f'    public static final String {b["name"].upper()} = "{b["name"]}";')
-    lines += ["", "    /** The bone the head look is added to; no clip keys it. */", f"    public static final String LOOK = {m['look'].upper()};", ""]
+    if m["look"]:
+        # A bone literally named "look" already emitted the LOOK constant above; emitting it again is a duplicate field.
+        if m["look"].upper() != "LOOK":
+            lines += ["", "    /** The bone the head look is added to; no clip keys it. */",
+                      f"    public static final String LOOK = {m['look'].upper()};", ""]
+    else:
+        lines += ["", "    /** No head-look bone in this rig; look code must check for null before using LOOK. */",
+                  "    public static final String LOOK = null;", ""]
     for g, members in m["swap_groups"].items():
         lines.append(f"    public static final List<String> SWAP_{g.upper()} = List.of({', '.join(x.upper() for x in members)});")
     lines += ["", "    /** Bones code writes every frame; no clip keys them. */",
@@ -134,8 +141,10 @@ def validate(args) -> int:
             errs.append(f"spring {s['bone']}: not a procedural bone")
         elif parent.get(s["bone"]) is None:
             errs.append(f"spring {s['bone']}: a sprung bone needs a parent (its anchor)")
-    if m["look"] not in m["procedural"]:
+    if m["look"] and m["look"] not in m["procedural"]:
         errs.append(f"look bone {m['look']} must be procedural (list it in EXTRA_PROCEDURAL)")
+    if m["look"] and m["look"] not in seen:
+        errs.append(f"look bone {m['look']} is not a bone of this rig")
     for leg in m["legs"]:
         if leg not in seen:
             errs.append(f"LEGS names an unknown bone {leg}")

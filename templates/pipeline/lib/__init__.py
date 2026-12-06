@@ -1,7 +1,7 @@
 """Pipeline machinery (scaffolded by the Minecraft Forge toolkit). Yours to edit.
 
-Several mobs can share this lib: pipeline.json "mob" is the first one (package mob/), "mobs" lists every mob and the
-others live in mobs/<name>/. build_assets.py runs each selected mob in its own process with PIPELINE_MOB=<name>;
+Several mobs can share this lib: pipeline.json "mob" is the first one (package mob/), the others live in
+mobs/<name>/ and are discovered from their rig.py by lib/paths.py. build_assets.py runs each selected mob in its own process with PIPELINE_MOB=<name>;
 here that mob's package is installed as `mob` before any generator imports it.
 """
 from __future__ import annotations

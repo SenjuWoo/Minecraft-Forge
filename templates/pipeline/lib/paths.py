@@ -2,8 +2,12 @@
 MEDIA (review images) and BUILD (intermediate, git-ignored).
 
 Several mobs: "mob" is the first (package mob/, build/, media/, palette.json, spring_gains.json as before); every
-other name in "mobs" has its package in mobs/<name>/ and its own build/<name>/ and media/<name>/. A mobs/<name>/
-palette.json replaces the shared palette for that mob; its spring gains are mobs/<name>/spring_gains.json."""
+other mob has its package in mobs/<name>/ and its own build/<name>/ and media/<name>/. A mobs/<name>/
+palette.json replaces the shared palette for that mob; its spring gains are mobs/<name>/spring_gains.json.
+Mobs are discovered from their folders (mobs/<name>/rig.py), so adding one crew's mob never rewrites a
+central list that another crew is editing at the same time; a legacy "mobs" list in pipeline.json is
+still honoured for pipelines scaffolded before discovery existed."""
+
 from __future__ import annotations
 
 import json
@@ -16,7 +20,8 @@ PIPE = Path(__file__).resolve().parent.parent
 CONFIG = json.loads((PIPE / "pipeline.json").read_text(encoding="utf-8"))
 MOD = CONFIG["mod_id"]
 PRIMARY = CONFIG["mob"]
-MOBS = list(dict.fromkeys([PRIMARY, *CONFIG.get("mobs", [])]))
+_discovered = sorted(p.parent.name for p in (PIPE / "mobs").glob("*/rig.py")) if (PIPE / "mobs").is_dir() else []
+MOBS = list(dict.fromkeys([PRIMARY, *_discovered, *CONFIG.get("mobs", [])]))
 MOB = os.environ.get("PIPELINE_MOB") or PRIMARY
 if MOB not in MOBS:
     raise SystemExit(f"PIPELINE_MOB={MOB!r} is not in pipeline.json (mobs: {', '.join(MOBS)})")

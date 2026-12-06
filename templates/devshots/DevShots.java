@@ -26,10 +26,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -65,6 +67,8 @@ public final class DevShots {
     static final Logger LOGGER = LogUtils.getLogger();
     private static final boolean ENABLED = Boolean.getBoolean("mcforge.devshots");
     static final String SUBJECT = System.getProperty("mcforge.devshots.subject", "minecraft:pig");
+    /** This mod's id (the devshots run passes it as mcforge.devshots.modid), for namespace work such as the audio scene. */
+    static final String MOD_ID = modId();
     private static final int TIMEOUT_TICKS = Integer.getInteger("mcforge.devshots.timeout", 20 * 60 * 20);
     private static final String WORLD = worldSetting();
     /** True in a normal-terrain world with structures (world setting "normal"); false in the flat test world. */
@@ -86,6 +90,7 @@ public final class DevShots {
     private static List<Step> script;
     private static String scenes;
     static Entity subject;
+    private static Entity cameraStand;
 
     private DevShots() {}
 
@@ -198,6 +203,16 @@ public final class DevShots {
         return scenes;
     }
 
+    private static String modId() {
+        String set = System.getProperty("mcforge.devshots.modid", "");
+        if (!set.isBlank()) {
+            return set;
+        }
+        // Older build.gradle files have no modid property: the test mod is <modid>_tests by construction.
+        String testMod = TestMod.MODID;
+        return testMod.endsWith("_tests") ? testMod.substring(0, testMod.length() - "_tests".length()) : testMod;
+    }
+
     private static String worldSetting() {
         String value = System.getProperty("mcforge.devshots.world", "");
         Path file = Path.of("world.txt");   // the game directory is the working directory of the run
@@ -232,14 +247,19 @@ public final class DevShots {
             if (found == null) {
                 trace("locate", "structure=" + structureId + " found=0 ms=" + ms);
             } else {
+                // findNearestMapStructure returns the placement cell corner, whose y is 0 for random_spread
+                // sets: flying to y + heightAbove would bury the camera in the terrain. The stored y is the
+                // surface height a few blocks into the start instead, so heightAbove means above the ground.
                 BlockPos pos = found.getFirst();
-                LOCATED.put(structureId, pos);
-                trace("locate", String.format(Locale.ROOT, "structure=%s found=1 x=%d y=%d z=%d ms=%d", structureId, pos.getX(), pos.getY(), pos.getZ(), ms));
+                int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX() + 8, pos.getZ() + 8);
+                BlockPos at = new BlockPos(pos.getX(), surface, pos.getZ());
+                LOCATED.put(structureId, at);
+                trace("locate", String.format(Locale.ROOT, "structure=%s found=1 x=%d y=%d z=%d ms=%d", structureId, at.getX(), at.getY(), at.getZ(), ms));
             }
         });
     }
 
-    /** Where {@link #locate} found the structure (the start position; y is not the floor), or null. */
+    /** Where {@link #locate} found the structure: x/z of the start, y the surface height inside it, or null. */
     static BlockPos located(String structureId) {
         return LOCATED.get(structureId);
     }
@@ -315,6 +335,62 @@ public final class DevShots {
         place(mc, yawDeg, pitchDeg, Math.max(2.2, size * 1.8 + 1.0) * factor, s.getBbHeight() / 2);
     }
 
+    private static Entity cameraStand(Minecraft mc) {
+        if (cameraStand == null || cameraStand.isRemoved() || cameraStand.level() != mc.level) {
+            cameraStand = EntityType.ARMOR_STAND.create(mc.level);
+        }
+        return cameraStand;
+    }
+
+    /**
+     * Orbit the local player's own body (a costume, a transformation, a render layer) without moving it.
+     * Teleporting the spectator player would move the body being shot, so a client-only armor stand becomes
+     * the camera entity instead: it is placed and aimed here, the player renders like any other entity, and
+     * {@link #restoreCamera} hands the camera back. Yaw is measured from the player's front as in {@link #place}.
+     */
+    static void placeOnPlayer(Minecraft mc, float yawDeg, float pitchDeg, double distance, double aimY) {
+        Entity stand = cameraStand(mc);
+        double cx = mc.player.getX(), cy = mc.player.getY() + aimY, cz = mc.player.getZ();
+        double yaw = Math.toRadians(yawDeg), pitch = Math.toRadians(pitchDeg);
+        double dx = -Math.sin(yaw) * Math.cos(pitch), dz = -Math.cos(yaw) * Math.cos(pitch), dy = Math.sin(pitch);
+        double ex = cx + dx * distance, ey = cy + dy * distance, ez = cz + dz * distance;
+        double lookX = cx - ex, lookY = cy - ey, lookZ = cz - ez;
+        float cameraYaw = (float) Math.toDegrees(Math.atan2(-lookX, lookZ));
+        float cameraPitch = (float) -Math.toDegrees(Math.atan2(lookY, Math.sqrt(lookX * lookX + lookZ * lookZ)));
+        stand.setPos(ex, ey, ez);
+        stand.xo = ex;
+        stand.yo = ey;
+        stand.zo = ez;
+        stand.setYRot(cameraYaw);
+        stand.setXRot(cameraPitch);
+        stand.yRotO = cameraYaw;
+        stand.xRotO = cameraPitch;
+        mc.setCameraEntity(stand);
+    }
+
+    /** {@link #placeOnPlayer} with the distance and aim height taken from the player's hitbox. */
+    static void frameOnPlayer(Minecraft mc, float yawDeg, float pitchDeg, double factor) {
+        double size = Math.max(mc.player.getBbHeight(), mc.player.getBbWidth());
+        placeOnPlayer(mc, yawDeg, pitchDeg, Math.max(2.2, size * 1.8 + 1.0) * factor, mc.player.getBbHeight() / 2);
+    }
+
+    /** Hand the camera back to the player after {@link #placeOnPlayer} scenes. */
+    static void restoreCamera(Minecraft mc) {
+        if (cameraStand != null) {
+            mc.setCameraEntity(mc.player);
+        }
+    }
+
+    /**
+     * Trace one HUD row measured by the scene (its drawn pixel width against its panel width), for a devlog
+     * rule on {@code overflow}: a screenshot alone passes while a row spills out of its panel frame, so the
+     * scene computes the width it draws (for example {@code mc.font.width(text)}) and gates it here.
+     */
+    static void hudRow(String id, int usedWidth, int panelWidth) {
+        trace("hud", String.format(Locale.ROOT, "id=%s used=%d panel=%d overflow=%d",
+                id, usedWidth, panelWidth, usedWidth > panelWidth ? 1 : 0));
+    }
+
     /** Run an action on the integrated server thread for every server-side entity of the subject's type. */
     static void onServer(Minecraft mc, Consumer<Entity> action) {
         MinecraftServer server = mc.getSingleplayerServer();
@@ -372,6 +448,28 @@ public final class DevShots {
         Script shotFramed(String name, float yaw, float pitch, double factor) {
             then(5, mc -> frame(mc, yaw, pitch, factor));
             return then(3, mc -> shot(mc, name));
+        }
+
+        /** Shoot the local player's own body from a camera stand (see placeOnPlayer); end the scene with {@link #restoreCamera}. */
+        Script shotPlayer(String name, float yaw, float pitch, double factor) {
+            then(5, mc -> frameOnPlayer(mc, yaw, pitch, factor));
+            return then(3, mc -> shot(mc, name));
+        }
+
+        /** Give the camera back to the player after shotPlayer scenes. */
+        Script restoreCamera() {
+            return then(1, mc -> DevShots.restoreCamera(mc));
+        }
+
+        /**
+         * Take a screenshot with the GUI shown: devshots hides it for clean entity shots, so a HUD scene turns
+         * it back on, shoots, and hides it again. Pair it with {@link DevShots#hudRow} measurements and a
+         * devlog rule: a screenshot passes while a row drawn past its panel frame proves nothing on its own.
+         */
+        Script shotHud(String name) {
+            then(2, mc -> mc.options.hideGui = false);
+            then(3, mc -> shot(mc, name));
+            return then(1, mc -> mc.options.hideGui = true);
         }
 
         /** Locate a structure (bounded), then fly the spectator camera above it: 200 ticks let the chunks generate. */

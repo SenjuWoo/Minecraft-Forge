@@ -381,7 +381,8 @@ class Pipeline(Temp):
         self.assertIn("lib/voxel.py", again["refreshed"])
         with self.assertRaisesRegex(ValueError, "second mob"):
             pipeline.add_pipeline(project, "other_mob")
-        self.assertEqual(json.loads((project / "mcforge-project.json").read_text())["pipelines"], {"cave_stalker": "../asset-pipeline"})
+        # Scaffolding never edits the project manifest (parallel builders would conflict on it).
+        self.assertNotIn("pipelines", json.loads((project / "mcforge-project.json").read_text()))
 
     @unittest.skipUnless(HAVE_NUMPY, "numpy and Pillow are needed to run the scaffolded pipeline")
     def test_scaffolded_pipeline_builds_and_validates_the_example(self):

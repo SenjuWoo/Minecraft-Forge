@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
+import subprocess
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -60,10 +62,54 @@ def _hashes(project: Path, roots: list[str]) -> dict:
     return {p.relative_to(project).as_posix(): digest(p) for p in files}
 
 
+def _own_repo_git(project: Path) -> str | None:
+    """git executable when the project is the top of its own work tree, else None.
+
+    Ignore filtering must only apply to the project's own repository: a project
+    that merely sits inside a parent repository (a test temp folder, say) would
+    otherwise see every file of its own swallowed by the parent's .gitignore.
+    """
+    git = shutil.which("git")
+    if not git:
+        return None
+    try:
+        done = subprocess.run([git, "-C", str(project), "rev-parse", "--show-toplevel"],
+                              capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    top = done.stdout.decode("utf-8", "replace").strip()
+    if os.path.normcase(os.path.abspath(top)) != os.path.normcase(str(project.resolve())):
+        return None
+    return git
+
+
+def _git_ignored(project: Path, git: str | None, rel_paths: list[str]) -> set[str]:
+    """Relative paths (posix, to the project) that the project's own git ignores.
+
+    Tracked files are never reported ignored by check-ignore's default mode, so a
+    force-added file stays a verification input. Any git failure means "nothing
+    ignored": the walk then behaves exactly as it did before ignore awareness.
+    """
+    if not git or not rel_paths:
+        return set()
+    try:
+        done = subprocess.run([git, "-C", str(project), "check-ignore", "-z", "--stdin"],
+                              input=("\0".join(rel_paths) + "\0").encode("utf-8"),
+                              capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    if done.returncode not in (0, 1):   # 1 = nothing ignored; other codes = could not ask
+        return set()
+    return {path for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
+
+
 def _inputs(project: Path) -> dict:
     from .project import _without_comments
     files = []
     ledgers = {"STATE.md", "PLAN.md", "VALIDATION.md", "WORKSPACE_OWNERSHIP.md"}
+    git = _own_repo_git(project)
     for base, directories, entries in os.walk(project, followlinks=False):
         relative = Path(base).relative_to(project)
         directories[:] = sorted(name for name in directories
@@ -73,7 +119,15 @@ def _inputs(project: Path) -> dict:
                                 # Game directories of runs (run/, run-data/, run-gametest/, run-devshots/ ...).
                                 and not (relative == Path(".") and (name == "run" or name.startswith("run-")))
                                 and not (relative == Path("src") and name == "generated"))
+        # Git-ignored working folders (a reference extract, a nested worktree, a junction
+        # to either) are not verification inputs: prune them before the link check and
+        # before they eat the file budget. A link that is not ignored still refuses.
+        ignored = _git_ignored(project, git, [(relative / name).as_posix() for name in directories + entries])
+        if ignored:
+            directories[:] = [name for name in directories if (relative / name).as_posix() not in ignored]
         for name in directories + sorted(entries):
+            if (relative / name).as_posix() in ignored:
+                continue
             path = Path(base) / name
             _plain(path, project)
             if not path.is_file() or (relative == Path(".") and name in ledgers):

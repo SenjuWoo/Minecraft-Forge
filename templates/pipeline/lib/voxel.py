@@ -164,9 +164,63 @@ class Cube:
     material: str = ""
     uv: dict = field(default_factory=dict)
     frame: Frame | None = None      # oriented part: lo/hi and face names are in this frame
+    inflate: float = 0.0            # grown by dezfight() to separate coplanar faces; geometry and UVs do not move
 
     def size(self):
         return tuple(self.hi[i] - self.lo[i] for i in range(3))
+
+
+_FACE_PLANE = {"north": (2, -1), "south": (2, 1), "east": (0, 1), "west": (0, -1), "up": (1, 1), "down": (1, -1)}
+
+
+def dezfight(cubes, eps: float = 0.01) -> int:
+    """Separate same-facing coplanar overlapping faces by inflating the smaller cube.
+
+    Procedural generators produce coplanar faces in one rigid frame (authored boxes
+    that share a plane), which model-check flags as z-fighting. Per (bone, frame)
+    group, every pair of same-facing faces within eps whose rectangles overlap gets
+    resolved by growing the smaller cube's inflate to the bigger one's + 0.03 px,
+    iterating until stable: no geometry or UV moves, and clean models are untouched
+    (no cube gains inflate, so their geometry stays byte-identical). Returns how
+    many cubes were inflated.
+    """
+    groups: dict = {}
+    for cube in cubes:
+        key = (cube.bone, None if cube.frame is None else (cube.frame.pivot, cube.frame.rotation))
+        groups.setdefault(key, []).append(cube)
+    inflated = set()
+    for _ in range(10):
+        changed = False
+        for members in groups.values():
+            if len(members) < 2:
+                continue
+            for axis in range(3):
+                sides = [b for b in range(3) if b != axis]
+                for sign in (1, -1):
+                    face = next((n for n, (a, s) in _FACE_PLANE.items() if a == axis and s == sign), None)
+                    planes = sorted(((c.hi[axis] + c.inflate if sign > 0 else c.lo[axis] - c.inflate), i)
+                                    for i, c in enumerate(members) if face in c.faces)
+                    for pos, (plane, first) in enumerate(planes):
+                        for other_plane, second in planes[pos + 1:]:
+                            if other_plane - plane > eps:
+                                break
+                            a, b = members[first], members[second]
+                            overlap = [min(a.hi[s] + a.inflate, b.hi[s] + b.inflate)
+                                       - max(a.lo[s] - a.inflate, b.lo[s] - b.inflate) for s in sides]
+                            if any(v <= 1e-3 for v in overlap):
+                                continue
+                            # equal planes within eps: grow the smaller cube (by inflated volume) past the bigger one
+                            va = math.prod(a.size()[i] + 2 * a.inflate for i in range(3))
+                            vb = math.prod(b.size()[i] + 2 * b.inflate for i in range(3))
+                            small, big = (a, b) if va <= vb else (b, a)
+                            grown = round(big.inflate + STEP, 4)
+                            if grown > small.inflate:
+                                small.inflate = grown
+                                inflated.add(id(small))
+                                changed = True
+        if not changed:
+            break
+    return len(inflated)
 
 
 def voxelize(shape, cell: float, offset: float = 0.0):

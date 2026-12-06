@@ -198,6 +198,34 @@ def discover(launcher: str = "all", roots: list[Path] | None = None) -> list[dic
     return found
 
 
+def resolve_instance(value: Path, roots: list[Path] | None = None) -> Path:
+    """An ``--instance`` argument: a path as given, or a bare instance name.
+
+    Plans and notes usually carry the folder name (``--instance WooVoid``), which as a
+    relative path silently meant ``./WooVoid`` and failed with "no mods folder". A value
+    with a separator, a drive or an existing folder is a path and stays untouched;
+    anything else is looked up by instance name (or folder name) in the launcher roots.
+    Unknown or ambiguous names fail naming the cure, never a guessed folder.
+    """
+    value = Path(value)
+    text = str(value)
+    if value.is_absolute() or value.exists() or "/" in text or "\\" in text or ":" in text:
+        return value
+    matches = []
+    for row in discover(roots=roots):
+        if row["name"].casefold() == text.casefold() or Path(row["path"]).name.casefold() == text.casefold():
+            candidate = Path(row["path"])
+            if candidate not in matches:
+                matches.append(candidate)
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise ValueError(f"Instance name {text!r} matches several instances ({', '.join(str(m) for m in matches)}); "
+                         "pass the full instance path")
+    raise ValueError(f"No launcher instance named {text!r}; run `instances` for names and full paths, "
+                     "or pass the instance folder path")
+
+
 def suggest(instance: dict) -> dict:
     """Which `init` options build a mod for this instance, and whether that target is bundled."""
     loader = (instance["loader"].get("type") or "").lower()

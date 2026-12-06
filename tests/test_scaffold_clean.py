@@ -219,12 +219,15 @@ class GitTests(unittest.TestCase):
             result = init_project(self.root / "kwarg", "probe", "dev.probe.mod", "Probe", git=False)
             self.assertFalse((self.root / "kwarg/.git").exists())
             self.assertEqual(result["git"]["reason"], "not requested")
-            nested = ROOT / "local" / "test-temp"
-            nested.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=nested) as inside:
-                result = init_project(Path(inside) / "p", "probe", "dev.probe.mod", "Probe")
-                self.assertEqual(result["git"]["reason"], "inside an existing Git work tree")
-                self.assertFalse((Path(inside) / "p/.git").exists())
+            # A project inside an existing work tree is skipped. The fixture is its own work tree:
+            # depending on this suite's own checkout having one fails wherever the suite runs from a
+            # packaged install (no .git) or any other .git-less tree.
+            work_tree = self.root / "wt"
+            work_tree.mkdir()
+            self.git(work_tree, "init", "-q")
+            result = init_project(work_tree / "p", "probe", "dev.probe.mod", "Probe")
+            self.assertEqual(result["git"]["reason"], "inside an existing Git work tree")
+            self.assertFalse((work_tree / "p/.git").exists())
             later = self.root / "later"
             init_project(later, "probe", "dev.probe.mod", "Probe", git=False)
             (later / "extra.txt").write_text("written after init")

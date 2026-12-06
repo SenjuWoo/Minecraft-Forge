@@ -301,7 +301,8 @@ class Guards(Temp):
         target = Path(pipeline.add_pipeline(project, "cave_stalker")["pipeline"])
         with self.assertRaisesRegex(ValueError, "--add"):
             pipeline.add_pipeline(project, "other_mob", force=True)
-        self.assertEqual(json.loads((project / "mcforge-project.json").read_text())["pipelines"], {"cave_stalker": "../asset-pipeline"})
+        # Scaffolding never edits the project manifest (parallel builders would conflict on it).
+        self.assertNotIn("pipelines", json.loads((project / "mcforge-project.json").read_text()))
         (target / "mobs/mire_hound").mkdir(parents=True)
         (target / "mobs/mire_hound/rig.py").write_text("# mine\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "mobs/mire_hound already exists"):

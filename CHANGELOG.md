@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.1 - 2026-12-05
+
+Sixteen field lessons folded in. No command or option was removed.
+
+- `verify`: git-ignored folders (a reference extract, a nested worktree, a junction into one) are no longer verification inputs and no longer refuse the run; only the project's own repository's ignores apply, tracked files stay inputs, and a link that is not ignored still refuses.
+- `pipeline`: scaffolding leaves `mcforge-project.json` alone, and mobs are discovered from `mobs/<name>/rig.py` instead of one central list that parallel builders conflict on (a legacy `pipeline.json` "mobs" list is still honoured). A pipeline on another drive stores an absolute project path instead of being refused.
+- Pipeline rig generator: a bone named `look` no longer emits a duplicate `LOOK` field, and a rig with no look bone (`LOOK = None`) generates `LOOK = null` and skips the procedural-look check instead of crashing.
+- `model-check` accepts a folder beside a file: it walks `.bbmodel`/`.geo.json` anywhere and `.json` under `models/` or `geo/`, reports elementless block/item models as skipped with the reason instead of failing, and names any unreadable file as a problem without hiding the rest.
+- `--instance` accepts a bare instance name (as plans write it, `--instance WooVoid`) resolved against the launcher roots, for `deploy`, `inventory`, `links`, `preflight`, `lag` and `packcompat`; an unknown or ambiguous name fails naming `instances`, never a guessed cwd folder.
+- `devshots`: the audio scene plays this mod's sound namespace (`DevShots.MOD_ID`, passed as `mcforge.devshots.modid`; the `<modid>_tests` suffix fallback covers older `build.gradle` files) instead of the subject's - with the default `minecraft:pig` subject that was every vanilla sound. `locate` now stores the surface height inside the found start, so `heightAbove` means above the ground instead of above placement cell y=0. New `shotPlayer`/`restoreCamera` camera-stand shots for the local player's own body, and `shotHud` plus `hudRow` overflow traces (`used`/`panel`/`overflow`) for gating HUD rows with devlog.
+- Generated geometry: the pipeline's `dezfight` pass inflates the smaller cube of any same-frame coplanar overlapping pair by 0.03 px before UVs are assigned, so authored boxes that share a plane come out of `model --validate` clean; models without clashes are byte-identical.
+- `preview`: `player_skin_rig()` builds the vanilla 64x64 player (second layers inflated, left limbs mirrored, optional slim arms) as a rig, and costume pieces are extra cubes on a part, so skins and costumes preview without the game.
+- Guides: the testing guide now documents the mock `ServerPlayer` limits (its connection rejects `neoforge:sync_attachments`; 60 ticks of spawn invulnerability), a hand-built survival mock player recipe for NeoForge 1.21.1 GameTests, and parallel package builds (sibling worktrees plus a run-slot lock).
+
 ## 1.10.0 - 2026-12-03
 
 The command line as a contract, faster checks, and releases that can be rebuilt byte for byte. No command or option was removed.

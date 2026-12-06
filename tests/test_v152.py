@@ -158,7 +158,7 @@ class SeveralMobs(Temp):
         added = pipeline.add_pipeline(self.project, "mire_hound", add=True)
         self.assertIn("mobs/mire_hound/rig.py", added["created"])
         config = json.loads((self.pipe / "pipeline.json").read_text(encoding="utf-8"))
-        self.assertEqual(config["mobs"], ["cave_stalker", "mire_hound"])
+        self.assertNotIn("mobs", config)   # mobs are discovered from mobs/<name>/rig.py, no central list to conflict on
         self.assertEqual(config["mob"], "cave_stalker")
         with self.assertRaisesRegex(ValueError, "already a mob"):
             pipeline.add_pipeline(self.project, "mire_hound", add=True)

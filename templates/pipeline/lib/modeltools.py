@@ -1,7 +1,9 @@
 """Model: mob/model.py parts -> voxel cubes -> GeckoLib geometry, plus build/model_faces.json (the UV map the
 painter reads) and build/model_report.json. `model --validate` checks the cube budget, UV bounds, that every
 listed bone carries geometry, clashes between rotation frames (which model-check cannot see), runs the optional
-mob/model.py validate_extra() and the toolkit's independent model-check (z-fighting must be zero).
+mob/model.py validate_extra() and the toolkit's independent model-check (z-fighting must be zero). Before UVs are
+assigned, dezfight() inflates the smaller cube of any same-frame coplanar overlapping pair by 0.03 px, so authored
+boxes that share a plane come out clean instead of failing the check.
 
 Oriented parts: `Part(..., frame=Frame(pivot, rotation))` or `frame=Frame.along(a, b, axis)`. Everything the part is
 authored with (shape, normal_shape, lo/hi, hide face names) is in its own unrotated local frame; GeckoLib turns its
@@ -17,7 +19,7 @@ from dataclasses import dataclass
 
 from . import paths, rigtools
 from .sdf import Shape
-from .voxel import FACES, Frame, Placer, assign_uv, box_part, voxel_blob  # noqa: F401  (Frame re-exported for mob/model.py)
+from .voxel import FACES, Frame, Placer, assign_uv, box_part, dezfight, voxel_blob  # noqa: F401  (Frame re-exported for mob/model.py)
 
 
 @dataclass
@@ -99,6 +101,11 @@ def build(geo: str = ""):
         if p.frame is not None or placer.last_framed:
             row["frame_clashes"] = placer.last_framed
         report.append(row)
+    # Authored boxes can share a plane inside one frame (voxel blobs already avoid this by offset):
+    # grow the smaller cube of each clashing pair by 0.03 px of inflate instead of failing model-check.
+    inflated = dezfight(cubes)
+    if inflated:
+        report.append({"part": "(dezfight)", "bone": "", "cubes": inflated, "clashes": 0, "offset": 0.0})
     W, H = assign_uv(cubes)
     return parts, cubes, W, H, report
 
@@ -109,6 +116,8 @@ def geo_name(geo: str = "") -> str:
 
 def _cube_json(c) -> dict:
     e = {"origin": [round(-c.hi[0], 4) + 0.0, c.lo[1], c.lo[2]], "size": [round(c.hi[i] - c.lo[i], 4) for i in range(3)]}
+    if c.inflate:
+        e["inflate"] = round(c.inflate, 4)
     if c.frame is not None:
         # Bedrock layout, the same as bones: pivot [-x, y, z], rotation [-rx, -ry, rz] (see voxel.Frame)
         px, py, pz = c.frame.pivot

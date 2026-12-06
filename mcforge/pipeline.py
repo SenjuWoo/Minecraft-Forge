@@ -11,8 +11,10 @@ a small example creature to replace. The pipeline needs numpy and Pillow; it cre
 on first run. The toolkit core stays standard-library only.
 
 `--force` refreshes `lib/` and the entry script; `mob/`, `palette.json` and `pipeline.json` are never replaced.
-`--add` puts another mob into an existing pipeline (`mobs/<name>/`, listed in pipeline.json "mobs"): one shared
+`--add` puts another mob into an existing pipeline (`mobs/<name>/`): one shared
 `lib/`, per-mob build/ and media/ folders, optional per-mob palette.json and spring gains.
+Mobs are discovered from their folders (`mobs/<name>/rig.py`), and scaffolding never edits
+`mcforge-project.json`, so several builders can add mobs in parallel without conflicting on one shared file.
 """
 from __future__ import annotations
 
@@ -35,28 +37,39 @@ def template_files() -> list[str]:
                   if path.is_file() and "__pycache__" not in path.parts and path.suffix in (".py", ".json", ".md", ".txt"))
 
 
-def _write_lock(path: Path, lock: dict):
-    """Replace the project lock in one step: a temp file in the same folder, then os.replace (same text mode as before)."""
-    temp = path.with_name(path.name + ".tmp")
+def _rel_or_abs(target: Path, start: Path) -> str:
+    """Path from start to target, relative when both are on one drive, absolute otherwise.
+
+    os.path.relpath raises on Windows when the pipeline lives on another drive than
+    the project (a scratch folder on C: beside a project on Z:), which refused a
+    perfectly usable layout. An absolute path is stored instead; readers join it
+    the same way (a leading drive discards the left side of the join).
+    """
     try:
-        temp.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
+        return Path(os.path.relpath(target, start)).as_posix()
+    except ValueError:
+        return Path(target).resolve().as_posix()
 
 
 def add_mob(target: Path, mob: str) -> list[str]:
-    """Copy the example mob package to mobs/<mob>/ and list it in pipeline.json; returns the created paths."""
-    config_path = target / "pipeline.json"
-    config = read_json(config_path)
-    if mob == config["mob"] or mob in config.get("mobs", []):
+    """Copy the example mob package to mobs/<mob>/; returns the created paths.
+
+    Nothing central is rewritten: lib/paths.py discovers mobs from their folders, so
+    several builders adding mobs at once never conflict on pipeline.json (or on the
+    project manifest, which scaffolding does not edit at all).
+    """
+    config = read_json(target / "pipeline.json")
+    package = target / "mobs"
+    if mob == config["mob"]:
         raise ValueError(f"{mob!r} is already a mob of {target}")
+    if (package / mob).is_dir():
+        raise ValueError(f"{mob!r} is already a mob of {target} (mobs/{mob} already exists); "
+                         "move it away or choose another id")
     if mob in ("look", "anim", "lookdev"):
         raise ValueError(f"{mob!r} would collide with a media folder; choose another id")
     created = []
-    package = target / "mobs"
     if (package / mob).exists():
-        raise ValueError(f"{(package / mob).relative_to(target).as_posix()} already exists but is not listed in pipeline.json; "
+        raise ValueError(f"{(package / mob).relative_to(target).as_posix()} already exists; "
                          "move it away or choose another id")
     if not (package / "__init__.py").is_file():
         package.mkdir(parents=True, exist_ok=True)
@@ -71,8 +84,6 @@ def add_mob(target: Path, mob: str) -> list[str]:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes((ROOT / relative).read_bytes())
         created.append(destination.relative_to(target).as_posix())
-    config["mobs"] = list(dict.fromkeys([config["mob"], *config.get("mobs", []), mob]))
-    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
     return created
 
 
@@ -91,8 +102,6 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
         if not config_path.is_file():
             raise ValueError(f"--add needs an existing pipeline in {target}; run pipeline PROJECT --mob FIRST first")
         created = add_mob(target, mob)
-        lock.setdefault("pipelines", {})[mob] = Path(os.path.relpath(target, project)).as_posix()
-        _write_lock(project / "mcforge-project.json", lock)
         script = target / "build_assets.py"
         return {"project": str(project), "pipeline": str(target), "mob": mob, "created": created, "refreshed": [], "kept": [],
                 "next": [f"python -I \"{script}\" all --validate --mob {mob}",
@@ -101,7 +110,9 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
     if config_path.is_file():
         existing = read_json(config_path)
         # --force refreshes lib/ only; it never turns the pipeline into another mob's.
-        if existing.get("mob") != mob and mob not in existing.get("mobs", []):
+        # A mob discovered from its folder (the current way to add one) counts as known, as does a legacy list entry.
+        if (existing.get("mob") != mob and mob not in existing.get("mobs", [])
+                and not (target / "mobs" / mob / "rig.py").is_file()):
             raise ValueError(f"{target} already holds the pipeline of {existing.get('mob')!r}; pass --add to build {mob!r} "
                              "as a second mob with the same lib, or --dir DIR for a separate pipeline")
     created, kept, refreshed = [], [], []
@@ -120,11 +131,11 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
         destination.write_bytes((ROOT / relative).read_bytes())
     if not config_path.is_file():
         config = {"mod_id": lock["mod_id"], "mob": mob, "package": lock["package"],
-                  "project": Path(os.path.relpath(project, target)).as_posix(), "media": "../media", "toolkit": "minecraft-forge"}
+                  "project": _rel_or_abs(project, target), "media": "../media", "toolkit": "minecraft-forge"}
         config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
         created.append("pipeline.json")
-    lock.setdefault("pipelines", {})[mob] = Path(os.path.relpath(target, project)).as_posix()
-    _write_lock(project / "mcforge-project.json", lock)
+    # The project manifest is not edited: nothing in the toolkit reads a pipelines list from it,
+    # and one shared file is exactly what parallel builders conflict on.
     script = target / "build_assets.py"
     return {"project": str(project), "pipeline": str(target), "mob": mob, "created": created, "refreshed": refreshed, "kept": kept,
             "next": [f"python -I \"{script}\" check", f"python -I \"{script}\" all --validate",

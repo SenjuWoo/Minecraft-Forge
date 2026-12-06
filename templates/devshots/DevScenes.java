@@ -2,7 +2,6 @@ package @PACKAGE@.testing;
 
 import java.util.List;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 
 /**
  * The screenshot script of the development client run. This file is yours: add a scene per feature and name its
@@ -69,15 +68,27 @@ final class DevScenes {
             s.cmd("time set 6000").waitTicks(40);
         }
         if (DevShots.named("audio")) {
-            // Plays every sound event of the subject's mod once (opt-in: --scenes audio). devlog then fails on a
+            // Plays every sound event of this mod once (opt-in: --scenes audio). devlog then fails on a
             // missing file or an unknown event, which a sound that only plays deep in a sequence would otherwise hide
             // until someone reaches it. Every subtitle shows on screen during the run.
+            // The namespace is this mod's id, not the subject's: with the default minecraft:pig subject the
+            // subject's namespace is all of vanilla, about 1700 sounds and many minutes proving nothing.
             s.tag("audio").cmd("gamerule sendCommandFeedback false").then(10, mc -> mc.options.showSubtitles().set(true));
-            String namespace = ResourceLocation.parse(DevShots.SUBJECT).getNamespace();
+            String namespace = DevShots.MOD_ID;
             BuiltInRegistries.SOUND_EVENT.keySet().stream().filter(id -> id.getNamespace().equals(namespace)).sorted()
                     .forEach(id -> s.cmd("playsound " + id + " neutral @a ~ ~ ~ 0.6 1").waitTicks(6));
             s.cmd("gamerule sendCommandFeedback true");
         }
+        // Shooting the local player's own body (a costume, a transformation, a render layer): orbiting with
+        // tp would move the body being shot, so shotPlayer puts a client-only stand where the camera goes and
+        // aims it at the player; restoreCamera ends the scene:
+        //   s.tag("costume").shotPlayer("costume_front", 0f, 5f, 1.0).shotPlayer("costume_back", 180f, 5f, 1.0)
+        //          .restoreCamera();
+        // A HUD scene: shotHud turns the GUI back on for one shot (devshots hides it otherwise). A screenshot
+        // alone cannot catch a row drawn past its panel frame, so measure the row and gate it with devlog:
+        //   s.tag("hud").then(2, mc -> DevShots.hudRow("sin_row", mc.font.width(ROW_TEXT), PANEL_W))
+        //          .shotHud("hud_panel");
+        //   devlog rule: {"kind": "hud", "equals": {"id": "sin_row", "overflow": "0"}}
         // Leave the world as the next scene expects it: undo time, weather and gamerules you changed, and clear
         // the blocks a scene placed (a "world" scene that builds a plot should fill it with air at its end).
         s.tag("none");

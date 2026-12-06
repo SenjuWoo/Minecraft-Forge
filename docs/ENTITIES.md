@@ -136,6 +136,8 @@ For organic parts with many cubes, describe shapes instead of placing boxes: `vo
 
 `preview PROJECT FILE.geo.json` renders GeckoLib geometry with the game's entity lighting: per face, `shade = min(1, 0.6 * (max(0, n.L0) + max(0, n.L1)) + 0.4)` with `L0 = normalize(0.2, 1, -0.7)` and `L1 = normalize(-0.2, 1, 0.7)` (`com.mojang.blaze3d.platform.Lighting`). `--animation FILE --clip walk --time 0.4` poses it. Physically based lights in Blender make backs black and voxel steps look like noise, which misleads tuning; in Blender, apply the same formula as an emission multiplier on the cutout texture (a vertex colour per quad) and in-game screenshots match the previews.
 
+Player skins and costumes preview the same way, without the game: `mcforge.preview.player_skin_rig()` builds the vanilla player (64x64 offsets, hat/jacket/sleeves/pants inflated, left limbs mirrored from their own regions; `slim=True` for 3 px arms) as a rig for `preview_rig`/`rig_boxes`, so a skin PNG renders front and back with its second layers. Costume pieces worn over a skin are more cubes on a part — append a cube with its own origin/size/uv on the skin texture to the part it attaches to (a crest on `head`, a skirt on `body`) and render again. A 64x32 legacy skin has no left limbs to show; pad it to 64x64 first.
+
 ## Grounded animations (`ground`)
 
 `ground ANIM.animation.json --geo MODEL.geo.json --legs leg_l,leg_r --clips walk,run,sit,death` keys the root bone's position so the lowest point of the leg geometry (the listed bones and their children) sits at y = 0 on every keyframe time (`--fps N` samples more). Wide stances, squats, kneeling deaths and lunges stay planted without hand-tuned root offsets. It writes a new file (`NAME.grounded.animation.json` by default).
