@@ -273,6 +273,19 @@ class DevLog(Temp):
         failed = self.run_gate(LOG.replace("MCFORGE-DEVSHOTS done 12", "MCFORGE-DEVSHOTS failed: step 3 threw x"), rules=False)
         self.assertIn("the driver failed: step 3 threw x", failed["problems"][0])
 
+    def test_mod_id_is_a_namespace_and_one_exception_is_one_error(self):
+        text = ("[1] [Render thread/WARN] [minecraft/SoundEngine]: Missing sound for event: minecraft:item.goat_horn.play\n"
+                "[2] [Render thread/WARN] [minecraft/ModelBakery]: Unable to load model: 'minecraft:item/stone'\n"
+                "[3] [Render thread/ERROR] [minecraft/Other]: Exception loading minecraft:stone\n\tat com.other.Thing.run(Thing.java:1)\n"
+                "[4] [Render thread/ERROR] [minecraft/Minecraft]: Error executing task\n"
+                "java.lang.IllegalStateException: outer\n\tat com.other.Runner.go(Runner.java:3)\n"
+                "Caused by: java.lang.NullPointerException: inner\n\tat dev.x.craft.Thing.tick(Thing.java:9)\n\t... 4 more\n"
+                "[5] [Render thread/WARN] [minecraft/SoundEngine]: Missing sound for event: craft:thing.roar\n")
+        parsed = devlog.parse_log(text, "craft", "dev.x.craft")
+        self.assertEqual(len(parsed["unknown_sounds"]), 1)
+        self.assertEqual(parsed["missing_assets"], [])
+        self.assertEqual([error["line"] for error in parsed["errors"]], [6])  # the outer exception, not its Caused by
+
     def test_cli_exit_codes_and_default_log(self):
         logs = self.project / "run-devshots/logs"
         logs.mkdir(parents=True)

@@ -87,7 +87,10 @@ def parse_log(text: str, mod_id: str, package: str, prefixes=("MCFORGE-TRACE",),
     records: dict[str, list[dict]] = {}
     errors, sounds, assets = [], [], []
     done = failed = None
-    needles = tuple(n for n in (package, f"{mod_id}:", *LIBRARIES) if n)
+    # The mod id as a resource namespace ("craft:" must not match "minecraft:").
+    own_id = re.compile(rf"(?<![a-z0-9_.-]){re.escape(mod_id)}:") if mod_id else None
+    names_mod = (lambda text: bool(own_id.search(text))) if own_id else (lambda text: False)
+    needles = tuple(n for n in (package, *LIBRARIES) if n)
     trace_end = -1
     for index, line in enumerate(lines):
         for prefix in prefixes:
@@ -105,9 +108,9 @@ def parse_log(text: str, mod_id: str, package: str, prefixes=("MCFORGE-TRACE",),
             failed = match.group(1)
         if any(text in line for text in ignore):
             continue
-        if any(marker in line for marker in SOUND) and f"{mod_id}:" in line:
+        if any(marker in line for marker in SOUND) and names_mod(line):
             sounds.append(line.strip()[:240])
-        elif any(marker in line for marker in ASSET) and f"{mod_id}:" in line or any(marker in line for marker in GLOW):
+        elif any(marker in line for marker in ASSET) and names_mod(line) or any(marker in line for marker in GLOW):
             assets.append(line.strip()[:240])
         elif index <= trace_end:
             continue          # the exception and stack printed under an error already counted
@@ -119,14 +122,16 @@ def parse_log(text: str, mod_id: str, package: str, prefixes=("MCFORGE-TRACE",),
                     break
                 trace_end += 1
         elif ERROR_LINE.search(line) and ("ERROR" in line or "FATAL" in line or line.lstrip().startswith(("java.", "Caused by", "Exception in"))):
+            # One exception is one error: its stack and Caused-by chain belong to it, counted or not.
             block = [line]
             for following in lines[index + 1:index + 80]:
                 if following.lstrip().startswith(STACK):
                     block.append(following)
                 else:
                     break
+            trace_end = index + len(block) - 1
             joined = " ".join(block)
-            if any(needle in joined for needle in needles) and "MCFORGE-DEVSHOTS" not in line:
+            if (any(needle in joined for needle in needles) or names_mod(joined)) and "MCFORGE-DEVSHOTS" not in line:
                 errors.append({"line": index + 1, "text": line.strip()[:240]})
     return {"records": records, "errors": errors, "unknown_sounds": sounds, "missing_assets": assets, "done": done, "failed": failed}
 
