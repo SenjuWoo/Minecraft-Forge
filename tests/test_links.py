@@ -187,6 +187,21 @@ class LinkTests(unittest.TestCase):
                          ("missing", "user.jar", "api.jar", "com/example/api/Api", "run", "(I)V"))
         self.assertEqual(row["from_class"], "com/example/user/User")
 
+    def test_worker_processes_give_the_serial_result(self):
+        from unittest import mock
+        self.jar("api.jar", [self.api(run="(J)V")])
+        self.jar("user.jar", [self.caller(), ClassFile("com/example/user/Other").call("com/example/api/Api", "run", "(I)V")])
+        self.jar("more.jar", [ClassFile("com/example/more/More").call("com/example/api/Api", "gone", "()V")])
+        (self.mods / "broken.jar").write_bytes(b"not a zip")
+        results = []
+        for workers in ("1", "3"):
+            with mock.patch.dict("os.environ", {"MCFORGE_LINKS_WORKERS": workers}):
+                result = check_mods_dir(self.mods)
+            result.pop("seconds")
+            results.append(result)
+        self.assertEqual(results[0], results[1])
+        self.assertEqual((results[1]["jars"], len(results[1]["problems"]), len(results[1]["errors"])), (3, 2, 1))
+
     def test_duplicate_references_are_grouped(self):
         self.jar("api.jar", [self.api(run="(J)V")])
         self.jar("user.jar", [self.caller(), ClassFile("com/example/user/Other").call("com/example/api/Api", "run", "(I)V")])

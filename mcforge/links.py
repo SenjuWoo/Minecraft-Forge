@@ -358,6 +358,41 @@ class _Scanner:
         if len(self.errors) < MAX_ERRORS:
             self.errors.append(text)
 
+    def absorb(self, other: "_Scanner"):
+        """Append another scanner's JARs after this one's, as if `scan` had run on them here, in this order."""
+        offset = len(self.jars)
+        self.jars += other.jars
+        self.refs += other.refs
+        self.parent += [None if parent is None else parent + offset for parent in other.parent]
+        self.entry += other.entry
+        self.listing += other.listing
+        self.jarjar += other.jarjar
+        for name, infos in other.index.items():
+            for info in infos:
+                info.jar += offset
+            self.index.setdefault(name, []).extend(infos)
+        for mine, theirs in ((self.prefixes, other.prefixes), (self.packages, other.packages)):
+            for key, owners in theirs.items():
+                mine.setdefault(key, set()).update(jar + offset for jar in owners)
+        self.mixin_entries += [(jar + offset, targets, members) for jar, targets, members in other.mixin_entries]
+        for label, row in other.too_new.items():
+            known = self.too_new.get(label)
+            if known is None:
+                self.too_new[label] = row
+                continue
+            known["count"] += row["count"]
+            known["classes"] |= row["classes"]
+            if row["major"] > known["major"]:
+                known["major"], known["example"] = row["major"], row["example"]
+            known.update({key: value for key, value in row.items() if key not in {"count", "major", "example", "classes"}})
+        for text in other.errors:
+            if len(self.errors) < MAX_ERRORS:
+                self.errors.append(text)
+        self.error_total += other.error_total
+        self.classes += other.classes
+        for family, votes in other.votes.items():
+            self.votes[family] += votes
+
     def loadable(self, family: str | None) -> list[bool]:
         """Per JAR: does the loader load it? Top-level JARs always; a nested JAR only when its parent is loaded and
         lists its path for that loader family. No known family: every JAR (the historical behaviour)."""
@@ -658,6 +693,73 @@ def _definer_jars(infos: list[ClassInfo]) -> set[int]:
     return {info.jar for info in infos}
 
 
+PARALLEL_MIN_JARS = 8
+PARALLEL_MIN_BYTES = 64 * 1024 * 1024
+
+
+def _scan_one(path: Path, java: int) -> tuple["_Scanner", int]:
+    """One top-level JAR (and its nested JARs) in a scanner of its own; 1 when it was read."""
+    scanner = _Scanner(java)
+    try:
+        if path.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise ValueError("archive exceeds 512 MiB inspection limit")
+        with zipfile.ZipFile(path) as archive:
+            scanner.scan(archive, path.name)
+        return scanner, 1
+    except READ_ERRORS as error:
+        scanner.error(f"{path.name}: {error}")
+        return scanner, 0
+
+
+def _workers(paths: list[Path]) -> int:
+    """Processes for the class scan: parsing is pure Python and CPU-bound, so a pack of hundreds of JARs splits
+    across cores; a few small JARs stay in this process (starting workers costs more than they save).
+    MCFORGE_LINKS_WORKERS overrides (1 = serial)."""
+    import os
+    wanted = os.environ.get("MCFORGE_LINKS_WORKERS", "").strip()
+    if wanted.isdigit():
+        return max(1, min(int(wanted), len(paths)))
+    try:
+        size = sum(path.stat().st_size for path in paths)
+    except OSError:
+        size = 0
+    if len(paths) < PARALLEL_MIN_JARS or size < PARALLEL_MIN_BYTES:
+        return 1
+    return max(1, min(os.cpu_count() or 1, len(paths), 16))
+
+
+def _scan_all(paths: list[Path], java: int) -> tuple["_Scanner", int]:
+    """Scan every top-level JAR in path order. The result is the same with or without worker processes: each JAR
+    is scanned alone and the scanners are joined in path order; a pool that cannot start falls back to serial."""
+    workers = _workers(paths)
+    results = None
+    if workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures.process import BrokenProcessPool
+        try:
+            with ProcessPoolExecutor(max_workers=workers) as pool:
+                # Largest first keeps the cores busy to the end; the join below restores path order.
+                order = sorted(range(len(paths)), key=lambda index: -_size(paths[index]))
+                futures = {index: pool.submit(_scan_one, paths[index], java) for index in order}
+                results = [futures[index].result() for index in range(len(paths))]
+        except (BrokenProcessPool, OSError, NotImplementedError, PermissionError):
+            results = None
+    if results is None:
+        results = (_scan_one(path, java) for path in paths)
+    scanner, top = _Scanner(java), 0
+    for part, read in results:
+        scanner.absorb(part)
+        top += read
+    return scanner, top
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
 def check_jars(paths, java: int = 21, loader: str | None = None) -> dict:
     """Check member references between the given JARs (plus their nested JARs) for one runtime.
 
@@ -666,17 +768,7 @@ def check_jars(paths, java: int = 21, loader: str | None = None) -> dict:
     superclass or interface exists only in such a JAR is a class-not-loaded row (NoClassDefFoundError when the class
     loads); a member reference to such a class is counted as unresolved (optional compat code is common)."""
     started = time.perf_counter()
-    scanner = _Scanner(java)
-    top = 0
-    for path in sorted(Path(item) for item in paths):
-        try:
-            if path.stat().st_size > MAX_ARCHIVE_BYTES:
-                raise ValueError("archive exceeds 512 MiB inspection limit")
-            with zipfile.ZipFile(path) as archive:
-                scanner.scan(archive, path.name)
-            top += 1
-        except READ_ERRORS as error:
-            scanner.error(f"{path.name}: {error}")
+    scanner, top = _scan_all(sorted(Path(item) for item in paths), java)
     jars = scanner.jars
     family = loader_family(loader)
     if family is None and loader is None and any(scanner.votes.values()):
