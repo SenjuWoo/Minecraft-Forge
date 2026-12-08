@@ -203,6 +203,19 @@ class Imports(Temp):
         self.assertIn(relative, after["skipped"])
         self.assertEqual(after["files"][relative], before[relative])
 
+    def test_add_refuses_a_java_class_another_entry_wrote(self):
+        content.add_content(self.project, "toolset", "ruby")
+        tier = next(self.project.rglob("RubyTier.java"))
+        before = tier.read_bytes()
+        with self.assertRaisesRegex(ValueError, r"RubyTier\.java \(written by toolset:ruby\)"):
+            content.add_content(self.project, "sword", "ruby", tier="diamond")
+        self.assertEqual(tier.read_bytes(), before)
+        self.assertFalse((self.project / "src/main/resources/assets/probe/models/item/ruby.json").exists())  # nothing written
+        same = content.add_content(self.project, "sword", "ruby")  # the same tier: the class is identical, so it is shared
+        self.assertEqual(same["java"]["status"], "generated")
+        content.add_content(self.project, "sword", "ruby", tier="diamond", force=True)
+        self.assertNotEqual(tier.read_bytes(), before)
+
 
 class AssetsAndJava(Temp):
     def test_language_values_survive_a_rerun_and_specs_are_checked_first(self):
