@@ -432,12 +432,12 @@ class Pipeline(Temp):
         world = subprocess.run([sys.executable, script, "world", "--validate"], capture_output=True, text=True, env=env, timeout=120)
         self.assertEqual(world.returncode, 0, world.stdout + world.stderr)
         data = project / "src/main/resources/data/probe"
-        for relative in ("structure/sentinel_den.nbt", "worldgen/structure/sentinel_den.json", "worldgen/structure_set/sentinel_dens.json",
-                         "worldgen/template_pool/sentinel_den.json", "tags/worldgen/biome/has_structure/sentinel_den.json"):
+        for relative in ("structure/cave_stalker_den.nbt", "worldgen/structure/cave_stalker_den.json", "worldgen/structure_set/cave_stalker_dens.json",
+                         "worldgen/template_pool/cave_stalker_den.json", "tags/worldgen/biome/has_structure/cave_stalker_den.json"):
             self.assertTrue((data / relative).is_file(), relative)
         import gzip
-        self.assertIn(b"probe:cave_stalker_home", gzip.decompress((data / "structure/sentinel_den.nbt").read_bytes()))
-        (data / "worldgen/structure_set/sentinel_dens.json").unlink()
+        self.assertIn(b"probe:cave_stalker_home", gzip.decompress((data / "structure/cave_stalker_den.nbt").read_bytes()))
+        (data / "worldgen/structure_set/cave_stalker_dens.json").unlink()
         broken = subprocess.run([sys.executable, script, "world", "--validate"], capture_output=True, text=True, env=env, timeout=120)
         self.assertEqual(broken.returncode, 0)                           # run() rewrites the set, so validation passes again
         # spring tuning: a traced peak of 0.30 on a gain of 3.0 becomes 7.5 (target 0.75)

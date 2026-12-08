@@ -6,6 +6,7 @@ Register the item, particle or screen in Java yourself; this file only keeps the
 """
 import numpy as np
 
+from lib import paths
 from lib import pixel as px
 
 
@@ -29,6 +30,6 @@ def spark():
 
 
 SPRITES = {
-    "item/sentinel_hide_scrap.png": hide_scrap,
-    "particle/sentinel_spark.png": spark,
+    f"item/{paths.MOB}_hide_scrap.png": hide_scrap,   # named after the mob: a second mob (--add) does not overwrite them
+    f"particle/{paths.MOB}_spark.png": spark,
 }

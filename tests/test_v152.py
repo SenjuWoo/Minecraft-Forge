@@ -181,12 +181,19 @@ class SeveralMobs(Temp):
             sys.path.insert(0, %r)
             from lib import paths, palette, rigtools
             print(paths.MOB, paths.MOB_DIR.name, paths.BUILD.name, paths.MEDIA.name, palette.PALETTE_JSON.parent.name, rigtools.GAINS.parent.name)
+            from mob import sprites, world
+            print(world.DEN, *sorted(sprites.SPRITES))
         """ % str(self.pipe))
         script = self.root / "probe.py"
         script.write_text(probe, encoding="utf-8")
         done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=120,
                               env=dict(self.env, PIPELINE_MOB="mire_hound"), cwd=self.pipe)
-        self.assertEqual(done.stdout.split(), ["mire_hound", "mire_hound", "mire_hound", "mire_hound", "mire_hound", "mire_hound"], done.stderr)
+        self.assertEqual(done.stdout.split(), ["mire_hound", "mire_hound", "mire_hound", "mire_hound", "mire_hound", "mire_hound",
+                                               "mire_hound_den", "item/mire_hound_hide_scrap.png", "particle/mire_hound_spark.png"],
+                         done.stderr)
+        # "toolkit" as an argument list: check prints it instead of failing on the format
+        config["toolkit"] = [sys.executable, "-m", "mcforge"]
+        (self.pipe / "pipeline.json").write_text(json.dumps(config), encoding="utf-8")
         only = self.build("check", "--mob", "mire_hound").stdout
         self.assertNotIn("[mob cave_stalker]", only)
         self.assertIn("mob mire_hound", only)

@@ -11,7 +11,7 @@ and the game replaces it with air when the template is placed.
 from lib import paths
 from lib import worldgen as W
 
-DEN = "sentinel_den"
+DEN = f"{paths.MOB}_den"  # one den per mob: a second mob (--add) gets its own
 
 
 def den():

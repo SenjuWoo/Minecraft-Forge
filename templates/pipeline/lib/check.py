@@ -17,6 +17,10 @@ def run(args) -> int:
         print(f"{label:10s} {'ok' if ok else 'MISSING'}  {p}")
         if not ok:
             problems.append(label)
-    for tool in (paths.CONFIG.get("toolkit", "minecraft-forge"), "ffmpeg", "ffprobe", "magick", "blender", "assetforge"):
-        print(f"{tool:16s} {shutil.which(tool) or 'not on PATH (only needed by the commands that use it)'}")
+    toolkit = paths.CONFIG.get("toolkit", "minecraft-forge")
+    # "toolkit" is a name on PATH or an argument list (["python", "-m", "mcforge"]): look up its program.
+    toolkit = toolkit if isinstance(toolkit, str) else " ".join(map(str, toolkit))
+    for tool in (toolkit, "ffmpeg", "ffprobe", "magick", "blender", "assetforge"):
+        found = shutil.which(tool.split(" ")[0]) if tool else None
+        print(f"{tool:16s} {found or 'not on PATH (only needed by the commands that use it)'}")
     return 1 if problems else 0

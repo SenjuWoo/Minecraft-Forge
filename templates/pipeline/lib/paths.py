@@ -63,4 +63,4 @@ def forge(*args: str) -> subprocess.CompletedProcess:
     if os.environ.get("MCFORGE_COMMAND"):
         command = json.loads(os.environ["MCFORGE_COMMAND"])
     prefix = [shutil.which(command) or command] if isinstance(command, str) else list(command)
-    return subprocess.run([*prefix, *args], capture_output=True, text=True, shell=False)
+    return subprocess.run([*prefix, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", shell=False)
