@@ -99,7 +99,8 @@ def png_bytes(image: Image) -> bytes:
 
 
 def read_png(data: bytes) -> Image:
-    """Decode a non-interlaced 8-bit PNG (grey, RGB, palette, with or without alpha) to RGBA rows."""
+    """Decode a non-interlaced PNG of any valid depth (1/2/4/8/16-bit grey, RGB, palette, with or without alpha) to
+    8-bit RGBA rows; 16-bit samples keep their high byte."""
     try:
         return _read_png(data)
     except (struct.error, IndexError, zlib.error) as error:
@@ -131,11 +132,15 @@ def _read_png(data: bytes) -> Image:
         raise ValueError("PNG has no header")
     width, height, depth, colour, _, _, interlace = header
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
-    if depth != 8 or interlace or channels is None or width * height > 4096 * 4096:
-        raise ValueError("Unsupported PNG: need 8-bit, non-interlaced, at most 4096x4096")
+    allowed = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}.get(colour, ())
+    if depth not in allowed or interlace or channels is None or width * height > 4096 * 4096:
+        raise ValueError(f"Unsupported PNG (colour type {colour}, {depth}-bit{', interlaced' if interlace else ''}): need a "
+                         "non-interlaced PNG of a valid depth, at most 4096x4096")
     if not width or not height:
         raise ValueError("PNG has a zero width or height")
-    stride = width * channels
+    bits = channels * depth
+    stride = (width * bits + 7) // 8
+    step = max(1, bits // 8)  # the filter's byte distance to the pixel on the left
     expected = height * (1 + stride)
     # Inflate at most one byte past what the header's dimensions need: a small file cannot expand into gigabytes.
     raw = zlib.decompressobj().decompress(b"".join(chunks), expected + 1)
@@ -143,55 +148,91 @@ def _read_png(data: bytes) -> Image:
         raise ValueError(f"PNG image data is larger than its {width}x{height} header allows")
     if len(raw) < expected:
         raise ValueError("PNG data is truncated or corrupt (the image data ends early)")
-    # tRNS for grey and RGB names one 16-bit sample value per channel that is fully transparent.
+    # tRNS for grey and RGB names one sample value per channel (stored as 16 bits) that is fully transparent.
     key = None
-    if transparency and colour == 0 and len(transparency) >= 2:
-        key = bytes((transparency[1],)) if transparency[0] == 0 else None
-    elif transparency and colour == 2 and len(transparency) >= 6:
-        key = bytes(transparency[1::2][:3]) if not any(transparency[0:6:2]) else None
+    if transparency and colour in (0, 2) and len(transparency) >= 2 * channels:
+        values = struct.unpack(f">{channels}H", transparency[:2 * channels])
+        key = values if depth == 16 else values if all(value < (1 << depth) for value in values) else None
+    alphas = bytearray(transparency[:256]) if colour == 3 and transparency else bytearray()
+    alphas += b"\xff" * (256 - len(alphas))
     previous = bytearray(stride)
     image: Image = []
     offset = 0
+    full = (1 << depth) - 1
     for _ in range(height):
         kind = raw[offset]
         if kind > 4:
             raise ValueError(f"PNG row uses filter type {kind}; only 0-4 exist")
         line = bytearray(raw[offset + 1:offset + 1 + stride])
         offset += 1 + stride
-        for index in range(stride):
-            left = line[index - channels] if index >= channels else 0
-            up = previous[index]
-            corner = previous[index - channels] if index >= channels else 0
-            if kind == 1:
-                line[index] = (line[index] + left) & 255
-            elif kind == 2:
-                line[index] = (line[index] + up) & 255
-            elif kind == 3:
-                line[index] = (line[index] + (left + up) // 2) & 255
-            elif kind == 4:
+        if kind == 1:
+            for index in range(step, stride):
+                line[index] = (line[index] + line[index - step]) & 255
+        elif kind == 2:
+            line = bytearray((a + b) & 255 for a, b in zip(line, previous))
+        elif kind == 3:
+            for index in range(stride):
+                left = line[index - step] if index >= step else 0
+                line[index] = (line[index] + (left + previous[index]) // 2) & 255
+        elif kind == 4:
+            for index in range(stride):
+                left = line[index - step] if index >= step else 0
+                up = previous[index]
+                corner = previous[index - step] if index >= step else 0
                 estimate = left + up - corner
                 a, b, c = abs(estimate - left), abs(estimate - up), abs(estimate - corner)
                 line[index] = (line[index] + (left if a <= b and a <= c else up if b <= c else corner)) & 255
         previous = line
-        row = bytearray()
-        for x in range(width):
-            pixel = line[x * channels:(x + 1) * channels]
-            if colour == 6:
-                row += pixel
-            elif colour == 2:
-                row += pixel + (b"\x00" if pixel == key else b"\xff")
-            elif colour == 0:
-                row += bytes((pixel[0], pixel[0], pixel[0], 0 if pixel == key else 255))
-            elif colour == 4:
-                row += bytes((pixel[0], pixel[0], pixel[0], pixel[1]))
-            else:
-                index = pixel[0]
-                if palette is None or index * 3 + 3 > len(palette):
-                    raise ValueError(f"PNG pixel uses palette index {index}, but the palette has {len(palette or b'') // 3} entries")
-                alpha = transparency[index] if transparency and index < len(transparency) else 255
-                row += palette[index * 3:index * 3 + 3] + bytes((alpha,))
-        image.append(row)
+        image.append(_rgba_row(line, width, depth, colour, channels, key, palette, alphas, full))
     return image
+
+
+def _rgba_row(line: bytearray, width: int, depth: int, colour: int, channels: int, key, palette, alphas, full: int) -> bytearray:
+    """One unfiltered PNG row as RGBA bytes: slice copies for whole-byte samples, a sample list below 8 bits."""
+    row = bytearray(width * 4)
+    if depth < 8:
+        per = 8 // depth
+        samples = [(line[x // per] >> (8 - depth * (x % per + 1))) & full for x in range(width)]
+        if colour == 3:
+            _palette_row(row, bytes(samples), palette, alphas)
+        else:
+            grey = bytes(value * 255 // full for value in samples)
+            row[0::4] = row[1::4] = row[2::4] = grey
+            row[3::4] = bytes(0 if key and value == key[0] else 255 for value in samples)
+        return row
+    if depth == 16:
+        wide = line
+        line = bytearray(line[0::2])  # the high byte of each sample
+    if colour == 6:
+        row[:] = line
+    elif colour == 3:
+        _palette_row(row, bytes(line), palette, alphas)
+    elif colour == 4:
+        row[0::4] = row[1::4] = row[2::4] = line[0::2]
+        row[3::4] = line[1::2]
+    else:
+        for channel in range(3):
+            row[channel::4] = line[channel % channels::channels]
+        row[3::4] = b"\xff" * width
+        if key is not None:
+            size = 2 * channels if depth == 16 else channels
+            source = wide if depth == 16 else line
+            target = struct.pack(f">{channels}H", *key) if depth == 16 else bytes(key)
+            for x in range(width):
+                if source[x * size:(x + 1) * size] == target:
+                    row[x * 4 + 3] = 0
+    return row
+
+
+def _palette_row(row: bytearray, indices: bytes, palette, alphas: bytearray):
+    entries = len(palette or b"") // 3
+    if indices and max(indices) >= entries:
+        raise ValueError(f"PNG pixel uses palette index {max(indices)}, but the palette has {entries} entries")
+    table = [bytes(palette[3 * index:3 * index + 3]) for index in range(entries)]
+    for channel in range(3):
+        lookup = bytes(entry[channel] for entry in table) + bytes(256 - entries)
+        row[channel::4] = indices.translate(lookup)
+    row[3::4] = indices.translate(bytes(alphas))
 
 
 # ---- sprites -------------------------------------------------------------

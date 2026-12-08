@@ -61,12 +61,12 @@ def seen_faces(image, size):
     return found
 
 
-def png_raw(width, height, colour_type, rows, extra=b"", filter_type=0, plte=None):
+def png_raw(width, height, colour_type, rows, extra=b"", filter_type=0, plte=None, depth=8):
     """A PNG with the given colour type and raw (unfiltered) rows, optional tRNS/PLTE chunks."""
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
     body = b"".join(bytes((filter_type,)) + row for row in rows)
-    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, colour_type, 0, 0, 0))
+    out = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, colour_type, 0, 0, 0))
     if plte is not None:
         out += chunk(b"PLTE", plte)
     if extra:
@@ -420,6 +420,21 @@ class Png(unittest.TestCase):
         self.assertEqual(list(rgb[0]), [10, 20, 30, 0, 1, 2, 3, 255])
         grey = pixelart.read_png(png_raw(2, 1, 0, [bytes((7, 8))], extra=bytes((0, 7))))
         self.assertEqual(list(grey[0]), [7, 7, 7, 0, 8, 8, 8, 255])
+
+    def test_low_and_high_bit_depths(self):
+        # 1-bit grey mask (an optimised glow mask): 1 0 1 -> white black white
+        mask = pixelart.read_png(png_raw(3, 1, 0, [bytes((0b10100000,))], depth=1))
+        self.assertEqual(list(mask[0]), [255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255])
+        # 2-bit palette with tRNS: indices 3 1 -> blue (half transparent), green
+        palette = bytes((255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255))
+        pal = pixelart.read_png(png_raw(2, 1, 3, [bytes((0b11010000,))], plte=palette, extra=bytes((255, 255, 255, 128)), depth=2))
+        self.assertEqual(list(pal[0]), [0, 0, 255, 128, 0, 255, 0, 255])
+        # 16-bit RGBA keeps each sample's high byte; filter 1 (Sub) works on whole 8-byte pixels
+        first, second = bytes((1, 9, 2, 9, 3, 9, 255, 9)), bytes((1, 0, 1, 0, 1, 0, 0, 0))
+        wide = pixelart.read_png(png_raw(2, 1, 6, [first + second], filter_type=1, depth=16))
+        self.assertEqual(list(wide[0]), [1, 2, 3, 255, 2, 3, 4, 255])
+        with self.assertRaisesRegex(ValueError, "colour type 2, 4-bit"):
+            pixelart.read_png(png_raw(1, 1, 2, [bytes(2)], depth=4))
 
     def test_bad_palette_index_filter_type_and_oversized_data_raise(self):
         with self.assertRaisesRegex(ValueError, "palette index 2"):
