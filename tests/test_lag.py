@@ -158,6 +158,24 @@ class Dumps(unittest.TestCase):
         self.assertEqual(waiter["through"], "net.minecraft.world.level.StructureManager.hasAnyStructureAt")
         self.assertEqual(len(result["chunk_waiters"]), 1)
 
+    def test_gzip_utf16_and_latin1_logs_are_read(self):
+        import gzip
+        text = ("[23:59:50] [Server thread/INFO] [minecraft/MinecraftServer]: Alex joined the game\n"
+                "[00:00:40] [Server thread/WARN] [minecraft/MinecraftServer]: Can't keep up! Is the server overloaded? "
+                "Running 5000ms or 100 ticks behind\n")
+        encodings = {"rolled.log.gz": gzip.compress(text.encode()), "bom.txt": text.encode("utf-16"),
+                     "nobom.txt": text.encode("utf-16-le"), "latin.log": text.replace("Alex", "J\xf6rg").encode("latin-1")}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in encodings.items():
+                with self.subTest(name=name):
+                    log = Path(tmp) / name
+                    log.write_bytes(data)
+                    self.assertEqual(lag.read_log(log)["windows"][0]["ticks_done"], 900)
+            bomb = Path(tmp) / "big.gz"
+            bomb.write_bytes(gzip.compress(b"x" * 2048))
+            with self.assertRaisesRegex(ValueError, "unpacks to more"):
+                lag.read_text(bomb, limit=1024)
+
 
 class Instance(unittest.TestCase):
     def test_thread_budget_and_distance_are_leads(self):
@@ -175,6 +193,25 @@ class Instance(unittest.TestCase):
         self.assertIn("minecolonies", info["tick_heavy_present"])
         rows = lag.findings(None, None, info)
         self.assertTrue(rows and all(r.get("kind") == "lead" for r in rows))
+
+    def test_prism_game_folder_is_read_and_findings_exit_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inst = Path(tmp) / "Pack"
+            game = inst / ".minecraft"
+            (game / "mods").mkdir(parents=True)
+            (inst / "instance.cfg").write_text("InstanceType=OneSix\n", encoding="utf-8")
+            (game / "options.txt").write_text("renderDistance:12\nsimulationDistance:12\n", encoding="utf-8")
+            (game / "mods" / "minecolonies-1.21.1.jar").write_bytes(b"")
+            info = lag.read_instance(inst)
+            self.assertEqual((info["instance"], info["simulationDistance"], info["mods"]), (str(inst), 12, 1))
+            run = subprocess.run([sys.executable, "-m", "mcforge", "lag", "--instance", str(inst)], cwd=ROOT,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+            (game / "options.txt").write_text("renderDistance:8\nsimulationDistance:6\n", encoding="utf-8")
+            (game / "mods" / "minecolonies-1.21.1.jar").unlink()
+            clean = subprocess.run([sys.executable, "-m", "mcforge", "lag", "--instance", str(inst)], cwd=ROOT,
+                                   capture_output=True, text=True)
+            self.assertEqual((clean.returncode, clean.stdout.strip().splitlines()[-1]), (0, "no finding"), clean.stdout)
 
 
 class Routing(unittest.TestCase):

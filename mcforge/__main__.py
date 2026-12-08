@@ -805,7 +805,7 @@ def main(argv=None) -> int:
                 emit(result)
             else:
                 print("\n".join(lag_lines(result)))
-            return 0
+            return 1 if result["findings"] else 0
         elif args.command == "jar":
             from .inventory import inspect_jar
             result = inspect_jar(args.path, args.hash)

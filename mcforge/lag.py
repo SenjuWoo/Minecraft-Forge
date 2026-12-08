@@ -17,15 +17,20 @@ from __future__ import annotations
 
 from collections import defaultdict
 import datetime as dt
+import gzip
+import io
 import json
 import os
 from pathlib import Path
 import re
 import zipfile
+import zlib
 
 from . import spark
 
 MAX_LOG_BYTES = 64 * 1024 * 1024
+GZIP_MAGIC = bytes((0x1F, 0x8B))
+UTF16_BOMS = (bytes((0xFF, 0xFE)), bytes((0xFE, 0xFF)))
 TICK_MS = 50
 WARN_TICKS = 300  # OVERLOADED_WARNING_INTERVAL (10 s) + 100 ticks, counted on the tick schedule
 WARN_THRESHOLD_MS = 2000  # OVERLOADED_THRESHOLD (1 s) + 20 ticks
@@ -70,11 +75,30 @@ def _seconds(line: str, day: int) -> float | None:
     return day * 86400 + h * 3600 + mi * 60 + s + ms / 1000
 
 
+def read_text(path: Path, limit: int = MAX_LOG_BYTES) -> str:
+    """A log or dump as text: a rolled `.log.gz` is unpacked (bounded), UTF-16 (PowerShell `>` redirection, with or
+    without a BOM) and UTF-8 with a BOM are decoded as such, anything else as UTF-8 with replacement characters (a
+    Latin-1 byte in a player name must not hide the ASCII lines around it)."""
+    path = Path(path)
+    if path.stat().st_size > limit:
+        raise ValueError(f"{path.name} larger than {limit} bytes")
+    data = path.read_bytes()
+    if data[:2] == GZIP_MAGIC:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as packed:
+            data = packed.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError(f"{path.name} unpacks to more than {limit} bytes")
+    if data[:2] in UTF16_BOMS:
+        return data.decode("utf-16", errors="replace")
+    sample = data[:4096]
+    if len(sample) >= 4 and sample.count(0) > len(sample) // 4:  # UTF-16 without a BOM: every other byte is zero
+        return data.decode("utf-16-le" if sample[1] == 0 else "utf-16-be", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
+
+
 def read_log(path: Path) -> dict:
     path = Path(path)
-    if path.stat().st_size > MAX_LOG_BYTES:
-        raise ValueError(f"log larger than {MAX_LOG_BYTES} bytes")
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = read_text(path)
     events, day, last = [], 0, None
     for line in text.splitlines():
         kind = None
@@ -277,7 +301,10 @@ def read_dumps(paths: list[Path]) -> dict:
     waiters, server = defaultdict(int), defaultdict(int)
     skipped = []
     for f in files:
-        text = f.read_text(encoding="utf-8", errors="replace") if f.stat().st_size <= MAX_LOG_BYTES else ""
+        try:
+            text = read_text(f)
+        except (OSError, ValueError, EOFError, zlib.error):
+            text = ""
         if "java.lang.Thread.State" not in text and '"Server thread"' not in text:
             skipped.append(f.name)
             continue
@@ -310,8 +337,9 @@ def _toml_value(text: str, key: str) -> str | None:
 
 
 def read_instance(instance: Path) -> dict:
-    inst = Path(instance)
-    out = {"instance": str(inst), "cpu_threads": os.cpu_count()}
+    from .launchers import game_dir
+    out = {"instance": str(instance), "cpu_threads": os.cpu_count()}
+    inst = game_dir(Path(instance))  # Prism/MultiMC keep options.txt, config/ and mods/ in .minecraft/ (or minecraft/)
     opts = inst / "options.txt"
     if opts.exists():
         for line in opts.read_text(encoding="utf-8", errors="replace").splitlines():
