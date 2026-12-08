@@ -398,6 +398,14 @@ class SkinRig(Temp):
         self.assertEqual(classic["size"], (4, 12, 4))
         self.assertEqual(slim["size"], (3, 12, 4))
 
+    def test_offsets_and_pivots_are_player_models(self):
+        parts = {part["name"]: part for part in preview.player_skin_rig()["parts"]}
+        self.assertEqual([cube["uv"] for cube in parts["leg_right"]["cubes"]], [(0, 16), (0, 32)])
+        self.assertEqual([cube["uv"] for cube in parts["leg_left"]["cubes"]], [(16, 48), (0, 48)])
+        self.assertEqual((parts["leg_right"]["pivot"], parts["leg_left"]["pivot"]), ((-1.9, 12, 0), (1.9, 12, 0)))
+        self.assertFalse(any(cube["mirror"] for part in parts.values() for cube in part["cubes"]))
+        self.assertEqual(preview.player_skin_rig(slim=True)["parts"][3]["pivot"], (5, 2.5, 0))
+
 
 class GuideText(unittest.TestCase):
     """The mock-player and preview lessons landed in the guides, where the next session reads them."""

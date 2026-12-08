@@ -421,16 +421,17 @@ def _skin_cube(origin, size, uv, inflate=0.0, mirror=False):
 def player_skin_rig(slim: bool = False) -> dict:
     """The vanilla player as a rig dict for a 64x64 skin: preview a skin and its second layers without the game.
 
-    Pivots and boxes are HumanoidModel's (head 8x8x8 at (0,0,0), body, arms at x=+-5, legs at y=12), with
-    the hat inflated 0.5 and jacket/sleeves/pants 0.25, at the standard 64x64 offsets (left limbs mirrored
-    from their own regions, so an asymmetric skin previews as it wears). ``slim`` narrows the arms to 3 px.
-    Costume pieces are more cubes on a part (their own origin/size/uv on the same skin texture): append them
-    to a part's ``cubes`` before rendering, e.g. a crest on the head part. A 64x32 legacy skin has no left
-    limbs or second layers to show; pad it to 64x64 first.
+    Pivots, boxes and texture offsets are PlayerModel.createMesh's: head 8x8x8 at (0,0,0), body, arms at x=+-5,
+    legs at x=+-1.9, y=12; the hat inflated 0.5 and jacket/sleeves/pants 0.25. The left limbs read their own 64x64
+    regions unmirrored, so an asymmetric skin previews as it wears. ``slim`` narrows the arms to 3 px and lowers
+    their pivots to y=2.5 as the game does. Costume pieces are more cubes on a part (their own origin/size/uv on the
+    same skin texture): append them to a part's ``cubes`` before rendering, e.g. a crest on the head part. A 64x32
+    legacy skin has no left limbs or second layers to show; pad it to 64x64 first.
     """
     arm_w = 3 if slim else 4
     arm_r = (-2, -2, -2) if slim else (-3, -2, -2)
     arm_l = (-1, -2, -2)
+    arm_y = 2.5 if slim else 2
 
     def part(name, pivot, *cubes):
         return {"name": name, "pivot": tuple(pivot), "rotation": (0.0, 0.0, 0.0),
@@ -443,16 +444,16 @@ def player_skin_rig(slim: bool = False) -> dict:
         part("body", (0, 0, 0),
              _skin_cube((-4, 0, -2), (8, 12, 4), (16, 16)),
              _skin_cube((-4, 0, -2), (8, 12, 4), (16, 32), inflate=0.25)),
-        part("arm_right", (-5, 2, 0),
+        part("arm_right", (-5, arm_y, 0),
              _skin_cube(arm_r, (arm_w, 12, 4), (40, 16)),
              _skin_cube(arm_r, (arm_w, 12, 4), (40, 32), inflate=0.25)),
-        part("arm_left", (5, 2, 0),
-             _skin_cube(arm_l, (arm_w, 12, 4), (32, 48), mirror=True),
-             _skin_cube(arm_l, (arm_w, 12, 4), (48, 48), inflate=0.25, mirror=True)),
-        part("leg_right", (-2, 12, 0),
-             _skin_cube((-2, 0, -2), (4, 12, 4), (4, 16)),
-             _skin_cube((-2, 0, -2), (4, 12, 4), (4, 32), inflate=0.25)),
-        part("leg_left", (2, 12, 0),
-             _skin_cube((-2, 0, -2), (4, 12, 4), (16, 48), mirror=True),
-             _skin_cube((-2, 0, -2), (4, 12, 4), (0, 48), inflate=0.25, mirror=True)),
+        part("arm_left", (5, arm_y, 0),
+             _skin_cube(arm_l, (arm_w, 12, 4), (32, 48)),
+             _skin_cube(arm_l, (arm_w, 12, 4), (48, 48), inflate=0.25)),
+        part("leg_right", (-1.9, 12, 0),
+             _skin_cube((-2, 0, -2), (4, 12, 4), (0, 16)),
+             _skin_cube((-2, 0, -2), (4, 12, 4), (0, 32), inflate=0.25)),
+        part("leg_left", (1.9, 12, 0),
+             _skin_cube((-2, 0, -2), (4, 12, 4), (16, 48)),
+             _skin_cube((-2, 0, -2), (4, 12, 4), (0, 48), inflate=0.25)),
     ]}
