@@ -460,6 +460,13 @@ def import_bbmodel(project: Path, source: Path, *, block: str | None = None, ent
     root = "src/client/java" if family == "fabric-loom" else "src/main/java"
     model_path = project / root / content_package.replace(".", "/") / "client" / f"{cls}EntityModel.java"
     entity_path = project / "src/main/java" / content_package.replace(".", "/") / f"{cls}Entity.java"
+    parts = list(shapes.walk_parts(rig["parts"]))
+    if model_path.is_file() and not any(part["role"] == "head" for part in parts):
+        # No bone is called head (the blob rig turns its body): keep the head look the current model gives a bone.
+        looked = set(re.findall(r"(\w+)\.yRot = netHeadYaw", model_path.read_text(encoding="utf-8", errors="replace")))
+        for part in parts:
+            if javagen._camel(part["name"]) in looked:
+                part["role"] = "head"
     output = project / "build/mcforge/previews" / f"{name}.png"
     rendered = preview.preview_rig(rig, pixelart.read_png(texture), output)["preview"]
     if not kit:

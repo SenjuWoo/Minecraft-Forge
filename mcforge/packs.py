@@ -103,6 +103,10 @@ def create_pack(destination: Path, kind: str, name: str, minecraft: str, *, rete
                 if not match:
                     raise ValueError(f"--retexture takes vanilla texture paths like block/stone or item/diamond_sword, got {reference!r}")
                 path = match[1]
+                if path.startswith("entity/"):
+                    # An entity texture is a UV layout (a 64x64 skin, a mob sheet), not a tile: block noise over it is wrong.
+                    raise ValueError(f"--retexture {reference}: entity textures are UV layouts the procedural painter cannot draw; "
+                                     "paint it from the vanilla texture (block/ and item/ paths are generated)")
                 resolved = pixelart.resolve_style(style, path.rsplit("/", 1)[-1])
                 seed = pixelart.seed_of(name, path, resolved, str(size))
                 shape = next((tool for tool in pixelart.TOOLS + pixelart.ARMOR if path.endswith("_" + tool)), None)

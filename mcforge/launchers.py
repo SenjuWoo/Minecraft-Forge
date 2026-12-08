@@ -286,11 +286,13 @@ def running_games(game_dir: Path) -> list[int] | None:
         return None
     if done.returncode != 0:
         return None
+    # The folder name must end where the argument ends: WooVoid is not WooVoid2.
+    named = re.compile(re.escape(needle) + r"(?=$|[\s\"'/])")
     pids = []
     for line in done.stdout.splitlines():
         pid, _, command = line.strip().partition("\t" if os.name == "nt" else " ")
         command = command.lower().replace("\\", "/")
-        if pid.isascii() and pid.isdigit() and "java" in command and needle in command:
+        if pid.isascii() and pid.isdigit() and "java" in command and named.search(command):
             pids.append(int(pid))
     return pids
 

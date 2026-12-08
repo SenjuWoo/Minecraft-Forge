@@ -32,7 +32,7 @@ MAX_ERRORS = 100
 # A crash report written by the launch that also wrote latest.log is a few seconds older than the log's last line.
 SAME_LAUNCH_SECONDS = 30
 RUNNING_SECONDS = 120  # a log this fresh with no verdict: the game is still open
-BLOCKING_DEPENDENCIES = ("missing", "outside_range", "incompatible")
+BLOCKING_DEPENDENCIES = ("missing", "outside_range", "bad_range", "incompatible")
 FABRIC_PLATFORM = {"minecraft", "java", "fabricloader", "quilt_loader"}  # "fabric" is a mod: Fabric API provides it
 
 MIXIN = "Lorg/spongepowered/asm/mixin/"
@@ -158,6 +158,29 @@ def compare_versions(left: str, right: str) -> int:
 # FML passes every range for a mod whose version is this placeholder (an unexpanded jar version); assembled so the
 # release hygiene scan does not take it for one of ours.
 NONE_VERSION = "0.0" + "NONE"
+
+
+def range_valid(spec: str | None) -> bool:
+    """Whether a Maven range parses as VersionRange.createFromVersionSpec does: a bare version, or bracketed
+    restrictions ("[1.2,)", "(,2.0]", "[1.2]", comma-joined) with nothing left over and at most one comma in each."""
+    text = re.sub(r"\s+", "", str(spec or ""))
+    if not text or text == "*" or text[0] not in "[(":
+        return not any(char in text for char in "[](),") or text == "*"
+    while text:
+        if text[0] not in "[(":
+            return False
+        close = min((index for index in (text.find("]"), text.find(")")) if index >= 0), default=-1)
+        if close < 0:
+            return False
+        body = text[1:close]
+        if body.count(",") > 1 or ("," not in body and (not body or text[0] != "[" or text[close] != "]")):
+            return False
+        text = text[close + 1:]
+        if text.startswith(","):
+            text = text[1:]
+            if not text:
+                return False
+    return True
 
 
 def in_range(version: str | None, spec: str | None) -> bool | None:
@@ -530,7 +553,9 @@ def resolve_dependencies(jars, platform: dict | None = None, side: str = "client
                     extra = SUPPORT_MATRIX.get(platform_versions.get("minecraft"), {}).get(needs, ())
                     inside = True if any(in_range(version, spec) for version in extra) else False
             status = None
-            if wanted == "required":
+            if not fabric and spec and not range_valid(spec):
+                status = "bad_range"  # FML refuses the whole mod file when a versionRange does not parse
+            elif wanted == "required":
                 if not present:
                     status = "nested?" if squash(needs) in unreadable else "missing"
                 elif inside is False:
@@ -548,7 +573,7 @@ def resolve_dependencies(jars, platform: dict | None = None, side: str = "client
             rows.append({"owner": owner, "owner_file": record["label"], "needs": needs, "type": wanted, "version_range": spec,
                          "installed": installed, "installed_file": installed_file, "status": status,
                          "reason": dependency.get("reason"), "side": dependency.get("side"), "jar": record["label"]})
-    order = {"missing": 0, "outside_range": 1, "incompatible": 2, "nested?": 3, "discouraged": 4}
+    order = {"missing": 0, "outside_range": 1, "bad_range": 2, "incompatible": 3, "nested?": 4, "discouraged": 5}
     rows.sort(key=lambda row: (order.get(row["status"], 9), str(row["owner"]), row["needs"]))
     return rows
 
@@ -1381,6 +1406,8 @@ def _dependency_lines(row: dict) -> list[str]:
         text = f"{row['owner']} requires {row['needs']} {spec}; installed {row['installed']}"
     elif row["status"] == "nested?":
         text = f"{row['owner']} requires {row['needs']} {spec}; maybe inside an unreadable nested JAR"
+    elif row["status"] == "bad_range":
+        text = f"{row['owner']} declares {row['needs']} with version range {spec!r}, which does not parse; the loader refuses the mod"
     else:
         text = f"{row['owner']} is {row['status']} with {row['needs']} {spec}; installed {row['installed']}"
     if row.get("reason"):

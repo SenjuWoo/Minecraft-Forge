@@ -207,11 +207,15 @@ def check_model(path: Path, eps: float = 0.01) -> dict:
                     "covered by another cube is skipped."}
 
 
+SKIP_DIRS = {"build", "run", "bin", "out", ".gradle", ".git", "node_modules"}
+
+
 def _model_files(folder: Path) -> list[Path]:
-    """Model files under a folder: every .bbmodel and .geo.json, plus .json under a models/ or geo/ folder."""
+    """Model files under a folder: every .bbmodel and .geo.json, plus .json under a models/ or geo/ folder. Build
+    output and run folders (copies of the sources) are skipped, so a built project does not report each model twice."""
     found = []
     for path in folder.rglob("*"):
-        if not path.is_file():
+        if not path.is_file() or SKIP_DIRS & set(path.relative_to(folder).parts[:-1]):
             continue
         if path.suffix == ".bbmodel" or path.name.endswith(".geo.json"):
             found.append(path)

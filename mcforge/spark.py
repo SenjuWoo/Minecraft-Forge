@@ -17,6 +17,8 @@ MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024
 def _varint(b: bytes, i: int) -> tuple[int, int]:
     r = s = 0
     while True:
+        if i >= len(b):
+            raise ValueError("profile is truncated (inside a number)")
         c = b[i]
         i += 1
         r |= (c & 0x7F) << s
@@ -32,18 +34,18 @@ def _fields(b: bytes):
         fn, wt = key >> 3, key & 7
         if wt == 0:
             v, i = _varint(b, i)
-        elif wt == 1:
-            v = b[i:i + 8]
-            i += 8
-        elif wt == 2:
-            ln, i = _varint(b, i)
+        else:
+            if wt == 2:
+                ln, i = _varint(b, i)
+            elif wt in (1, 5):
+                ln = 8 if wt == 1 else 4
+            else:
+                raise ValueError(f"unsupported protobuf wire type {wt}")
+            # A cut-off file must fail loudly: a short slice would silently drop the rest of the profile.
+            if i + ln > n:
+                raise ValueError(f"profile is truncated (field {fn} needs {ln} bytes, {n - i} left)")
             v = b[i:i + ln]
             i += ln
-        elif wt == 5:
-            v = b[i:i + 4]
-            i += 4
-        else:
-            raise ValueError(f"unsupported protobuf wire type {wt}")
         yield fn, wt, v
 
 

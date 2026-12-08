@@ -234,6 +234,30 @@ def _preflight(spec: dict, tool_id: str) -> dict:
     return checks
 
 
+def _remove_tree(path: Path):
+    """Delete a folder that may hold read-only files (git objects on Windows)."""
+    import stat
+    import sys
+
+    def writable(function, target, _error):
+        os.chmod(target, stat.S_IWRITE)
+        function(target)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=writable)
+    else:
+        shutil.rmtree(path, onerror=writable)
+
+
+def _prune_asides(root: Path, tool_id: str, keep: Path) -> list[str]:
+    """One rollback is kept: the copy just moved aside. Older set-aside copies of this tool are removed."""
+    removed = []
+    for old in sorted(root.glob(f"{tool_id}.bak-*")):
+        if old != keep and old.is_dir():
+            _remove_tree(old)
+            removed.append(str(old))
+    return removed
+
+
 def install_one(tool_id: str, force: bool = False) -> dict:
     spec = TOOLS[tool_id]
     checks = _preflight(spec, tool_id)
@@ -272,11 +296,14 @@ def install_one(tool_id: str, force: bool = False) -> dict:
             aside = root / f"{tool_id}.bak-{time.strftime('%Y%m%d%H%M%S')}"
             target.rename(aside)
         stage.rename(target)
+    removed = _prune_asides(root, tool_id, aside) if aside else []
     row = tool_status(tool_id)
     row["probe"] = probe
     row["checks"] = checks
     if aside:
         row["moved_aside"] = str(aside)
+    if removed:
+        row["removed_older_backups"] = removed
     return row
 
 

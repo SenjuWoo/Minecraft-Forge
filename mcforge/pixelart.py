@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 import struct
 import zlib
 
@@ -34,11 +35,13 @@ STYLE_WORDS = (
     ("wood", ("wood", "log", "plank", "bark", "beam", "oak", "birch", "spruce", "chair", "table", "stool", "bench", "shelf", "cabinet")),
     ("gem", ("gem", "diamond", "emerald", "crystal", "shard", "amethyst", "sapphire", "aqua")),
     ("metal", ("iron", "steel", "copper", "metal", "ingot", "silver", "bronze", "tin", "lamp")),
-    ("organic", ("leaf", "grass", "seed", "food", "plant", "moss", "berry", "slime", "frog")),
+    ("organic", ("leaf", "leaves", "grass", "seed", "food", "plant", "moss", "berry", "slime", "frog")),
     ("arcane", ("rune", "arcane", "magic", "ender", "soul", "void", "spirit", "wraith")),
     ("bone", ("bone", "skull", "skeleton", "ivory")),
     ("flesh", ("flesh", "meat", "pig", "boar", "zombie")),
     ("leather", ("leather", "hide", "fur", "bear", "wolf")),
+    ("stone", ("stone", "cobble", "cobblestone", "brick", "slate", "granite", "andesite", "diorite", "basalt", "deepslate",
+               "tuff", "marble", "rock", "furnace", "pillar")),
 )
 
 
@@ -51,12 +54,13 @@ def seed_of(*parts: str) -> int:
 
 
 def resolve_style(style: str, asset_id: str) -> str:
-    """Resolve ``auto`` from words in the asset id; an explicit style is never changed."""
+    """Resolve ``auto`` from whole words of the asset id (``_``-separated, plural -s/-es allowed); an explicit style is
+    never changed. Whole words: stone_furnace is stone, not leather from "fur"; blender is not arcane from "ender"."""
     if style != "auto":
         return style
-    value = asset_id.lower()
+    tokens = set(re.split(r"[^a-z0-9]+", asset_id.lower()))
     for name, words in STYLE_WORDS:
-        if any(word in value for word in words):
+        if any(word in tokens or word + "s" in tokens or word + "es" in tokens for word in words):
             return name
     return "stone"
 
