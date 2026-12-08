@@ -350,6 +350,7 @@ class _Scanner:
         self.parent: list[int | None] = []
         self.entry: list[str | None] = []
         self.listing: list[dict | None] = []
+        self.jarjar: list[dict | None] = []  # per JAR: nested path -> (identifier, artifactVersion, range) from metadata.json
         self.votes = {"fml": 0, "fabric": 0}
 
     def error(self, text: str):
@@ -368,6 +369,13 @@ class _Scanner:
             else:
                 listing = self.listing[parent] or {}
                 result.append(result[parent] and self.entry[jar] in listing.get(family, ()))
+        if family == "fml":
+            candidates = [(jar, *(self.jarjar[self.parent[jar]] or {})[self.entry[jar]]) for jar in range(len(self.jars))
+                          if result[jar] and self.parent[jar] is not None and self.entry[jar] in (self.jarjar[self.parent[jar]] or {})]
+            dropped = jarjar_dropped(candidates)
+            for jar in range(len(self.jars)):  # parents come before their children
+                if jar in dropped or (self.parent[jar] is not None and not result[self.parent[jar]]):
+                    result[jar] = False
         return result
 
     def scan(self, archive: zipfile.ZipFile, label: str, depth: int = 0, parent: int | None = None, entry: str | None = None):
@@ -380,6 +388,7 @@ class _Scanner:
         self.parent.append(parent)
         self.entry.append(entry)
         self.listing.append(None)
+        self.jarjar.append(None)
         if depth == 0:
             names = {info.filename for info in entries}
             if names & {"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}:
@@ -445,6 +454,7 @@ class _Scanner:
             self.too_new[label].update(_load_paths(archive))
         if nested:
             self.listing[jar] = nested_listing(archive)
+            self.jarjar[jar] = jarjar_versions(archive)
         for info in nested:
             child = f"{label}!/{info.filename}"
             try:
@@ -492,6 +502,47 @@ def nested_listing(archive: zipfile.ZipFile) -> dict:
             if isinstance(path, str):
                 listing["fabric"].add(path)
     return listing
+
+
+def jarjar_versions(archive: zipfile.ZipFile) -> dict:
+    """Nested path -> (group:artifact, artifactVersion, range) from META-INF/jarjar/metadata.json (FML's JarJar)."""
+    data = _json(archive, "META-INF/jarjar/metadata.json")
+    return jarjar_entries((data.get("jars") if isinstance(data, dict) else None) or ())
+
+
+def jarjar_entries(items) -> dict:
+    found = {}
+    for item in items if isinstance(items, (list, tuple)) else ():
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            continue
+        ident, version = item.get("identifier"), item.get("version")
+        ident = f"{ident.get('group')}:{ident.get('artifact')}" if isinstance(ident, dict) else ident
+        artifact = version.get("artifactVersion") if isinstance(version, dict) else version
+        spec = version.get("range") if isinstance(version, dict) else None
+        if isinstance(ident, str) and isinstance(artifact, str):
+            found[item["path"]] = (ident, artifact, spec if isinstance(spec, str) else None)
+    return found
+
+
+def jarjar_dropped(candidates) -> set:
+    """FML's JarJar keeps one nested copy per group:artifact across every loaded JAR: the highest artifactVersion that
+    every requested range contains (JarSelector.select). candidates: (key, identifier, version, range). Returns the
+    keys of the copies it leaves out. No version fits every range: the launch fails there; the highest is kept so the
+    remaining checks still run."""
+    import functools
+    from .preflight import compare_versions, in_range
+    groups: dict[str, list] = {}
+    for candidate in candidates:
+        groups.setdefault(candidate[1], []).append(candidate)
+    dropped = set()
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        ranges = [candidate[3] for candidate in group if candidate[3]]
+        fit = [candidate for candidate in group if all(in_range(candidate[2], spec) is not False for spec in ranges)] or group
+        best = max(fit, key=functools.cmp_to_key(lambda a, b: compare_versions(a[2], b[2])))
+        dropped.update(candidate[0] for candidate in group if candidate is not best)
+    return dropped
 
 
 def loader_family(loader: str | None) -> str | None:

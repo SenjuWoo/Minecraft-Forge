@@ -23,7 +23,7 @@ import zipfile
 
 from .inventory import MAX_ARCHIVE_BYTES, _manifest, new_result, read_metadata
 from .links import (MAX_CLASS_BYTES, MAX_NESTED_BYTES, MAX_NESTED_DEPTH, NESTED_DIRS, PLATFORM_PREFIXES, READ_ERRORS, _bounded_member,
-                    loader_family, nested_listing, parse_mixin)
+                    jarjar_dropped, jarjar_entries, loader_family, nested_listing, parse_mixin)
 
 MAX_CONFIG_BYTES = 1024 * 1024
 MAX_LOG_TAIL = 2 * 1024 * 1024
@@ -359,6 +359,19 @@ class _Scan:
         for record in self.archives:  # parents are walked (and appended) before their children
             parent = record["parent"]
             record["loadable"] = parent is None or family is None or bool(parent["loadable"] and record["listed"].get(family))
+        if family == "fml":  # one nested copy per group:artifact (FML JarJar), the same rule links applies
+            candidates = []
+            for index, record in enumerate(self.archives):
+                parent = record["parent"]
+                if record["loadable"] and parent is not None:
+                    entry = jarjar_entries(parent["meta"]["nested_jars"]).get(record["label"].rsplit("!/", 1)[-1])
+                    if entry:
+                        candidates.append((index, *entry))
+            dropped = jarjar_dropped(candidates)
+            for index, record in enumerate(self.archives):
+                parent = record["parent"]
+                if index in dropped or (parent is not None and not parent["loadable"]):
+                    record["loadable"] = False
 
     def setting(self, config: str, read) -> int | None:
         """A config value, else its parent's (Mixin copies mixinPriority and injector options from a parent config)."""

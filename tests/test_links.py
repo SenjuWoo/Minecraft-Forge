@@ -404,6 +404,28 @@ class NestedLoadability(unittest.TestCase):
         self.jar("carrier.jar", [], {"quilt.mod.json": quilt, "META-INF/jars/lib.jar": self.lib_bytes()})
         self.assertEqual(check_mods_dir(self.mods, loader="quilt")["problems"], [])
 
+    def test_fml_loads_one_copy_per_artifact_the_highest(self):
+        old = self.jar("old.jar", [ClassFile("org/lib/Base"), ClassFile("org/lib/Gone")], folder=self.root).read_bytes()
+        new = self.jar("new.jar", [ClassFile("org/lib/Base")], folder=self.root).read_bytes()
+
+        def bundle(name, payload, version):
+            listed = json.dumps({"jars": [{"path": "META-INF/jarjar/lib.jar", "identifier": {"group": "org", "artifact": "lib"},
+                                           "version": {"range": "[1,)", "artifactVersion": version}}]})
+            self.jar(name, [], {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format(name[:-4]),
+                                "META-INF/jarjar/lib.jar": payload, "META-INF/jarjar/metadata.json": listed})
+        bundle("a.jar", old, "1.0")
+        bundle("b.jar", new, "2.4.21")
+        self.jar("tips.jar", [ClassFile("com/example/tips/Listener", "org/lib/Gone")],
+                 {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("tips")})
+        result = check_mods_dir(self.mods, loader="neoforge")
+        self.assertEqual([(row["kind"], row["owner_jar"]) for row in result["problems"]],
+                         [("class-not-loaded", "a.jar!/META-INF/jarjar/lib.jar")])
+        from mcforge import preflight
+        scanned = preflight.scan(sorted(self.mods.glob("*.jar")), mixins=False)
+        scanned.mark("neoforge")
+        self.assertEqual({record["label"]: record["loadable"] for record in scanned.archives if record["depth"]},
+                         {"a.jar!/META-INF/jarjar/lib.jar": False, "b.jar!/META-INF/jarjar/lib.jar": True})
+
     def test_no_loader_evidence_keeps_every_nested_jar(self):
         self.jar("outer.jar", [], {"META-INF/jars/lib.jar": self.lib_bytes()})
         self.jar("tips.jar", self.user())
