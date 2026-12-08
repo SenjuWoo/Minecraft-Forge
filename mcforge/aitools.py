@@ -74,7 +74,7 @@ def _run(command: list[str], cwd: Path, timeout: int = 1200) -> tuple[int, str]:
     try:
         done = subprocess.run(_wrap([resolved, *command[1:]]), cwd=str(cwd), stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, timeout=timeout)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except OSError as error:
         raise ValueError(f"could not start {' '.join(command)}: {error}") from error
     return done.returncode, (done.stdout or "")[-4000:]
@@ -85,7 +85,7 @@ def node_info() -> dict:
     major = None
     if path:
         try:
-            out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=15)
+            out = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
             text = (out.stdout or "").strip().lstrip("v")
             major = int(text.split(".")[0]) if text else None
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -166,7 +166,7 @@ def _probe(entry: Path, needs_root: bool, expect_name: str) -> dict:
         scratch = tempfile.TemporaryDirectory(prefix="mcforge-bbroot-")
         args += ["--root", scratch.name]
     proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, bufsize=1)
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1)
     try:
         lines: queue.Queue = queue.Queue()
 
@@ -252,7 +252,7 @@ def install_one(tool_id: str, force: bool = False) -> dict:
         if code != 0:
             raise ValueError(f"checkout of pinned commit {spec['commit'][:12]} failed:\n{tail}")
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(stage),
-                              capture_output=True, text=True, timeout=60).stdout.strip()
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         if head != spec["commit"]:
             raise ValueError(f"checkout resolved to {head or 'nothing'}, expected the pin {spec['commit']}")
         for step in spec["build"]:

@@ -107,5 +107,16 @@ class AiToolsTests(unittest.TestCase):
         self.assertIn("ai-tools", result["mcp"])
 
 
+class ChildOutputDecoding(unittest.TestCase):
+    """npm/node print UTF-8; the console code page (cp1252 on Windows) cannot decode every byte of it."""
+
+    def test_utf8_output_is_read_whatever_the_console_code_page(self):
+        import sys
+        script = "import sys; sys.stdout.buffer.write(bytes([0xC3, 0x81, 0x20, 0xE2, 0x9C, 0x93]))"  # "Á ✓"; 0x81 is undefined in cp1252
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = aitools._run([sys.executable, "-c", script], Path(tmp), timeout=60)
+        self.assertEqual((code, out), (0, "Á ✓"))
+
+
 if __name__ == "__main__":
     unittest.main()

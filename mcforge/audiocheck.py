@@ -54,7 +54,7 @@ def loudness(path: Path) -> dict | None:
     if not ffmpeg:
         return None
     done = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     mean = re.search(r"mean_volume:\s*(-?[\d.]+) dB", done.stderr)
     peak = re.search(r"max_volume:\s*(-?[\d.]+) dB", done.stderr)
     if not mean or not peak:
@@ -75,7 +75,7 @@ def _fingerprint(path: Path, decode: bool) -> str:
     ffmpeg = shutil.which("ffmpeg") if decode else None
     if ffmpeg:
         done = subprocess.run([ffmpeg, "-v", "error", "-i", str(path), "-map", "0:a", "-ac", "1", "-f", "md5", "-"],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         if done.returncode == 0 and done.stdout.strip():
             return done.stdout.strip()
     return "sha256=" + hashlib.sha256(path.read_bytes()).hexdigest()

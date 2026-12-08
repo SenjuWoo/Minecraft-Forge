@@ -94,7 +94,7 @@ def check_java(home: Path) -> dict:
         result["error"] = "java executable missing"
         return result
     try:
-        completed = subprocess.run([str(java), "-version"], capture_output=True, text=True, timeout=15,
+        completed = subprocess.run([str(java), "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
                                    stdin=subprocess.DEVNULL)
         output = completed.stderr + completed.stdout
         match = re.search(r'version "(?:1\.)?(\d+)', output)

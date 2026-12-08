@@ -279,9 +279,9 @@ def running_games(game_dir: Path) -> list[int] | None:
             script = ("Get-CimInstance Win32_Process -Filter \"Name like 'java%'\" | "
                       "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
             done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                                  capture_output=True, text=True, timeout=30)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         else:
-            done = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=30)
+            done = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     if done.returncode != 0:
