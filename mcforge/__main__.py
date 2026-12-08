@@ -125,7 +125,14 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
     info = inspect_project(project) if project else None
     required_java = (info.get("gradle_java_major") or info["target"].get("java_major")) if info else 21
     from .workbench import check_javas
-    java = check_javas([java_home.resolve()] if java_home else java_candidates(), check_java)
+    from concurrent.futures import ThreadPoolExecutor
+    # PATH lookups stat every PATH folder per name (most of doctor's own time on a long PATH): run them, once per
+    # name, while the JDK probes wait on their processes.
+    names = ("git", *OPTIONAL_TOOLS)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        lookups = pool.map(shutil.which, names)
+        java = check_javas([java_home.resolve()] if java_home else java_candidates(), check_java)
+        tools = dict(zip(names, lookups))
     jdk_ready = any(p["jdk"] and p["major"] == required_java and p.get("exit_code") == 0 for p in java)
     ready = jdk_ready
     if info and (info["errors"] or info["drift"]):
@@ -140,8 +147,8 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
     result = {"version": __version__, "python": sys.version.split()[0], "python_executable": sys.executable,
             "target": {"minecraft": info["target"].get("minecraft") if info else "1.21.1",
                        "neoforge": info["target"].get("neo_version") if info else template["neo_version"], "java": required_java},
-            "ready": ready, "java": java, "targets": targets, "git": shutil.which("git"), "rg": shutil.which("rg"),
-            "optional_tools": {**{name: shutil.which(name) for name in OPTIONAL_TOOLS}, **_ai_installed()},
+            "ready": ready, "java": java, "targets": targets, "git": tools["git"], "rg": tools["rg"],
+            "optional_tools": {**{name: tools[name] for name in OPTIONAL_TOOLS}, **_ai_installed()},
             "template": {"verified": True, "commit": template["commit"], "sha256": template["sha256"]},
             "gradle_cache": _gradle_cache(), "mcp": "none registered by the toolkit; optional pinned servers on demand via ai-tools (guide tools)",
             "missing": [] if ready else [f"JDK {required_java} with javac and a resolved project target; run setup-java --major {required_java}, inspect project errors/drift or guide tools"]}
