@@ -42,10 +42,12 @@ def failure_cause(text: str, limit: int = MAX_LINES) -> list[str]:
     found: list[str] = []
     later: list[str] = []
     throwables: list[str] = []
+    seen: set[str] = set()   # every line in the three buckets: a list scan per line was quadratic on long logs
 
     def add(bucket, line):
         line = _cut(line)
-        if line and line not in found and line not in later and line not in throwables:
+        if line and line not in seen:
+            seen.add(line)
             bucket.append(line)
 
     lines = text.splitlines()
@@ -95,12 +97,12 @@ def failure_cause(text: str, limit: int = MAX_LINES) -> list[str]:
             for item in block[:3]:
                 add(later, item)
     # The innermost exception is the cause; the outermost is usually a wrapper. Keep the last two.
+    # The buckets hold distinct lines, so nothing below can repeat.
     out = found[:limit]
     for line in later + throwables[-2:]:
         if len(out) >= limit:
             break
-        if line not in out:
-            out.append(line)
+        out.append(line)
     return out
 
 
