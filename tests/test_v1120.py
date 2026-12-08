@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 from pathlib import Path
 import subprocess
 import unittest
@@ -32,13 +33,15 @@ class SparkTruncation(Temp):
 
 class RunningGame(unittest.TestCase):
     def test_a_sibling_instance_with_a_longer_name_is_not_this_game(self):
-        lines = ["4242\tC:\\java\\bin\\javaw.exe -cp x net.minecraft.client.main.Main --gameDir C:\\ATL\\instances\\Pack2 --x",
-                 "4343\tC:\\java\\bin\\javaw.exe --gameDir \"C:\\ATL\\instances\\Other\""]
+        # The process list this platform's branch reads (PowerShell rows are tab-separated, ps rows space-separated).
+        sep = "\t" if os.name == "nt" else " "
+        lines = [f"4242{sep}/jdk/bin/java -cp x net.minecraft.client.main.Main --gameDir /atl/instances/Pack2 --x",
+                 f"4343{sep}/jdk/bin/java --gameDir \"/atl/instances/Other\""]
         done = subprocess.CompletedProcess([], 0, stdout="\n".join(lines), stderr="")
-        with mock.patch.object(launchers.os, "name", "nt"), mock.patch.object(launchers.subprocess, "run", return_value=done):
-            self.assertEqual(launchers.running_games(Path("C:/ATL/instances/Pack")), [])
-            self.assertEqual(launchers.running_games(Path("C:/ATL/instances/Pack2")), [4242])
-            self.assertEqual(launchers.running_games(Path("C:/ATL/instances/Other")), [4343])
+        with mock.patch.object(launchers.subprocess, "run", return_value=done):
+            self.assertEqual(launchers.running_games(Path("/atl/instances/Pack")), [])
+            self.assertEqual(launchers.running_games(Path("/atl/instances/Pack2")), [4242])
+            self.assertEqual(launchers.running_games(Path("/atl/instances/Other")), [4343])
 
 
 class VersionRanges(PackTemp):

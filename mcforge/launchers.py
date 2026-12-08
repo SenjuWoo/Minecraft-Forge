@@ -286,7 +286,7 @@ def running_games(game_dir: Path) -> list[int] | None:
         return None
     if done.returncode != 0:
         return None
-    # The folder name must end where the argument ends: WooVoid is not WooVoid2.
+    # The folder name must end where the argument ends: Pack is not Pack2.
     named = re.compile(re.escape(needle) + r"(?=$|[\s\"'/])")
     pids = []
     for line in done.stdout.splitlines():
