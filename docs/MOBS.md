@@ -65,7 +65,8 @@ Risk first, art last. Each line is a stage with its own proof.
 - Proportion is decided in the blockout. Measure it from the rig (head height against total height, limb lengths) and gate it, instead of judging a painted model.
 - A part that sits at an angle to the world axes (a limb, tail, ear, horn, blade, wing, a tilted plate) gets a frame:
   `f = Frame.along(a, b, axis)` and the shape authored straight along that local axis from `a` to `f.local(b)`,
-  `Part(..., frame=f)`. It is voxelised in its own frame and every cube carries the frame as the GeckoLib cube
+  `Part(..., frame=f)`. Frame coordinates are model coordinates turned about the pivot (`f.local(pivot) == pivot`),
+  not offsets from it: author framed shapes and boxes near the pivot, converting model points with `f.local(p)`. It is voxelised in its own frame and every cube carries the frame as the GeckoLib cube
   `pivot` + `rotation` (GeckoLib 4.9.3 turns a cube about its pivot as Rz Ry Rx; JSON rotation `[-rx, -ry, rz]`, pivot
   `[-x, y, z]`), so the steps follow the limb instead of the world axes. Measured: a capsule tilted on two axes went
   from 96 world-aligned cubes to 31 oriented at cell 0.5, and its stair-steps are gone; finished reference models get

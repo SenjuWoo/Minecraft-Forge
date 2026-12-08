@@ -108,7 +108,10 @@ class Frame:
         return np.asarray(V, float) @ self.R
 
     def local(self, point) -> tuple:
-        """A model-space point (a knee, a tail tip) expressed in this frame: author the shape between local points."""
+        """A model-space point (a knee, a tail tip) expressed in this frame: author the shape between local points.
+
+        Frame coordinates are model coordinates turned about the pivot (local(pivot) == pivot), not offsets from it: a
+        framed shape sits near the pivot, and one centred on the origin lands far from its bone."""
         return tuple(round(float(v), 6) + 0.0 for v in self.to_local(point))
 
     def mirror(self) -> "Frame":

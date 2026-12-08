@@ -23,6 +23,9 @@ Oriented parts (frame=):
   It is voxelised in its own frame and GeckoLib turns its cubes, so the steps follow the limb: a tilted capsule
   costs what an upright one costs (often a third of the world-aligned cubes) and loses its stair-steps. Pick the
   axis nearest the direction ("-y" for legs and arms, "+y" for ears and horns, "+z" for tails).
+- Frame coordinates are model coordinates turned about the pivot (f.local(pivot) == pivot), not offsets from it:
+  author every framed shape, box and lo/hi where the part sits, near the pivot, converting model points with
+  f.local(p); a shape centred on the origin lands far from its bone.
 - Leave the body masses (torso, head, pelvis) unframed: they are upright, and the body union, AO and position rules
   in mob/paint.py are simplest in model space. Material rules still see model-space P and N on framed parts.
 - A frame is static rest geometry inside its bone; animation turns the bone on top of it. Pivot frames at the joint

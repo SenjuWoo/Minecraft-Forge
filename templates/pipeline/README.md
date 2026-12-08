@@ -53,6 +53,9 @@ pivoting at `a` whose local axis runs toward `b`; author the shape straight from
 `frame.mirror()` is the other side (`both()` in `mob/model.py` mirrors it with the shape).
 
 - Everything a framed part is authored with (shape, `normal_shape`, `lo`/`hi`, `hide` face names) is local to it.
+  Frame coordinates are model coordinates turned about the pivot (`f.local(pivot) == pivot`), not offsets from it:
+  author shapes and boxes where the part sits, near the pivot, converting model points with `f.local(p)`; a shape
+  centred on the origin lands far from its bone.
   The painter still hands materials model-space P and N, and AO sees the part where it is drawn.
 - The frame is static rest geometry inside the bone; bone rest rotation and animation apply on top. On a bone whose
   chain has a rest rotation a framed part needs `local=True` (its frame is then relative to the bone's unrotated
