@@ -322,13 +322,20 @@ def bbmodel_to_rig(project: dict, *, java: bool = False) -> dict:
     parts = [bone(node, None) for node in tree]
     if not parts:
         raise ValueError("The Blockbench project has no bones; group its cubes in the outliner first")
-    seen: dict[str, int] = {}
+    from .javagen import _camel
+    names: set[str] = set()
+    variables: set[str] = set()
 
     def unique(part):
-        count = seen.get(part["name"], 0)
-        seen[part["name"]] = count + 1
-        if count:
-            part["name"] += f"_{count + 1}"
+        # A bone name must be unique as written and as the Java variable it becomes (leg_2 and leg2 are both leg2);
+        # a renamed bone is registered too, so a later bone already called leg_2 is renamed in turn.
+        base, number, name = part["name"], 1, part["name"]
+        while name in names or _camel(name) in variables:
+            number += 1
+            name = f"{base}_{number}"
+        names.add(name)
+        variables.add(_camel(name))
+        part["name"] = name
         for child in part["children"]:
             unique(child)
     for part in parts:

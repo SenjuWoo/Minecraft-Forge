@@ -75,6 +75,17 @@ def png_raw(width, height, colour_type, rows, extra=b"", filter_type=0, plte=Non
 
 
 class BlockbenchRigs(unittest.TestCase):
+    def test_bone_names_are_unique_as_written_and_as_java_variables(self):
+        project = bb_project()
+        group = project["outliner"][0]
+        project["outliner"] = [dict(group, name=name, uuid=f"g{index}", children=[]) for index, name in
+                               enumerate(("leg", "leg", "leg_2", "leg2"))] + [group]
+        rig = shapes.bbmodel_to_rig(shapes.read_bbmodel(project))
+        names = [part["name"] for part in rig["parts"]]
+        from mcforge.javagen import _camel
+        self.assertEqual(len(set(names)), len(names), names)
+        self.assertEqual(len({_camel(name) for name in names}), len(names), names)
+
     def test_per_face_uv_is_kept_and_sampled_per_face(self):
         rig = shapes.bbmodel_to_rig(shapes.read_bbmodel(bb_project()))
         cube = rig["parts"][0]["cubes"][0]
