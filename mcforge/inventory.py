@@ -237,7 +237,12 @@ def _crashes(instance: Path) -> list[dict]:
     directory = instance / "crash-reports"
     if not directory.is_dir():
         return []
-    reports = sorted(directory.glob("*.txt"), key=lambda path: path.stat().st_mtime_ns, reverse=True)[:3]
+    def modified(path):  # one report that cannot be stat'ed sorts last instead of aborting the inventory
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return -1
+    reports = sorted(directory.glob("*.txt"), key=modified, reverse=True)[:3]
     summaries = []
     for path in reports:
         summary = {"file": path.name, "description": None, "exception": None, "signals": []}

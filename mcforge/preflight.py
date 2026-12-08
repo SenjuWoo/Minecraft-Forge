@@ -1119,14 +1119,16 @@ def last_launch(game_dir) -> dict | None:
     A crash report counts for the launch in latest.log when the log names it or was last written within
     SAME_LAUNCH_SECONDS of it; older ones go to stale_reports. None when the game folder has none of those files."""
     game = Path(game_dir)
+    # Each report is timed on its own: one that cannot be stat'ed (deleted mid-run, a broken link) sorts last and is
+    # skipped below with a note, instead of dropping every report.
     try:
-        reports = sorted((game / "crash-reports").glob("*.txt"), key=lambda path: path.stat().st_mtime, reverse=True)
+        reports = sorted((game / "crash-reports").glob("*.txt"), key=lambda path: _mtime(path) or 0.0, reverse=True)
     except OSError:
         reports = []
     log = game / "logs" / "latest.log"
     log = log if log.is_file() else None
     try:
-        hs = max(game.glob("hs_err_pid*.log"), key=lambda path: path.stat().st_mtime, default=None)
+        hs = max(game.glob("hs_err_pid*.log"), key=lambda path: _mtime(path) or 0.0, default=None)
     except OSError:
         hs = None
     # A file that cannot be read (a folder named like a report, a locked file) is skipped with a note, before the
@@ -1190,7 +1192,7 @@ def last_launch(game_dir) -> dict | None:
                     source = debug
         if verdict is None:
             verdict = {"kind": "unknown", "mods": [], "lines": [_clean_line(line) for line in log_text.splitlines()[-3:]]}
-    stale = [path.name for path in reports if path != source and log_time is not None and _mtime(path) < log_time
+    stale = [path.name for path in reports if path != source and log_time is not None and (_mtime(path) or 0.0) < log_time
              and not same_launch(path, _mtime(path))]
     kind = verdict["kind"]
     try:

@@ -568,6 +568,23 @@ class LastLaunch(unittest.TestCase):
         self.assertEqual(issues["shaders"]["reason"], "Shaders and Fastrender cannot be used together.")
         self.assertEqual(result["mods"], ["alpha_options_api", "shaders"])
 
+    def test_one_report_without_a_stat_hides_nothing(self):
+        from unittest import mock
+        self.write("logs/latest.log", "[13:16:59] [main/INFO]: loading\n", 3)
+        self.write("crash-reports/crash-2026-12-02_13.17.00-fml.txt", REPORT_MOD_LOADING, 5)
+        self.write("crash-reports/crash-2026-12-02_09.00.00-gone.txt", REPORT_MOD_LOADING, 9000)
+        real = Path.stat
+
+        def stat(path, *args, **kwargs):
+            if path.name.endswith("-gone.txt"):
+                raise FileNotFoundError(path.name)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(Path, "stat", stat):
+            result = last_launch(self.game)
+            summaries = inventory._crashes(self.game)
+        self.assertEqual((result["kind"], result["source_file"]), ("mod_loading", "crash-reports/crash-2026-12-02_13.17.00-fml.txt"))
+        self.assertEqual(summaries[0]["file"], "crash-2026-12-02_13.17.00-fml.txt")
+
     def test_link_error_names_the_first_mod_frame(self):
         self.write("logs/latest.log", LOG_LINK, 1)
         result = last_launch(self.game)
