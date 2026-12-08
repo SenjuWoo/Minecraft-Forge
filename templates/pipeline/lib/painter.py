@@ -311,15 +311,31 @@ def contexts(geo=""):
         return _CTX_CACHE[geo]
     fj = load_faces(geo)
     pt = Painter(geo)
-    out = []
+    faces = []
     for c in fj["cubes"]:
         cube = modeltools.cube_from_json(c)
         part = pt.parts[cube.blob]
         for face, (u, v, w, h) in c["uv"].items():
             P = face_points(cube, face, w, h)
-            N = pt.normals(part, face, P, cube)
-            ao = pt.ao(P, N) if part.kind == "blob" and not part.local else np.ones((h, w), np.float32)
-            out.append((c, Ctx(part, cube, face, P, N, ao, pt.light(N, ao), pt.ramps), (u, v, w, h)))
+            faces.append((c, cube, part, face, P, pt.normals(part, face, P, cube), (u, v, w, h)))
+    # AO samples the body SDF three times per texel: one call over every blob face's texels at once instead of
+    # one per face (the SDF is elementwise, so each texel's value is the same as face by face).
+    shaded = [index for index, item in enumerate(faces) if item[2].kind == "blob" and not item[2].local]
+    aos = {}
+    if shaded:
+        P_all = np.concatenate([faces[index][4].reshape(-1, 3) for index in shaded])
+        N_all = np.concatenate([faces[index][5].reshape(-1, 3) for index in shaded])
+        flat = pt.ao(P_all, N_all)
+        start = 0
+        for index in shaded:
+            shape = faces[index][4].shape[:-1]
+            count = int(np.prod(shape))
+            aos[index] = flat[start:start + count].reshape(shape).copy()
+            start += count
+    out = []
+    for index, (c, cube, part, face, P, N, (u, v, w, h)) in enumerate(faces):
+        ao = aos[index] if index in aos else np.ones((h, w), np.float32)
+        out.append((c, Ctx(part, cube, face, P, N, ao, pt.light(N, ao), pt.ramps), (u, v, w, h)))
     _CTX_CACHE[geo] = (fj, out)
     return fj, out
 
