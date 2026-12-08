@@ -247,6 +247,16 @@ class FabricAndQuilt(Temp):
         self.assertEqual(self.statuses(self.deps(self.QUILT)), {("quilted", "gone"): "missing", ("quilted", "present"): "incompatible"})
 
 
+    def test_a_multi_loader_jar_counts_its_fabric_block_on_fabric_only(self):
+        both = mod("common") | self.fabric("common", provides=["alias"], depends={"fabric_only_dep": "*"})
+        self.jar("common.jar", both)
+        self.jar("a.jar", self.fabric("alpha", depends={"common": "*", "alias": "*"}))
+        self.assertEqual(self.statuses(self.deps(self.FABRIC)), {("common", "fabric_only_dep"): "missing"})
+        self.assertEqual(self.statuses(self.deps({"loader": "neoforge", "minecraft": "1.21.1"})), {})
+        jar = inventory.inspect_jar(self.mods / "common.jar")
+        self.assertEqual([m["mod_id"] for m in jar["mods"]], ["common"])
+        self.assertEqual(jar["fabric"]["provides"], [{"mod_id": "alias", "version": "1.0.0"}])
+
 class Mixins(Temp):
     def pair(self, a_kwargs=None, b_kwargs=None, a=None, b=None):
         a = a or redirect()

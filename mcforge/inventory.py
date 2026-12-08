@@ -134,48 +134,16 @@ def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
                             **({"reason": str(dependency["reason"])[:400]} if dependency.get("reason") else {}),
                         })
                 result["mixins"].extend(entry.get("config") for entry in data.get("mixins", []) if isinstance(entry, dict) and entry.get("config"))
-            elif preferred is None and name == "quilt.mod.json":
-                loader = data.get("quilt_loader") or {}
-                if "fabric.mod.json" in names:
-                    continue
-                if not isinstance(loader.get("id"), str):
-                    raise ValueError("Quilt metadata requires quilt_loader.id")
-                result["mods"].append({"mod_id": loader["id"], "version": loader.get("version"),
-                                       "name": (loader.get("metadata") or {}).get("name"), "side": None,
-                                       "description": str((loader.get("metadata") or {}).get("description", ""))[:1000]})
-                # Quilt ids may carry a Maven group ("group:id"); an entry is a string or {id, versions, optional}.
-                # An any-of entry (a list) is not evaluated.
-                for entry in loader.get("provides") or []:
-                    provided = entry if isinstance(entry, str) else entry.get("id") if isinstance(entry, dict) else None
-                    if isinstance(provided, str) and provided:
-                        result["provides"].append({"mod_id": provided.rsplit(":", 1)[-1],
-                                                   "version": entry.get("version") if isinstance(entry, dict) else None})
-                for key in ("depends", "breaks"):
-                    for entry in loader.get(key) or []:
-                        needed = entry if isinstance(entry, str) else entry.get("id") if isinstance(entry, dict) else None
-                        if not isinstance(needed, str) or not needed:
-                            continue
-                        details = entry if isinstance(entry, dict) else {}
-                        result["dependencies"].append({
-                            "owner": loader["id"], "mod_id": needed.rsplit(":", 1)[-1],
-                            "type": "recommends" if key == "depends" and details.get("optional") is True else key,
-                            "version_range": details.get("versions"), "side": None, "ordering": None,
-                            **({"reason": str(details["reason"])[:400]} if details.get("reason") else {})})
-            elif preferred is None:
-                if not isinstance(data.get("id"), str):
-                    raise ValueError("Fabric metadata requires id")
-                result["mods"].append({
-                    "mod_id": data["id"], "version": data.get("version"),
-                    "name": data.get("name"), "side": data.get("environment", "*"),
-                    "description": str(data.get("description", ""))[:1000],
-                })
-                for provided in data.get("provides") or []:
-                    if isinstance(provided, str) and provided:
-                        result["provides"].append({"mod_id": provided, "version": data.get("version")})
-                for key in ("depends", "recommends", "suggests", "breaks", "conflicts"):
-                    for dependency, constraint in data.get(key, {}).items():
-                        result["dependencies"].append({"owner": data["id"], "mod_id": dependency, "type": key, "version_range": constraint, "side": None, "ordering": None})
-                result["mixins"].extend(entry if isinstance(entry, str) else entry.get("config") for entry in data.get("mixins", []) if isinstance(entry, (str, dict)))
+            else:
+                if name == "quilt.mod.json" and "fabric.mod.json" in names:
+                    continue  # Quilt loads fabric.mod.json when both are present
+                # A multi-loader JAR: the (Neo)Forge view stays at the top level; what Fabric/Quilt read is kept
+                # beside it under "fabric", so a Fabric instance sees its ids, provides and dependencies too.
+                target = result if preferred is None else result.setdefault(
+                    "fabric", {"mods": [], "provides": [], "dependencies": [], "mixins": []})
+                block = _quilt_block(data) if name == "quilt.mod.json" else _fabric_block(data)
+                for key, values in block.items():
+                    target[key].extend(values)
         except (ValueError, UnicodeError, OSError, RuntimeError, TypeError, AttributeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile) as error:
             result["errors"].append(f"{name}: {error}")
     jarjar = "META-INF/jarjar/metadata.json"
@@ -192,6 +160,54 @@ def read_metadata(archive: zipfile.ZipFile, result: dict) -> dict:
         except (ValueError, UnicodeError, OSError, RuntimeError, TypeError, AttributeError, NotImplementedError, EOFError, zlib.error, zipfile.BadZipFile) as error:
             result["errors"].append(f"{jarjar}: {error}")
     return manifest
+
+
+def _quilt_block(data: dict) -> dict:
+    """mods/provides/dependencies of a quilt.mod.json. Quilt ids may carry a Maven group ("group:id"); an entry is a
+    string or {id, versions, optional}. An any-of entry (a list) is not evaluated."""
+    loader = data.get("quilt_loader") or {}
+    if not isinstance(loader.get("id"), str):
+        raise ValueError("Quilt metadata requires quilt_loader.id")
+    block = {"mods": [{"mod_id": loader["id"], "version": loader.get("version"),
+                       "name": (loader.get("metadata") or {}).get("name"), "side": None,
+                       "description": str((loader.get("metadata") or {}).get("description", ""))[:1000]}],
+             "provides": [], "dependencies": [], "mixins": []}
+    for entry in loader.get("provides") or []:
+        provided = entry if isinstance(entry, str) else entry.get("id") if isinstance(entry, dict) else None
+        if isinstance(provided, str) and provided:
+            block["provides"].append({"mod_id": provided.rsplit(":", 1)[-1],
+                                      "version": entry.get("version") if isinstance(entry, dict) else None})
+    for key in ("depends", "breaks"):
+        for entry in loader.get(key) or []:
+            needed = entry if isinstance(entry, str) else entry.get("id") if isinstance(entry, dict) else None
+            if not isinstance(needed, str) or not needed:
+                continue
+            details = entry if isinstance(entry, dict) else {}
+            block["dependencies"].append({
+                "owner": loader["id"], "mod_id": needed.rsplit(":", 1)[-1],
+                "type": "recommends" if key == "depends" and details.get("optional") is True else key,
+                "version_range": details.get("versions"), "side": None, "ordering": None,
+                **({"reason": str(details["reason"])[:400]} if details.get("reason") else {})})
+    return block
+
+
+def _fabric_block(data: dict) -> dict:
+    """mods/provides/dependencies/mixins of a fabric.mod.json."""
+    if not isinstance(data.get("id"), str):
+        raise ValueError("Fabric metadata requires id")
+    block = {"mods": [{"mod_id": data["id"], "version": data.get("version"), "name": data.get("name"),
+                       "side": data.get("environment", "*"), "description": str(data.get("description", ""))[:1000]}],
+             "provides": [], "dependencies": [], "mixins": []}
+    for provided in data.get("provides") or []:
+        if isinstance(provided, str) and provided:
+            block["provides"].append({"mod_id": provided, "version": data.get("version")})
+    for key in ("depends", "recommends", "suggests", "breaks", "conflicts"):
+        for dependency, constraint in data.get(key, {}).items():
+            block["dependencies"].append({"owner": data["id"], "mod_id": dependency, "type": key,
+                                          "version_range": constraint, "side": None, "ordering": None})
+    block["mixins"].extend(entry if isinstance(entry, str) else entry.get("config")
+                           for entry in data.get("mixins", []) if isinstance(entry, (str, dict)))
+    return block
 
 
 def _instance_summary(instance: Path) -> dict:

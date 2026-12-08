@@ -439,21 +439,30 @@ def resolve_dependencies(jars, platform: dict | None = None, side: str = "client
     archives = [record for record in scanned.archives if record["loadable"]]
     fabric = loader in ("fabric", "quilt")
 
-    def counts(record):
-        toml = any(name.endswith(".toml") for name in record["meta"]["metadata"])
-        return not toml if fabric else toml
+    def view(record):
+        """What this loader reads from the JAR: FML the mods.toml block; Fabric/Quilt the fabric.mod.json block, which a
+        multi-loader JAR keeps under meta["fabric"] beside its mods.toml. None: nothing this loader reads."""
+        meta = record["meta"]
+        toml = any(name.endswith(".toml") for name in meta["metadata"])
+        if not fabric:
+            return meta if toml else None
+        return meta.get("fabric") if toml else meta
 
     provided: dict[str, tuple[str | None, str]] = {}
     for record in archives:
-        if not fabric and not counts(record):
-            continue
-        for mod in record["meta"]["mods"]:
+        meta = view(record)
+        if meta is None:
+            if fabric:  # a Forge-only JAR on Fabric still answers to its ids for presence (the historical behaviour)
+                meta = record["meta"]
+            else:
+                continue
+        for mod in meta["mods"]:
             current = provided.get(mod["mod_id"])
             version = mod["version"] if _known(mod["version"]) else None
             if current is None or (version and (current[0] is None or compare_versions(version, current[0]) > 0)):
                 provided[mod["mod_id"]] = (version, record["label"])
         if fabric:  # an id another mod answers to (`provides`): a renamed or bundled mod
-            for alias in record["meta"].get("provides", []):
+            for alias in meta.get("provides", []):
                 version = alias["version"] if _known(alias.get("version")) else None
                 provided.setdefault(alias["mod_id"], (version, record["label"]))
     from .launchers import PLATFORM_IDS
@@ -467,10 +476,11 @@ def resolve_dependencies(jars, platform: dict | None = None, side: str = "client
     unreadable = " ".join(squash(label.rsplit("/", 1)[-1]) for label in scanned.unreadable)
     rows, seen = [], set()
     for record in archives:
-        if not counts(record):
+        meta = view(record)
+        if meta is None:
             continue
-        own = {mod["mod_id"] for mod in record["meta"]["mods"]}
-        for dependency in record["meta"]["dependencies"]:
+        own = {mod["mod_id"] for mod in meta["mods"]}
+        for dependency in meta["dependencies"]:
             needs, owner = dependency.get("mod_id"), dependency.get("owner")
             if not isinstance(needs, str) or not needs:
                 continue
