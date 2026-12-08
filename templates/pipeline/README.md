@@ -30,14 +30,15 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `../PLAN.md` | `plan status ID STATE "evidence"`, `plan reprove [check]` | the plan's Status and Evidence cells |
 
 `lib/` is the machinery (voxeliser, painter, renderer, animation toolkit, IK, pixel-art helpers, NBT writer); `mob/` is this mob.
-For a second mob, copy `mob/` into another pipeline folder (`minecraft-forge pipeline PROJECT --mob NAME --dir DIR`).
+A second mob shares this `lib/`: `minecraft-forge pipeline PROJECT --mob NAME --add` puts it in `mobs/NAME/`
+(`--dir DIR` picks another pipeline folder instead of `asset-pipeline` beside the project).
 
 ## Order that avoids rework
 
 1. Write `mob/look.py` CHECKLIST from the brief, in the owner's words, before modelling.
 2. Rig and a blockout model with flat materials. `all --validate`, then prove orientation and scale in a client:
    `minecraft-forge kit PROJECT geomob --mob <mob>`, `minecraft-forge devshots PROJECT`, start the run with
-   `-Dmcforge.uvtest=true` once and look at the `turntable` and `updown` shots.
+   `-Dmcforge.uvtest=true` once and look at the `turntable` and `uv` shots.
 3. The riskiest mechanic next (a chain, a transformation, a ranged attack): one working slice in a real client
    before final art.
 4. Final shapes, then paint, then clips; `sheets` and `anim sheet` after every change, the client run per stage.

@@ -49,8 +49,9 @@ Two launcher behaviours that bite automated pack work (seen on ATLauncher, 2026-
 .\Minecraft-Forge.ps1 preflight --instance "<instance folder>" --json     # every row; --all prints every row as text
 ```
 
-One read-only pass over `mods/` (class headers, mixin configs, metadata; nothing is extracted or run), about 20 s for
-330 JARs. It reports, in the order the game fails:
+Read-only over `mods/` (class headers, mixin configs, metadata; nothing is extracted or run): one pass for metadata and
+mixins, then the class scan for links, split across worker processes; about 13 s for 311 JARs. It reports, in the
+order the game fails:
 
 | Part | What it reads | Rows |
 |---|---|---|
