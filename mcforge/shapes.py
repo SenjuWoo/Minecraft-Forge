@@ -271,8 +271,9 @@ def bbmodel_to_rig(project: dict, *, java: bool = False) -> dict:
     """Convert a Blockbench project to a rig, using Blockbench's own Java-export arithmetic.
 
     For the preview any format is accepted: a cube without box UV keeps its per-face ``faces`` UV (in project
-    resolution pixels), and cubes outside every group go into a synthetic root bone. ``java=True`` (the entity
-    import) needs what a Java ModelPart can express: a "Modded Entity" project, box UV and every cube in a bone.
+    resolution pixels), cubes outside every group go into a synthetic root bone, and a rotated cube becomes a child
+    bone at its own origin with its rotation. ``java=True`` (the entity import) needs what a Java ModelPart can
+    express: a "Modded Entity" project, box UV, every cube in a bone and no rotated cube.
     """
     if java and project.get("format") != "modded_entity":
         raise ValueError(f"--entity needs a Blockbench \"Modded Entity\" project (model_format modded_entity); this one is "
@@ -294,7 +295,14 @@ def bbmodel_to_rig(project: dict, *, java: bool = False) -> dict:
                 if cube.get("export") is False:
                     continue
                 if any(cube.get("rotation", [0, 0, 0])):
-                    raise ValueError(f"Cube {cube.get('name')!r} is rotated; in Blockbench, move its rotation onto a bone")
+                    if java:
+                        raise ValueError(f"Cube {cube.get('name')!r} is rotated; in Blockbench, move its rotation onto a bone")
+                    # Preview: a rotated cube turns about its own origin, which is a bone of its own with that rotation.
+                    turned = {"bone": {"name": f"{data.get('name', 'bone')}_{cube.get('name', 'cube')}",
+                                       "origin": cube.get("origin", origin), "rotation": cube["rotation"]},
+                              "children": [{"cube": dict(cube, rotation=[0, 0, 0])}]}
+                    part["children"].append(bone(turned, origin))
+                    continue
                 size = [cube["to"][index] - cube["from"][index] for index in range(3)]
                 entry = {"origin": (origin[0] - cube["to"][0], -cube["from"][1] - size[1] + origin[1], cube["from"][2] - origin[2]),
                          "size": tuple(size), "uv": tuple(cube.get("uv_offset", [0, 0])), "inflate": cube.get("inflate", 0),

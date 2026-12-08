@@ -75,6 +75,23 @@ def png_raw(width, height, colour_type, rows, extra=b"", filter_type=0, plte=Non
 
 
 class BlockbenchRigs(unittest.TestCase):
+    def test_a_rotated_cube_previews_as_a_child_bone_and_java_refuses_it(self):
+        flat, turned = bb_project(), bb_project()
+        turned["elements"][0]["rotation"] = [0, 0, 45]
+        turned["elements"][0]["origin"] = [0, 4, 0]
+        with self.assertRaisesRegex(ValueError, "is rotated"):
+            shapes.bbmodel_to_rig(shapes.read_bbmodel(turned), java=True)
+        rig = shapes.bbmodel_to_rig(shapes.read_bbmodel(turned))
+        body = rig["parts"][0]
+        self.assertEqual((body["cubes"], len(body["children"])), ([], 1))
+        child = body["children"][0]
+        self.assertAlmostEqual(child["rotation"][2], math.radians(45))
+        self.assertEqual(child["pivot"], (0, -4, 0))  # 4 px above the bone origin; model Y points down
+        texture = pixelart.read_png(pixelart.png_bytes(face_texture()))
+        images = [preview.render(preview.rig_boxes(shapes.bbmodel_to_rig(shapes.read_bbmodel(p)), texture), size=64)
+                  for p in (flat, turned)]
+        self.assertNotEqual(images[0], images[1])
+
     def test_bone_names_are_unique_as_written_and_as_java_variables(self):
         project = bb_project()
         group = project["outliner"][0]
