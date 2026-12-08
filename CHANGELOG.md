@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.12.0 - 2026-12-08
+
+An audit release: wrong answers fixed against the loaders' own rules, faster pack checks, and the docs made true again. No command or option was removed.
+
+Pack checks (`preflight`, `links`, `inventory`, `lag`)
+- NeoForge/Forge nested JARs: one copy per `group:artifact` is loaded, the highest version that every requesting range contains (the loader's JarJar selection rule). `links` and `preflight` now apply it, so a library several mods bundle in different versions no longer produces false missing-member rows.
+- A JAR that carries both `neoforge.mods.toml` and `fabric.mod.json` keeps both views; `preflight` resolves dependencies from the block the running loader reads.
+- A malformed version range (`[21.1.0,`) is its own blocking dependency row (`bad_range`) instead of passing silently.
+- One crash report that cannot be stat'ed sorts last instead of hiding every report.
+- `links` scans the top-level JARs in worker processes and joins them in path order: a 311-JAR pack went from 26.8 s to 6.7 s with a byte-identical report. Small sets stay in one process; `MCFORGE_LINKS_WORKERS=1` forces serial.
+- `lag`: `--instance` reads a Prism/MultiMC instance's game folder; gzipped (`.log.gz`) and UTF-16 logs and thread dumps are read; a truncated spark profile is an error instead of fewer samples; exits 1 when it reports findings.
+- The running-game check before `deploy` matches the instance name up to a delimiter, so a running `Pack2` no longer blocks `Pack`.
+
+Content and models
+- Axes and hoes take their vanilla tier's damage and speed (they were fixed at iron); armor reads the matching vanilla armor material: enchantability, durability, body defense, knockback resistance, equip sound and repair item.
+- `add` refuses to overwrite a Java class another entry (or a person) wrote with other content, before writing anything; `--force` overwrites.
+- Imported Blockbench bone names are unique both as written and as Java variables; a blob mob keeps its head look after a Blockbench round trip.
+- `preview` draws rotated Blockbench cubes (as a child bone at the cube origin); the Java entity import still refuses them. The player-skin preview rig now matches vanilla `PlayerModel` (UVs, unmirrored left limbs, leg and slim-arm pivots).
+- Auto texture styles come from whole words of the id (`stone_furnace` is stone, not leather from "fur"; `blender` is not arcane), with a stone family (cobblestone, brick, deepslate, ...).
+- `read_png` decodes 1/2/4/16-bit and palette PNGs (checked against Pillow on 24 cases) and decodes large images far faster.
+- `model-check` on a folder skips `build/`, `run/` and other output copies; `texture-check` reads every source set (Fabric `src/client`); `study` counts GeckoLib 5 asset folders; `packs` refuses entity retextures (UV layouts, not tiles).
+- `devlog` matches the mod id as a namespace (`craft:` is not `minecraft:`) and counts one exception with its Caused-by chain once.
+
+Asset pipeline
+- Euler unwrap picks the representative of rest + key rotation, as GeckoLib rotates by the sum.
+- Placeholders (den structure, sprites) are named after the mob, so a second mob added with `--add` no longer collides.
+- The painter samples ambient occlusion for every blob face in one call: the shared paint pass went from 1.69 s to 0.39 s with byte-identical textures.
+- Framed shapes are documented as model coordinates turned about the pivot (model template, README, `Frame.local`, `guide mobs`).
+
+Everything else
+- Every text subprocess (ai-tools build and probe, audio-check, launcher queries, `java -version`) decodes UTF-8 with replacement, so a non-UTF-8 Windows console no longer crashes it.
+- `ai-tools --install --force` keeps the copy it just moved aside and removes older ones.
+- `verify` asks git for ignored paths once per run instead of once per folder (a 180-file project: 4.3 s to 0.6 s, same inputs); `doctor` looks each tool up once, beside the JDK probes; failure-cause extraction is linear on long logs.
+- Pins: Loom 1.19.7 (all Fabric targets), NeoForge 26.3.0.119, Forge 26.3-66.1.11 with ForgeGradle 7.0.41; NeoForge 21.1.265
+  stays on `neoforge-1.21.1`, the version real 1.21.1 packs run. Every target was rebuilt end to end (compile, package, server load).
+- Facts: Minecraft 26.4 (pack formats, Java 25, layout); library catalog refreshed.
+- Duplicated code removed: `asset` textures are drawn by the shared pixel-art module (byte-identical output), one Gradle wrapper parser, one text form for link rows.
+- Docs corrected: pipeline README, launcher and performance guides, the output contract in AGENTS.
+
 ## 1.11.0 - 2026-12-06
 
 Two pinned optional AI MCP servers join the workbench, provisioned like `setup-java` and never bundled (the toolkit stays MIT and server-free by default). No command or option was removed.
