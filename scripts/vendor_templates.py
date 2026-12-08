@@ -110,7 +110,7 @@ def main() -> int:
             raise ValueError(f"{spec['id']}: upstream template license missing")
         (VENDOR / spec["archive"]).write_bytes(raw)
         record = {key: spec[key] for key in ("loader", "family", "minecraft", "java_major", "gradle_java_major", "archive")}
-        record.update(sha256=hashlib.sha256(raw).hexdigest(), url=url, verified_date="2026-11-13",
+        record.update(sha256=hashlib.sha256(raw).hexdigest(), url=url, verified_date="2026-12-08",
                       gradle=gradle, gradle_distribution_sha256=dist_hash,
                       gradle_wrapper_version=wrappers[wrapper_hash], gradle_wrapper_sha256=wrapper_hash,
                       licenses=licenses, overrides=spec.get("overrides", {}))

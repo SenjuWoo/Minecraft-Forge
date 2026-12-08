@@ -161,26 +161,41 @@ NONE_VERSION = "0.0" + "NONE"
 
 
 def range_valid(spec: str | None) -> bool:
-    """Whether a Maven range parses as VersionRange.createFromVersionSpec does: a bare version, or bracketed
-    restrictions ("[1.2,)", "(,2.0]", "[1.2]", comma-joined) with nothing left over and at most one comma in each."""
-    text = re.sub(r"\s+", "", str(spec or ""))
-    if not text or text == "*" or text[0] not in "[(":
-        return not any(char in text for char in "[](),") or text == "*"
-    while text:
-        if text[0] not in "[(":
+    """Whether a range parses as Maven's VersionRange.createFromVersionSpec does (FML calls it): text that does not
+    start with a bracket is a soft version; otherwise bracketed restrictions, each optionally followed by a comma, with
+    nothing left over. A restriction holds at most one comma, a single version needs "[...]", bounds must not defy
+    version order and restrictions must not overlap."""
+    text = str(spec or "").strip()
+    if not text:
+        return False
+    upper = None
+    first = True
+    while text[:1] in ("[", "("):
+        ends = [index for index in (text.find(")"), text.find("]")) if index >= 0]
+        if not ends:
             return False
-        close = min((index for index in (text.find("]"), text.find(")")) if index >= 0), default=-1)
-        if close < 0:
-            return False
-        body = text[1:close]
-        if body.count(",") > 1 or ("," not in body and (not body or text[0] != "[" or text[close] != "]")):
-            return False
-        text = text[close + 1:]
-        if text.startswith(","):
-            text = text[1:]
-            if not text:
+        close = min(ends)
+        low_inclusive, high_inclusive = text[0] == "[", text[close] == "]"
+        body = text[1:close].strip()
+        if "," not in body:
+            if not (low_inclusive and high_inclusive):
                 return False
-    return True
+            low = high = body
+        else:
+            low, _, high = (part.strip() for part in body.partition(","))
+            if "," in high:
+                return False
+            if low and high:
+                order = compare_versions(high, low)
+                if order < 0 or (order == 0 and not (low_inclusive and high_inclusive)):
+                    return False
+        if not first and upper is not None and (not low or compare_versions(low, upper) < 0):
+            return False
+        first, upper = False, high or None
+        text = text[close + 1:].strip()
+        if text.startswith(","):
+            text = text[1:].strip()
+    return first or not text
 
 
 def in_range(version: str | None, spec: str | None) -> bool | None:

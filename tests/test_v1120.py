@@ -43,7 +43,11 @@ class RunningGame(unittest.TestCase):
 
 class VersionRanges(PackTemp):
     def test_a_malformed_range_is_a_blocking_row(self):
-        for spec, valid in (("[21.1.0,", False), ("(1.2)", False), ("[1,2,3]", False), ("[1,2),", False),
+        # Maven VersionRange.createFromVersionSpec: a trailing comma is consumed, unbracketed text is a soft version,
+        # bounds must keep version order and restrictions must not overlap.
+        for spec, valid in (("[21.1.0,", False), ("(1.2)", False), ("[1,2,3]", False), ("[1,2),x", False),
+                            ("[2.0,1.0]", False), ("[1.0,1.0)", False), ("[1,3),[2,4)", False),
+                            ("[1,2),", True), ("1.2,3", True), ("1.0)", True), ("[1.0,1.0]", True),
                             ("[1.2,)", True), ("(,2.0]", True), ("[1.2]", True), ("1.2", True), ("*", True), ("[1,2),[3,)", True)):
             self.assertEqual(preflight.range_valid(spec), valid, spec)
         self.jar("a.jar", mod("alpha", deps=[{"modId": "beta", "type": "required", "versionRange": "[2.0,"}]))
