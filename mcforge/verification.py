@@ -85,24 +85,33 @@ def _own_repo_git(project: Path) -> str | None:
     return git
 
 
-def _git_ignored(project: Path, git: str | None, rel_paths: list[str]) -> set[str]:
-    """Relative paths (posix, to the project) that the project's own git ignores.
+def _git_ignored(project: Path, git: str | None) -> set[str]:
+    """Every untracked path (posix, to the project) that the project's own git ignores, from one git call.
 
-    Tracked files are never reported ignored by check-ignore's default mode, so a
-    force-added file stays a verification input. Any git failure means "nothing
-    ignored": the walk then behaves exactly as it did before ignore awareness.
+    ``status --ignored=matching`` names an ignored folder once (no trailing slash here)
+    and lists ignored files one by one inside a folder that is not itself ignored, also
+    an untracked one; a folder that holds a tracked file is entered, so a force-added
+    file stays a verification input. (``ls-files --others --ignored --directory`` omits
+    ignored files inside untracked folders.) Any git failure means "nothing ignored":
+    the walk then behaves exactly as it did before ignore awareness.
     """
-    if not git or not rel_paths:
+    if not git:
         return set()
     try:
-        done = subprocess.run([git, "-C", str(project), "check-ignore", "-z", "--stdin"],
-                              input=("\0".join(rel_paths) + "\0").encode("utf-8"),
+        done = subprocess.run([git, "--no-optional-locks", "-C", str(project), "status", "--porcelain=v1", "-z",
+                               "--ignored=matching", "--untracked-files=all", "--ignore-submodules=all"],
                               capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return set()
-    if done.returncode not in (0, 1):   # 1 = nothing ignored; other codes = could not ask
+    if done.returncode != 0:
         return set()
-    return {path for path in done.stdout.decode("utf-8", "replace").split("\0") if path}
+    ignored, tokens = set(), iter(done.stdout.decode("utf-8", "replace").split("\0"))
+    for token in tokens:
+        if token.startswith("!! "):
+            ignored.add(token[3:].rstrip("/"))
+        elif token[:1] in "RC" and len(token) > 3:
+            next(tokens, None)   # a rename or copy carries its source path as the next field
+    return ignored
 
 
 def _glob_regex(pattern: str) -> re.Pattern:
@@ -208,6 +217,8 @@ def _inputs(project: Path) -> dict:
     files = []
     ledgers = {"STATE.md", "PLAN.md", "VALIDATION.md", "WORKSPACE_OWNERSHIP.md"}
     git = _own_repo_git(project)
+    # One git call lists every ignored untracked path; asking per directory cost a process each.
+    git_ignored = _git_ignored(project, git)
     for base, directories, entries in os.walk(project, followlinks=False):
         relative = Path(base).relative_to(project)
         directories[:] = sorted(name for name in directories
@@ -220,30 +231,16 @@ def _inputs(project: Path) -> dict:
         # Git-ignored working folders (a reference extract, a nested worktree, a junction
         # to either) are not verification inputs: prune them before the link check and
         # before they eat the file budget. A link that is not ignored still refuses.
-        # Directories are asked about with a trailing slash, and a link to a folder also
-        # through a sentinel child path: a dir-only ignore pattern ("linked/") does not
-        # match a bare symlink path on Linux, because git does not consider the link a
-        # directory, while the sentinel's leading directory matches by name.
-        asked, queries, link_dirs = {}, [], []
-        for name in directories:
-            rel = (relative / name).as_posix()
-            for query in (rel, rel + "/"):
-                asked[query] = rel
-                queries.append(query)
-            path = Path(base) / name
-            if path.is_symlink() or (path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & 0x400):
-                sentinel = rel + "/.mcforge-ignore-probe"
-                asked[sentinel] = rel
-                queries.append(sentinel)
-                link_dirs.append(rel)
-        for name in entries:
-            rel = (relative / name).as_posix()
-            asked[rel] = rel
-            queries.append(rel)
-        ignored = {asked[q] for q in _git_ignored(project, git, queries) if q in asked}
+        ignored = {rel for rel in ((relative / name).as_posix() for name in directories + entries) if rel in git_ignored}
         if git is not None:
-            # git would not match some link folders at all (see _link_dir_ignored): decide those from the patterns.
-            ignored |= {rel for rel in link_dirs if rel not in ignored and _link_dir_ignored(project, rel)}
+            # git does not list a link to a folder under a dir-only pattern ("linked/"): it is no
+            # directory to git. Decide those links from the pattern files (see _link_dir_ignored).
+            for name in directories:
+                rel = (relative / name).as_posix()
+                path = Path(base) / name
+                if rel not in ignored and (path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 0x400) \
+                        and _link_dir_ignored(project, rel):
+                    ignored.add(rel)
         if ignored:
             directories[:] = [name for name in directories if (relative / name).as_posix() not in ignored]
         for name in directories + sorted(entries):

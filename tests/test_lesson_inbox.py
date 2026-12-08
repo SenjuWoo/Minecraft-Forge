@@ -59,6 +59,20 @@ class VerifyIgnoredFolders(Temp):
         self.assertIn("src.txt", inputs)
         self.assertIn(".gitignore", inputs)
 
+    def test_one_listing_keeps_force_added_files_and_nested_patterns(self):
+        project = self.project()
+        (project / "refs").mkdir()
+        (project / "refs" / "kept.txt").write_text("tracked")
+        (project / "refs" / "loose.txt").write_text("ignored")
+        _git(project, "add", "-f", "refs/kept.txt")
+        (project / "src" / "deep").mkdir(parents=True)
+        (project / "src" / ".gitignore").write_text("*.log\n!keep.log\n")
+        for name in ("a.java", "b.log", "keep.log", "deep/c.log", "deep/d.java"):
+            (project / "src" / name).write_text(name)
+        inputs = set(_inputs(project))
+        self.assertTrue({"refs/kept.txt", "src/a.java", "src/keep.log", "src/deep/d.java"} <= inputs, inputs)
+        self.assertFalse({"refs/loose.txt", "src/b.log", "src/deep/c.log"} & inputs, inputs)
+
     def test_junction_inside_ignored_folder_does_not_refuse(self):
         project = self.project()
         outside = self.root / "outside"
@@ -74,12 +88,10 @@ class VerifyIgnoredFolders(Temp):
         try:
             inputs = _inputs(project)   # must not raise
         except ValueError as error:
-            # Keep the evidence in the failure: which git queries matched, on this platform.
-            from mcforge.verification import _git_ignored as check, _own_repo_git
+            # Keep the evidence in the failure: what git lists as ignored, on this platform.
+            from mcforge.verification import _git_ignored, _own_repo_git
             git_exe = _own_repo_git(project)
-            probes = {str(q): sorted(check(project, git_exe, q)) for q in
-                      (["linked"], ["linked/"], ["linked/.mcforge-ignore-probe"], ["linked/o.txt"])}
-            raise AssertionError(f"{error}\nown_git={git_exe!r} probes={probes}") from error
+            raise AssertionError(f"{error}\nown_git={git_exe!r} ignored={sorted(_git_ignored(project, git_exe))}") from error
         self.assertFalse(any(key.startswith("linked/") for key in inputs))
 
     def test_unignored_junction_still_refuses(self):
