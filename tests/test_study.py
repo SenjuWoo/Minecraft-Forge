@@ -79,6 +79,11 @@ class StudyTest(unittest.TestCase):
         self.assertEqual(report["data"]["loot_tables"], 1)
         self.assertEqual(report["errors"], [])
 
+    def test_geckolib_5_layout_counts_models_and_clips(self):
+        report = study_jar(self.jar({"assets/refmod/geckolib/models/entity/king.geo.json": geo(3),
+                                     "assets/refmod/geckolib/animations/entity/king.animation.json": clips()}))
+        self.assertEqual((report["summary"]["geo_models"], report["summary"]["clips_total"]), (1, 2))
+
     def test_entity_textures_in_generator_style_folders(self):
         report = study_jar(self.jar({
             "assets/refmod/textures/entities/golem.png": png(256, 256),

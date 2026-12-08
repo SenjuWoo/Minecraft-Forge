@@ -28,9 +28,9 @@ def _luminance(pixel, alpha: bool = False) -> float:
 
 
 def _uses_glow_layer(project: Path) -> list[str]:
-    root = project / "src/main/java"
+    # Every source set: Fabric's split environment keeps renderers in src/client/java.
     found = []
-    for source in sorted(root.rglob("*.java")) if root.is_dir() else []:
+    for source in sorted(path for root in sorted((project / "src").glob("*/java")) for path in root.rglob("*.java")):
         text = COMMENTS.sub("", source.read_text(encoding="utf-8", errors="replace"))
         if GLOW_LAYER.search(text):
             found.append(source.relative_to(project).as_posix())
@@ -38,14 +38,15 @@ def _uses_glow_layer(project: Path) -> list[str]:
 
 
 def check_textures(project: Path) -> dict:
-    """Walk src/main/resources/assets/*/textures/entity/**/*.png and check every glow mask against its base texture.
+    """Walk src/*/resources/assets/*/textures/entity/**/*.png (every source set) and check every glow mask against its
+    base texture.
 
     ``textures`` counts the entity textures that are not masks. ``glow_texels`` counts mask texels with alpha > 0.
     """
     project = Path(project).resolve()
     if not project.is_dir():
         raise ValueError(f"No such project folder: {project}; texture-check PATH takes the mod project's folder")
-    files = sorted(path for path in (project / "src/main/resources/assets").glob("*/textures/entity/**/*.png") if path.is_file())
+    files = sorted(path for path in (project / "src").glob("*/resources/assets/*/textures/entity/**/*.png") if path.is_file())
     relative = {path: path.relative_to(project).as_posix() for path in files}
     masks = [path for path in files if path.stem.endswith(SUFFIX)]
     bases = [path for path in files if not path.stem.endswith(SUFFIX)]

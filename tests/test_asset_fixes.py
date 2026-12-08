@@ -488,6 +488,18 @@ class GlowMasks(Temp):
         self.assertEqual([(p["check"], p["file"]) for p in problems],
                          [("glow-layer-without-mask", "src/main/java/dev/example/probe/client/WardenRenderer.java")])
 
+    def test_every_source_set_is_read(self):
+        # Fabric's split environment: the renderer lives in src/client/java, client textures may sit in src/client/resources.
+        java = self.project / "src/client/java/dev/example/probe/client/WardenRenderer.java"
+        java.parent.mkdir(parents=True)
+        java.write_text("addRenderLayer(new AutoGlowingGeoLayer<>(this));\n", encoding="utf-8")
+        check = lambda: {(p["check"], Path(p["file"]).name) for p in texturecheck.check_textures(self.project)["problems"]}
+        self.assertEqual(check(), {("glow-layer-without-mask", "WardenRenderer.java")})
+        client = self.project / "src/client/resources/assets/probe/textures/entity"
+        client.mkdir(parents=True)
+        (client / "orphan_glowmask.png").write_bytes(self.solid(4, 4, (255, 0, 0)))
+        self.assertEqual(check(), {("mask-without-base", "orphan_glowmask.png")})  # a mask exists now: the layer has one
+
 
 if __name__ == "__main__":
     unittest.main()

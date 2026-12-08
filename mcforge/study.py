@@ -213,7 +213,7 @@ def study_jar(path: Path) -> dict:
                             entries[parsed[0]] = info
                     elif lower.startswith("assets/") and lower.endswith(".json"):
                         parts = lower.split("/")
-                        if len(parts) > 3 and parts[2] in ("geo", "geckolib") and (parts[2] == "geo" or "models" in parts or "geo" in parts):
+                        if len(parts) > 3 and parts[2] in ("geo", "geckolib") and (parts[2] == "geo" or {"models", "geo", "animations"} & set(parts)):
                             if "animations" in parts:
                                 result["clips"].extend(_clips(json.loads(_read(archive, info, MAX_JSON_BYTES)), "/".join(parts[3:])))
                             else:
