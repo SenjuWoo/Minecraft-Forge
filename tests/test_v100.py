@@ -273,7 +273,9 @@ class PackTests(Temp):
         self.assertIn("min_format", resources.pack_mcmeta("26.3", "data", "x")["pack"])
         borrowed = resources.facts("26.9")
         self.assertFalse(borrowed["exact"])
-        self.assertEqual(borrowed["borrowed_from"], "26.3")
+        # an unknown newer version borrows the newest release the facts know (it moves with build_facts.py)
+        newest = json.loads((ROOT / "mcforge/data/minecraft_versions.json").read_text(encoding="utf-8"))["generated"]["release"]
+        self.assertEqual(borrowed["borrowed_from"], newest)
 
     def test_three_pack_kinds(self):
         data = packs.create_pack(self.root / "dp", "data", "Grass", "1.20.1")
