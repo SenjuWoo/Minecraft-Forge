@@ -44,7 +44,7 @@
       "overrides": {},
       "repository": "https://github.com/NeoForgeMDKs/MDK-26.3-ModDevGradle",
       "commit": "3ed230cf177d44b4be4a69034d4a3259fd9c2b49",
-      "loader_version": "26.3.0.103"
+      "loader_version": "26.3.0.119"
     },
     "fabric-1.20.1": {
       "loader": "fabric",
@@ -64,7 +64,7 @@
         "LICENSE"
       ],
       "overrides": {
-        "loom_version": "1.19.4"
+        "loom_version": "1.19.7"
       },
       "repository": "https://github.com/FabricMC/fabric-example-mod",
       "commit": "cbac69685181b0104c2d1c94c4fb69bb51c8e685",
@@ -88,7 +88,7 @@
         "LICENSE"
       ],
       "overrides": {
-        "loom_version": "1.19.4"
+        "loom_version": "1.19.7"
       },
       "repository": "https://github.com/FabricMC/fabric-example-mod",
       "commit": "4c47210589a9ff72a6075c8dd1d73315dcc3e010",
@@ -112,7 +112,7 @@
         "LICENSE"
       ],
       "overrides": {
-        "loom_version": "1.19.4"
+        "loom_version": "1.19.7"
       },
       "repository": "https://github.com/FabricMC/fabric-example-mod",
       "commit": "bb432bac6559cf5f57a2d02f300fa6fa4b870d66",
@@ -148,8 +148,8 @@
       "java_major": 25,
       "gradle_java_major": 25,
       "archive": "forge-26.3-mdk.zip",
-      "sha256": "1e48dffd5eecdb0479c1bacfd382dcbb16be6d711c985bf6117be9b81c4ff374",
-      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.8/forge-26.3-66.1.8-mdk.zip",
+      "sha256": "e31ddb261eec73aa52f52fbb2665af0bd2de7e94e64f2b4a486cf7a37bf0ee3f",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.11/forge-26.3-66.1.11-mdk.zip",
       "verified_date": "2026-11-13",
       "gradle": "9.7.1",
       "gradle_distribution_sha256": "acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a",
@@ -159,10 +159,10 @@
         "LICENSE.txt"
       ],
       "overrides": {
-        "forgegradle": "7.0.40"
+        "forgegradle": "7.0.41"
       },
       "repository": "https://maven.minecraftforge.net/net/minecraftforge/forge/",
-      "loader_version": "66.1.8",
+      "loader_version": "66.1.11",
       "run_java_major": 8
     }
   }

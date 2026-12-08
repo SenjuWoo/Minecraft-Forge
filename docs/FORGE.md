@@ -1,6 +1,6 @@
 # Minecraft Forge targets
 
-Bundled: **forge-1.20.1** (Forge 47.4.28, Java 17, ForgeGradle 6.0.54) and **forge-26.3** (Forge 66.1.8, Java 25, ForgeGradle 7.0.40), from the official MDKs on maven.minecraftforge.net. The MDKs' version ranges for ForgeGradle are replaced by those exact releases. Forge 1.20.1 is still the largest modpack line; for 1.20.2+ most of the ecosystem moved to NeoForge.
+Bundled: **forge-1.20.1** (Forge 47.4.28, Java 17, ForgeGradle 6.0.54) and **forge-26.3** (Forge 66.1.11, Java 25, ForgeGradle 7.0.41), from the official MDKs on maven.minecraftforge.net. The MDKs' version ranges for ForgeGradle are replaced by those exact releases. Forge 1.20.1 is still the largest modpack line; for 1.20.2+ most of the ecosystem moved to NeoForge.
 
 ```powershell
 .\Minecraft-Forge.ps1 quickstart "D:\Mods\MyMod" --mod-id mymod --package dev.you.mymod --name "My Mod" --loader forge --minecraft 1.20.1

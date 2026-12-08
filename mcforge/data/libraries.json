@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "source": "https://api.modrinth.com/v2",
- "generated": "2026-11-24",
+ "generated": "2026-12-08",
  "note": "Titles, loaders, licences, links and version ranges come from each project's Modrinth record. The maven coordinate is Modrinth's own repository (https://api.modrinth.com/maven); resolve an exact version with: libs --resolve SLUG.",
  "libraries": {
   "accessories": {
@@ -92,7 +92,7 @@
    "page": "https://modrinth.com/mod/azurelib",
    "minecraft": {
     "oldest": "1.7.10",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "required",
    "server_side": "required",
@@ -108,7 +108,7 @@
     "forge",
     "neoforge"
    ],
-   "license": "MIT",
+   "license": "ISC",
    "source": "https://github.com/imthosea/BadOptimizations/",
    "docs": "https://github.com/imthosea/BadOptimizations/wiki",
    "issues": "https://github.com/imthosea/BadOptimizations/issues",
@@ -138,7 +138,7 @@
    "page": "https://modrinth.com/mod/balm",
    "minecraft": {
     "oldest": "1.18",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -456,7 +456,7 @@
    "issues": "https://gitlab.com/distant-horizons-team/distant-horizons/-/issues",
    "page": "https://modrinth.com/mod/distanthorizons",
    "minecraft": {
-    "oldest": "1.12.2",
+    "oldest": "1.7.10",
     "newest": "26.3"
    },
    "client_side": "optional",
@@ -529,7 +529,7 @@
    "page": "https://modrinth.com/mod/entityculling",
    "minecraft": {
     "oldest": "1.7.10",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "required",
    "server_side": "unsupported",
@@ -550,7 +550,7 @@
    "page": "https://modrinth.com/mod/fabric-api",
    "minecraft": {
     "oldest": "1.14",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -571,7 +571,7 @@
    "page": "https://modrinth.com/mod/fabric-language-kotlin",
    "minecraft": {
     "oldest": "1.14",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -758,7 +758,7 @@
    "page": "https://modrinth.com/mod/immediatelyfast",
    "minecraft": {
     "oldest": "1.18.2",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "required",
    "server_side": "unsupported",
@@ -805,7 +805,7 @@
    "page": "https://modrinth.com/mod/jade",
    "minecraft": {
     "oldest": "1.16.4",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -897,7 +897,7 @@
    "page": "https://modrinth.com/mod/lithium",
    "minecraft": {
     "oldest": "1.16.2",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -920,7 +920,7 @@
    "page": "https://modrinth.com/mod/lithostitched",
    "minecraft": {
     "oldest": "1.20",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "unsupported",
    "server_side": "required",
@@ -1129,7 +1129,7 @@
    "page": "https://modrinth.com/mod/physicsmod",
    "minecraft": {
     "oldest": "1.16.5",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "required",
    "server_side": "unsupported",
@@ -1383,7 +1383,7 @@
    "page": "https://modrinth.com/mod/sodium",
    "minecraft": {
     "oldest": "1.16.3",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "required",
    "server_side": "unsupported",
@@ -1430,7 +1430,7 @@
    "page": "https://modrinth.com/mod/spark",
    "minecraft": {
     "oldest": "1.16.5",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -1477,7 +1477,7 @@
    "page": "https://modrinth.com/mod/supermartijn642s-config-lib",
    "minecraft": {
     "oldest": "1.12",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -1501,7 +1501,7 @@
    "page": "https://modrinth.com/mod/supermartijn642s-core-lib",
    "minecraft": {
     "oldest": "1.12",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "required",
    "server_side": "required",
@@ -1594,7 +1594,7 @@
    "page": "https://modrinth.com/mod/wthit",
    "minecraft": {
     "oldest": "1.16.2",
-    "newest": "26.3"
+    "newest": "26.4"
    },
    "client_side": "optional",
    "server_side": "optional",
@@ -1635,9 +1635,9 @@
     "neoforge"
    ],
    "license": "LGPL-3.0-only",
-   "source": "https://github.com/YUNG-GANG/YUNGs-API",
+   "source": "https://github.com/YUNG-GANG/YUNGs-Mods",
    "docs": null,
-   "issues": "https://github.com/YUNG-GANG/YUNGs-API/issues",
+   "issues": "https://github.com/YUNG-GANG/YUNGs-Mods/issues",
    "page": "https://modrinth.com/mod/yungs-api",
    "minecraft": {
     "oldest": "1.18.2",

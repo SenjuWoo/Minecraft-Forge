@@ -21,7 +21,7 @@ Recorded with source URL, commit or version and SHA-256 in `vendor/targets.json`
 
 - NeoForge 26.3 MDK: MIT, copyright 2023 NeoForged project; `TEMPLATE_LICENSE.txt` retained in the archive and generated projects.
 - Fabric example mod (branches 1.20.1, 1.21.1, 26.3): CC0-1.0 dedication by FabricMC. Generated projects drop the template's CC0 `LICENSE` and mark `fabric.mod.json` as `All-Rights-Reserved` so the author chooses the mod's own licence.
-- Minecraft Forge MDKs 1.20.1-47.4.28 and 26.3-66.1.8: Forge's `LICENSE.txt` (LGPL-2.1 with its stated exceptions for mods) is retained in the archives and generated projects.
+- Minecraft Forge MDKs 1.20.1-47.4.28 and 26.3-66.1.11: Forge's `LICENSE.txt` (LGPL-2.1 with its stated exceptions for mods) is retained in the archives and generated projects.
 - Each template's Gradle wrapper (Apache-2.0) matches a published Gradle wrapper checksum; distributions are pinned by their published SHA-256.
 
 `mcforge/data/minecraft_versions.json` holds facts (pack formats, folder names, recipe shape) read from Mojang's client JARs; no game files are included. `mcforge/data/libraries.json` holds titles, licences, links and version ranges from the Modrinth API. Libraries added with `libs` are resolved by Gradle from Modrinth's Maven and keep their own licences.

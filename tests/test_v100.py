@@ -79,13 +79,13 @@ class TargetTests(Temp):
     def test_family_specific_pins_and_gradle_jdk(self):
         fabric = project.inspect_project(self.make("fabric-1.20.1"))
         self.assertEqual(fabric["family"], "fabric-loom")
-        self.assertEqual(fabric["target"]["loom"], "1.19.4")
+        self.assertEqual(fabric["target"]["loom"], "1.19.7")
         self.assertEqual(fabric["gradle_java_major"], 25)
         forge = project.inspect_project(self.make("forge-1.20.1"))
         self.assertEqual((forge["family"], forge["target"]["forge_version"], forge["target"]["forgegradle"]), ("forge-fg", "47.4.28", "6.0.54"))
         self.assertEqual(forge["gradle_java_major"], 17)
         modern = project.inspect_project(self.make("forge-26.3"))
-        self.assertEqual(modern["target"]["forgegradle"], "7.0.40")
+        self.assertEqual(modern["target"]["forgegradle"], "7.0.41")
         self.assertNotIn("parchment_mappings", project.inspect_project(self.make("neoforge-26.3"))["target"])
 
     def test_forge_version_change_is_drift(self):

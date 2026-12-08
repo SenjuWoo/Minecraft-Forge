@@ -36,12 +36,12 @@ Every target is an official template pinned by hash, built and server-loaded in 
 | Target | Loader | Minecraft | Java | Build system | Content kit (`add` writes Java) |
 |---|---|---|---|---|---|
 | `neoforge-1.21.1` (default) | NeoForge 21.1.265 | 1.21.1 | 21 | ModDevGradle 2.0.148 | yes |
-| `neoforge-26.3` | NeoForge 26.3.0.103 | 26.3 | 25 | ModDevGradle 2.0.148 | assets + data |
-| `fabric-1.20.1` | Fabric Loader 0.20.1 | 1.20.1 | 17 | Loom 1.19.4 | yes |
-| `fabric-1.21.1` | Fabric Loader 0.20.1 | 1.21.1 | 21 | Loom 1.19.4 | yes |
-| `fabric-26.3` | Fabric Loader 0.20.1 | 26.3 | 25 | Loom 1.19.4 | assets + data |
+| `neoforge-26.3` | NeoForge 26.3.0.119 | 26.3 | 25 | ModDevGradle 2.0.148 | assets + data |
+| `fabric-1.20.1` | Fabric Loader 0.20.1 | 1.20.1 | 17 | Loom 1.19.7 | yes |
+| `fabric-1.21.1` | Fabric Loader 0.20.1 | 1.21.1 | 21 | Loom 1.19.7 | yes |
+| `fabric-26.3` | Fabric Loader 0.20.1 | 26.3 | 25 | Loom 1.19.7 | assets + data |
 | `forge-1.20.1` | Forge 47.4.28 | 1.20.1 | 17 | ForgeGradle 6.0.54 | yes |
-| `forge-26.3` | Forge 66.1.8 | 26.3 | 25 | ForgeGradle 7.0.40 | assets + data |
+| `forge-26.3` | Forge 66.1.11 | 26.3 | 25 | ForgeGradle 7.0.41 | assets + data |
 
 Any other version: `init ... --loader fabric --minecraft 1.19.2 --fetch` resolves that official template on demand (pinned by hash, clearly marked as not built by this release). Quilt packs load Fabric mods.
 

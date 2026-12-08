@@ -1,6 +1,6 @@
 # Fabric targets
 
-Bundled: **fabric-1.20.1** (Java 17), **fabric-1.21.1** (Java 21), **fabric-26.3** (Java 25), each from the official [fabric-example-mod](https://github.com/FabricMC/fabric-example-mod) branch at a pinned commit, with Fabric Loader 0.20.1 and **Loom 1.19.4** pinned exactly (the template's moving `-SNAPSHOT` is replaced). Quilt loads Fabric mods: build a Fabric mod for a Quilt pack.
+Bundled: **fabric-1.20.1** (Java 17), **fabric-1.21.1** (Java 21), **fabric-26.3** (Java 25), each from the official [fabric-example-mod](https://github.com/FabricMC/fabric-example-mod) branch at a pinned commit, with Fabric Loader 0.20.1 and **Loom 1.19.7** pinned exactly (the template's moving `-SNAPSHOT` is replaced). Quilt loads Fabric mods: build a Fabric mod for a Quilt pack.
 
 ```powershell
 .\Minecraft-Forge.ps1 quickstart "D:\Mods\MyMod" --mod-id mymod --package dev.you.mymod --name "My Mod" --loader fabric --minecraft 1.21.1

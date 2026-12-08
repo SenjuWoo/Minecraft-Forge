@@ -2,11 +2,48 @@
  "schema": 1,
  "source": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
  "generated": {
-  "release": "26.3",
-  "snapshot": "26.4-snapshot-8"
+  "release": "26.4",
+  "snapshot": "26.4"
  },
  "note": "Read from each release's client JAR (version.json and file listing).",
  "versions": {
+  "26.4": {
+   "released": "2026-12-08",
+   "java_major": 25,
+   "client_sha1": "4c2bf9e253762186ec9d85a4583ace96caa2a82e",
+   "resource_pack_format": [
+    104,
+    0
+   ],
+   "data_pack_format": [
+    129,
+    0
+   ],
+   "pack_version_raw": {
+    "resource_major": 104,
+    "resource_minor": 0,
+    "data_major": 129,
+    "data_minor": 0
+   },
+   "layout": {
+    "loot_table": "loot_table",
+    "recipe": "recipe",
+    "advancement": "advancement",
+    "structure": "structure",
+    "block_tags": "tags/block",
+    "item_tags": "tags/item",
+    "entity_tags": "tags/entity_type",
+    "item_definitions": true,
+    "equipment": "equipment",
+    "armor_textures": "textures/entity/equipment",
+    "post_effects": "post_effect",
+    "core_shaders": true,
+    "worldgen_data": true,
+    "enchantment_data": true,
+    "recipe_result_key": "id",
+    "recipe_ingredient": "string"
+   }
+  },
   "26.3": {
    "released": "2026-09-15",
    "java_major": 25,

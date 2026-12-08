@@ -102,7 +102,7 @@ def main() -> int:
         for name in ("geo/entity/ci_sentinel.geo.json", "animations/entity/ci_sentinel.animation.json", "textures/entity/ci_sentinel.png"):
             assert f"assets/{mod_id}/{name}" in names, f"{name} missing from the mod JAR"
         assert f"{package}/ci_sentinel/home/CiSentinelHomeStructure.class" in names
-        assert f"data/{mod_id}/structure/sentinel_den.nbt" in names and f"data/{mod_id}/worldgen/structure_set/sentinel_dens.json" in names
+        assert f"data/{mod_id}/structure/ci_sentinel_den.nbt" in names and f"data/{mod_id}/worldgen/structure_set/ci_sentinel_dens.json" in names
         assert any("homeformsoneresident" in name.lower() for name in receipt["tests"]["names"]), receipt["tests"]
         for name in ("ci_warden/CiWardenEntity.class", "ci_warden/CiWardenAttacks.class", "kit/AttackMachine.class", "kit/BossFight.class"):
             assert f"{package}/{name}" in names, f"{name} missing from the mod JAR"

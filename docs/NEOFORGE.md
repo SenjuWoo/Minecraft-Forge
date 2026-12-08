@@ -1,6 +1,6 @@
 # NeoForge implementation routes
 
-Bundled: **neoforge-1.21.1** (NeoForge 21.1.265, Java 21, the default and the reference pack's target) and **neoforge-26.3** (NeoForge 26.3.0.103, Java 25). Both use the official ModDevGradle MDK. Fabric and Forge have their own guides (`guide fabric`, `guide forge`); content generation is in `guide content`.
+Bundled: **neoforge-1.21.1** (NeoForge 21.1.265, Java 21, the default and the reference pack's target) and **neoforge-26.3** (NeoForge 26.3.0.119, Java 25). Both use the official ModDevGradle MDK. Fabric and Forge have their own guides (`guide fabric`, `guide forge`); content generation is in `guide content`.
 
 Use these routes to find evidence, then read the actual class or signature in the pinned dependency. Docs for another Minecraft version, Forge or Fabric may describe different APIs; select the documentation version explicitly (the default docs site tracks the newest line).
 
