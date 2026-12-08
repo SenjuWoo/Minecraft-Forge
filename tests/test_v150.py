@@ -159,6 +159,13 @@ class PipelineLessons(Temp):
             # Euler continuity: the far representative of a rotation becomes the near one
             vals = A.unwrap_euler([(0, 0, 0), (179.9, 48.0, -178.9)])
             assert max(abs(v) for v in vals[1]) < 135, vals
+            # with a rest rotation the flip is chosen for rest + key (GeckoLib rotates by the sum): the pose holds
+            from lib import voxel as V
+            import numpy as np
+            rest, key = (0.0, 30.0, 0.0), (170.0, 10.0, -170.0)
+            out = A.unwrap_euler([key], rest)[0]
+            total = lambda k: V.rotation_matrix(*(rest[i] + k[i] for i in range(3)))
+            assert np.allclose(total(key), total(out), atol=1e-6), (key, out)
             print("ok")
         """)
         self.assertIn("ok", out)

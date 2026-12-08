@@ -232,26 +232,31 @@ def nearest_euler(v, ref=(0.0, 0.0, 0.0)):
     return best
 
 
-def unwrap_euler(vals):
-    """Per key, the representative of the same rotation nearest to the previous key (the first: nearest to zero).
+def unwrap_euler(vals, rest=(0.0, 0.0, 0.0)):
+    """Per key, the representative of the same rotation nearest to the previous key (the first: nearest to the rest).
     IK output can land on the far one (179.9, 48, -178.9 for a 132 degree twist): dense keys still play, but
-    GeckoLib's controller transitions then spin through every angle in between."""
-    out, prev = [], (0.0, 0.0, 0.0)
+    GeckoLib's controller transitions then spin through every angle in between.
+
+    GeckoLib adds a key to the bone's rest angles and rotates by the sum, so the flip identity holds for rest + key
+    only: the representative is chosen for the total and the rest taken off again. Flipping the key alone changes
+    the pose of any bone with a rest rotation."""
+    out, prev = [], tuple(rest)
     for v in vals:
-        prev = nearest_euler(v, prev)
-        out.append(prev)
+        prev = nearest_euler(tuple(v[k] + rest[k] for k in range(3)), prev)
+        out.append(tuple(prev[k] - rest[k] for k in range(3)))
     return out
 
 
-def to_json(c: Clip, times, frames):
+def to_json(c: Clip, times, frames, rests: dict | None = None):
     bones = sorted({b for f in frames for b in f})
+    rests = rests or {}
     out = {}
     for b in bones:
         chans = {}
         for ci, key, tol in ((0, "rotation", ROT_TOL), (1, "position", POS_TOL), (2, "scale", SCL_TOL)):
             vals = [tuple(f.get(b, [I3, I3, ONE])[ci]) for f in frames]
             if ci == 0:
-                vals = unwrap_euler(vals)
+                vals = unwrap_euler(vals, rests.get(b, I3))
             neutral = ONE if ci == 2 else I3
             if all(max(abs(v[k] - neutral[k]) for k in range(3)) < tol for v in vals):
                 continue
@@ -304,9 +309,10 @@ def java_clips(clips) -> str:
 def run(args) -> int:
     clips = load_clips()
     anims = {}
+    rests = {row["name"]: tuple(row["rotation"]) for row in rigtools.manifest()["bones"]}
     for name, c in clips.items():
         times, frames = sample(c)
-        anims[name] = to_json(c, times, frames)
+        anims[name] = to_json(c, times, frames, rests)
     target = paths.ANIM / f"{paths.MOB}.animation.json"
     paths.write_json(target, {"format_version": "1.8.0", "animations": anims}, compact=True)
     paths.write_text(paths.JAVA_GEN / f"{paths.PASCAL}Clips.java", java_clips(list(clips.values())))
