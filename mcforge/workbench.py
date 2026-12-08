@@ -395,7 +395,6 @@ def run_gradle(project: Path, tasks: list[str], java_home: Path | None = None, *
     env["JAVA_HOME"] = str(home)
     env["PATH"] = str(home / "bin") + os.pathsep + env.get("PATH", "")
     env["GRADLE_USER_HOME"] = str(gradle_home())
-    suffix = ".exe" if os.name == "nt" else ""
     command = [str(home / "bin" / ("java" + suffix)), "-classpath", str(wrapper), "org.gradle.wrapper.GradleWrapperMain",
                "--console=plain", "--no-daemon", f"-Dorg.gradle.java.installations.paths={installations}",
                "-Dorg.gradle.java.installations.auto-download=false", *(option for option in options if option != "--all"), *tasks,

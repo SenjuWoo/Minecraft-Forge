@@ -1025,25 +1025,30 @@ def blocking(result: dict) -> bool:
     return any(not row.get("guarded") for row in result.get("java_too_new", ())) or any(row["kind"] in BLOCKING for row in result["problems"])
 
 
-def summary_lines(result: dict) -> list[str]:
-    """Short human report: problems first, one line each."""
-    lines = []
-    for row in sorted(result.get("java_too_new", ()), key=lambda item: bool(item.get("guarded"))):
+def row_line(row: dict) -> str:
+    """One text line for a java_too_new or problem row (links and preflight print the same words)."""
+    if "needs_java" in row:  # java_too_new
         kind = "JAVA-TOO-NEW" + (" (guarded)" if row.get("guarded") else "")
         why = (f"; loaded at startup: {', '.join(row['loaded_at_startup'])}" if row.get("loaded_at_startup") else
                "; a mixin plugin on this Java decides whether they load" if row.get("guarded") else "")
-        lines.append(f"{kind:<24}{row['jar']}  {row['classes']} classes need Java {row['needs_java']} "
-                     f"(class file {row['class_major']}, e.g. {row['example_class']}); the game runs Java {row['runs_java']}{why}")
-    for row in result["problems"]:
-        if row["kind"] == "class-not-loaded":
-            lines.append(f"{'CLASS-NOT-LOADED':<20}{row['from_jar']}  {row['from_class']} extends {row['owner']}, which exists only in "
-                         f"{row['owner_jar']} (not loaded by the loader); install the library as a mod, or remove {row['from_jar']}")
-            continue
-        target = row["owner"] + (f".{row['member']}" if row["member"] else "")
-        if row["member"]:
-            target += row["descriptor"] if row["descriptor"].startswith("(") else f":{row['descriptor']}"
-        times = f"  (x{row['count']})" if row["count"] > 1 else ""
-        lines.append(f"{row['kind'].upper():<20}{row['from_jar']} -> {row['owner_jar'] or '?'}  {target}{times}")
+        return (f"{kind:<24}{row['jar']}  {row['classes']} classes need Java {row['needs_java']} (class file "
+                f"{row['class_major']}, e.g. {row['example_class']}); the game runs Java {row['runs_java']}{why}")
+    named = "  [named by the last launch]" if row.get("confirmed") else ""
+    if row["kind"] == "class-not-loaded":
+        return (f"{'CLASS-NOT-LOADED':<20}{row['from_jar']}  {row['from_class']} extends {row['owner']}, which exists only in "
+                f"{row['owner_jar']} (a nested JAR the loader does not load); fix: install the library as a mod, "
+                f"or remove {row['from_jar']}{named}")
+    target = row["owner"] + (f".{row['member']}" if row["member"] else "")
+    if row["member"]:
+        target += row["descriptor"] if row["descriptor"].startswith("(") else f":{row['descriptor']}"
+    times = f"  (x{row['count']})" if row["count"] > 1 else ""
+    return f"{row['kind'].upper():<20}{row['from_jar']} -> {row['owner_jar'] or '?'}  {target}{times}{named}"
+
+
+def summary_lines(result: dict) -> list[str]:
+    """Short human report: problems first, one line each."""
+    lines = [row_line(row) for row in sorted(result.get("java_too_new", ()), key=lambda item: bool(item.get("guarded")))]
+    lines += [row_line(row) for row in result["problems"]]
     not_loaded = f", {result['nested_not_loaded']} not loaded" if result.get("nested_not_loaded") else ""
     lines.append(f"{result['jars']} jars (+{result['nested_jars']} nested{not_loaded}), {result['classes']} classes, "
                  f"{result['checked_refs']} cross-jar references checked in {result['seconds']} s")

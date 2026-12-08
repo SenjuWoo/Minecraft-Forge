@@ -254,33 +254,18 @@ def read_target(project: Path) -> dict:
     parchment = [block for section in neo for block in _blocks(section, "parchment")]
     plugins = re.findall(r"(?m)^\s*id\s+['\"]net\.neoforged\.moddev['\"]\s+version\s+([^\r\n]+)", build)
     java = re.findall(r"(?m)^\s*java\.toolchain\.languageVersion\s*=\s*JavaLanguageVersion\.of\(([^)\r\n]+)\)\s*;?\s*$", build)
-    wrapper = _properties(project / "gradle/wrapper/gradle-wrapper.properties")
-    url = wrapper.get("distributionUrl", "")
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.username or parsed.password or not parsed.hostname:
-        raise ValueError("Gradle distribution URL must use credential-free HTTPS")
-    distribution = re.search(r"/gradle-([0-9][A-Za-z0-9.+_-]*?)-(?:bin|all)\.zip$", parsed.path)
-    if not distribution:
-        raise ValueError("Cannot resolve Gradle version from distribution URL")
-    checksum = wrapper.get("distributionSha256Sum", "").lower()
-    if not re.fullmatch(r"[0-9a-f]{64}", checksum):
-        raise ValueError("Gradle distribution SHA256 is missing or malformed")
-    archive = project / "gradle/wrapper/gradle-wrapper.jar"
-    if archive.stat().st_size > 16 * 1024 * 1024:
-        raise ValueError("Gradle wrapper exceeds inspection limit")
-    with archive.open("rb") as stream:
-        wrapper_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    pins = _wrapper_pins(project)
     minecraft = properties.get("minecraft_version", "")
     if not re.fullmatch(r"\d+(?:\.\d+)+", minecraft):
         raise ValueError("Cannot resolve minecraft_version property")
     target = {"minecraft": minecraft, "neo_version": _assignment(neo, "version", properties),
               "java_major": int(_resolve(_one(java, "Java toolchain"), properties, "Java toolchain")),
-              "gradle": distribution[1], "moddev": _resolve(_one(plugins, "ModDevGradle plugin"), properties, "ModDevGradle plugin")}
+              "gradle": pins["gradle"], "moddev": _resolve(_one(plugins, "ModDevGradle plugin"), properties, "ModDevGradle plugin")}
     if parchment:
         # Unobfuscated Minecraft (26.1+) templates carry no Parchment block.
         target.update(parchment_minecraft=_assignment(parchment, "minecraftVersion", properties),
                       parchment_mappings=_assignment(parchment, "mappingsVersion", properties))
-    return target | {"gradle_distribution_url": url, "gradle_distribution_sha256": checksum, "gradle_wrapper_sha256": wrapper_hash}
+    return target | pins
 
 
 def inspect_project(project: Path) -> dict:

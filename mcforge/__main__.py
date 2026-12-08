@@ -18,7 +18,7 @@ import sys
 # imported by the commands that use them (about 80 ms of a 175 ms start before).
 from . import __version__
 from .names import CONTENT_KINDS, PALETTES, STYLES
-from .workbench import ROOT, check_java, default_launcher, guard_output, init_project, java_candidates, quickstart_project, run_gradle, verify_vendor
+from .workbench import ROOT, check_java, guard_output, init_project, java_candidates, quickstart_project, run_gradle, verify_vendor
 
 GUIDES = {"workflow": "WORKFLOW.md", "neoforge": "NEOFORGE.md", "fabric": "FABRIC.md", "forge": "FORGE.md", "content": "CONTENT.md",
           "assets": "ASSETS.md", "libraries": "LIBRARIES.md", "launchers": "LAUNCHERS.md", "packs": "PACKS.md",

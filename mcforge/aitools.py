@@ -114,9 +114,6 @@ def tool_status(tool_id: str, node: dict | None = None) -> dict:
     node_ok = node["path"] is not None and (need is None or (node["major"] or 0) >= need)
     committed = _installed_commit(folder)
     installed = _entry_ok(spec, folder)
-    args = [spec["entry"]]
-    if spec["needs_root"]:
-        args += ["--root", "{project}"]
     server_args = [str(entry), *(["--root", "{project}"] if spec["needs_root"] else [])]
     return {
         "id": tool_id,

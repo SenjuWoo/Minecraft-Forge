@@ -13,44 +13,18 @@ import json
 from pathlib import Path
 import random
 import re
-import struct
-import zlib
 
-from . import __version__
+from . import __version__, pixelart
 
 ASSET_ID = re.compile(r"[a-z0-9_]{2,64}")
 STYLES = ("auto", "stone", "wood", "gem", "metal", "organic", "arcane")
 KINDS = ("block", "item")
 
-# Coarse palettes: shadow, base, light, highlight. Deliberately low-saturation
-# so generated placeholder art sits next to vanilla textures without screaming.
-PALETTES = {
-    "stone": ((74, 74, 80), (104, 104, 110), (134, 134, 140), (164, 164, 170)),
-    "wood": ((88, 58, 36), (124, 84, 50), (158, 112, 68), (190, 144, 96)),
-    "gem": ((20, 92, 112), (34, 150, 170), (72, 210, 218), (176, 248, 244)),
-    "metal": ((86, 96, 112), (128, 140, 158), (178, 190, 204), (230, 238, 246)),
-    "organic": ((48, 88, 40), (76, 126, 54), (112, 170, 78), (168, 214, 120)),
-    "arcane": ((60, 34, 100), (96, 56, 150), (142, 88, 204), (210, 158, 248)),
-}
-
-
-def _clamp(value: int) -> int:
-    return 0 if value < 0 else 255 if value > 255 else value
-
-
-def _png(width: int, height: int, rows: list[bytearray]) -> bytes:
-    """Write an RGBA PNG without Pillow or any external process."""
-    raw = b"".join(b"\x00" + bytes(row) for row in rows)
-
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
-
-
-def _seed(*parts: str) -> int:
-    return int.from_bytes(hashlib.sha256(":".join(parts).encode("utf-8")).digest()[:8], "big")
+# The palettes, PNG writer, seed and block texture are pixelart's (the `asset` command draws byte for byte what it
+# drew before they moved there); `asset` keeps its own six styles and its substring style rule below.
+PALETTES = {name: pixelart.PALETTES[name] for name in STYLES if name != "auto"}
+_clamp = pixelart.clamp
+_seed = pixelart.seed_of
 
 
 def resolve_style(style: str, asset_id: str) -> str:
@@ -76,33 +50,7 @@ def _display_name(asset_id: str) -> str:
 
 
 def _block_texture(seed: int, style: str, size: int) -> bytes:
-    rng = random.Random(seed)
-    palette = PALETTES[style]
-    coarse = [[rng.random() for _ in range(4)] for _ in range(4)]
-    rows: list[bytearray] = []
-    for y in range(size):
-        row = bytearray()
-        for x in range(size):
-            fx = x * 3 / max(1, size - 1)
-            fy = y * 3 / max(1, size - 1)
-            ix, iy = min(2, int(fx)), min(2, int(fy))
-            tx, ty = fx - ix, fy - iy
-            top = coarse[iy][ix] * (1 - tx) + coarse[iy][ix + 1] * tx
-            bottom = coarse[iy + 1][ix] * (1 - tx) + coarse[iy + 1][ix + 1] * tx
-            value = top * (1 - ty) + bottom * ty + rng.uniform(-0.12, 0.12)
-            if x in (0, size - 1) or y in (0, size - 1):
-                value -= 0.20
-            index = 0 if value < 0.34 else 1 if value < 0.55 else 2 if value < 0.78 else 3
-            red, green, blue = palette[index]
-            shift = rng.randint(-5, 5)
-            row += bytes((_clamp(red + shift), _clamp(green + shift), _clamp(blue + shift), 255))
-        rows.append(row)
-    for _ in range(max(2, size // 4)):
-        x, y = rng.randrange(size), rng.randrange(size)
-        offset = rng.choice((-22, 22))
-        pixel = rows[y][x * 4:x * 4 + 3]
-        rows[y][x * 4:x * 4 + 3] = bytes(_clamp(channel + offset) for channel in pixel)
-    return _png(size, size, rows)
+    return pixelart.png_bytes(pixelart.block_texture(seed, style, size))
 
 
 def _inside(style: str, dx: float, dy: float, radius: float) -> bool:
@@ -146,7 +94,7 @@ def _item_texture(seed: int, style: str, size: int) -> bytes:
             shift = rng.randint(-4, 4)
             row += bytes((_clamp(red + shift), _clamp(green + shift), _clamp(blue + shift), 255))
         rows.append(row)
-    return _png(size, size, rows)
+    return pixelart.png_bytes(rows)
 
 
 def texture_bytes(asset_id: str, kind: str, style: str, size: int) -> bytes:

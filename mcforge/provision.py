@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path, PurePosixPath
 import platform
 import tarfile
@@ -17,7 +16,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-from .workbench import ROOT, check_java, guard_output, jdk_root
+from .workbench import check_java, guard_output, jdk_root
 from . import __version__
 
 MAJORS = (8, 17, 21, 25)

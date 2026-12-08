@@ -74,10 +74,6 @@ def put(image: Image, x: int, y: int, colour, alpha: int = 255):
         image[y][x * 4:x * 4 + 4] = bytes((clamp(colour[0]), clamp(colour[1]), clamp(colour[2]), alpha))
 
 
-def get(image: Image, x: int, y: int) -> tuple[int, int, int, int]:
-    return tuple(image[y][x * 4:x * 4 + 4])
-
-
 def scale(image: Image, factor: int) -> Image:
     if factor == 1:
         return image
@@ -437,26 +433,3 @@ def armor_layers(style: str, seed: int) -> tuple[Image, Image]:
     belt = lambda name, x, y, w, h: name not in ("up", "down") and y >= h - 5
     paint_box(second, 16, 16, (8, 12, 4), palette, rng, keep=belt)
     return first, second
-
-
-def contact_sheet(images: list[Image], columns: int = 8, cell: int = 16, zoom: int = 4, gap: int = 2) -> Image:
-    """Lay sprites out on a neutral checker background for a quick visual review."""
-    rows_count = (len(images) + columns - 1) // columns
-    width = columns * (cell + gap) + gap
-    height = rows_count * (cell + gap) + gap
-    sheet = blank(width, height)
-    for y in range(height):
-        for x in range(width):
-            tone = 58 if (x // 4 + y // 4) % 2 else 70
-            put(sheet, x, y, (tone, tone, tone + 6))
-    for index, image in enumerate(images):
-        side = len(image)
-        step = max(1, side // cell)
-        ox = gap + (index % columns) * (cell + gap)
-        oy = gap + (index // columns) * (cell + gap)
-        for y in range(min(cell, side // step)):
-            for x in range(min(cell, len(image[0]) // 4 // step)):
-                red, green, blue, alpha = get(image, x * step, y * step)
-                if alpha:
-                    put(sheet, ox + x, oy + y, (red, green, blue))
-    return scale(sheet, zoom)

@@ -21,9 +21,9 @@ import re
 import time
 import zipfile
 
-from .inventory import MAX_ARCHIVE_BYTES, _manifest, new_result, read_metadata
+from .inventory import MAX_ARCHIVE_BYTES, new_result, read_metadata
 from .links import (MAX_CLASS_BYTES, MAX_NESTED_BYTES, MAX_NESTED_DEPTH, NESTED_DIRS, PLATFORM_PREFIXES, READ_ERRORS, _bounded_member,
-                    jarjar_dropped, jarjar_entries, loader_family, nested_listing, parse_mixin)
+                    jarjar_dropped, jarjar_entries, loader_family, nested_listing, parse_mixin, row_line)
 
 MAX_CONFIG_BYTES = 1024 * 1024
 MAX_LOG_TAIL = 2 * 1024 * 1024
@@ -1369,10 +1369,6 @@ def _partition(result: dict) -> tuple[list, list]:
     return hard, soft
 
 
-def blocking(result: dict) -> bool:
-    return bool(_partition(result)[0])
-
-
 def _short(label: str) -> str:
     return label if "!/" not in label else label.split("!/", 1)[0] + "!/" + label.rsplit("/", 1)[-1]
 
@@ -1437,22 +1433,7 @@ def _mixin_or_config_lines(row: dict) -> list[str]:
 
 
 def _link_lines(row: dict) -> list[str]:
-    if "needs_java" in row:  # java_too_new
-        kind = "JAVA-TOO-NEW" + (" (guarded)" if row.get("guarded") else "")
-        why = (f"; loaded at startup: {', '.join(row['loaded_at_startup'])}" if row.get("loaded_at_startup") else
-               "; a mixin plugin on this Java decides whether they load" if row.get("guarded") else "")
-        return [f"{kind:<24}{row['jar']}  {row['classes']} classes need Java {row['needs_java']} (class file "
-                f"{row['class_major']}, e.g. {row['example_class']}); the game runs Java {row['runs_java']}{why}"]
-    named = "  [named by the last launch]" if row.get("confirmed") else ""
-    if row["kind"] == "class-not-loaded":
-        return [f"{'CLASS-NOT-LOADED':<20}{row['from_jar']}  {row['from_class']} extends {row['owner']}, which exists only in "
-                f"{row['owner_jar']} (a nested JAR the loader does not load); fix: install the library as a mod, "
-                f"or remove {row['from_jar']}{named}"]
-    target = row["owner"] + (f".{row['member']}" if row["member"] else "")
-    if row["member"]:
-        target += row["descriptor"] if row["descriptor"].startswith("(") else f":{row['descriptor']}"
-    times = f"  (x{row['count']})" if row["count"] > 1 else ""
-    return [f"{row['kind'].upper():<20}{row['from_jar']} -> {row['owner_jar'] or '?'}  {target}{times}{named}"]
+    return [row_line(row)]
 
 
 def _last_launch_lines(result: dict) -> list[str]:
