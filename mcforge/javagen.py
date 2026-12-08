@@ -89,15 +89,29 @@ BLOCK_PROPERTIES |= {"ruby": BLOCK_PROPERTIES["gem"], "gold": BLOCK_PROPERTIES["
                      "flesh": BLOCK_PROPERTIES["organic"], "leather": BLOCK_PROPERTIES["organic"]}
 MINEABLE = {"stone": "pickaxe", "metal": "pickaxe", "gem": "pickaxe", "arcane": "pickaxe", "ruby": "pickaxe", "gold": "pickaxe",
             "bone": "pickaxe", "wood": "axe", "organic": "hoe", "flesh": "hoe", "leather": "hoe"}
-# uses, speed, attack bonus, level, enchantability, vanilla repair item, armor durability multiplier, defense (boots, leggings, chestplate, helmet), toughness
-TIERS = {"wood": (59, 2.0, 0.0, 0, 15, "minecraft:oak_planks", 5, (1, 2, 3, 1), 0.0),
-         "stone": (131, 4.0, 1.0, 1, 5, "minecraft:cobblestone", 7, (1, 3, 4, 1), 0.0),
-         "iron": (250, 6.0, 2.0, 2, 14, "minecraft:iron_ingot", 15, (2, 5, 6, 2), 0.0),
-         "diamond": (1561, 8.0, 3.0, 3, 10, "minecraft:diamond", 33, (3, 6, 8, 3), 2.0),
-         "netherite": (2031, 9.0, 4.0, 4, 15, "minecraft:netherite_ingot", 37, (3, 6, 8, 3), 3.0)}
+# Vanilla Tiers (tools): uses, speed, attack bonus, level, enchantability, repair item
+TIERS = {"wood": (59, 2.0, 0.0, 0, 15, "minecraft:oak_planks"),
+         "stone": (131, 4.0, 1.0, 1, 5, "minecraft:cobblestone"),
+         "iron": (250, 6.0, 2.0, 2, 14, "minecraft:iron_ingot"),
+         "diamond": (1561, 8.0, 3.0, 3, 10, "minecraft:diamond"),
+         "netherite": (2031, 9.0, 4.0, 4, 15, "minecraft:netherite_ingot")}
+# Vanilla ArmorMaterials for the same tier names (wood -> leather, stone -> chainmail): enchantability, durability
+# multiplier, defense (boots, leggings, chestplate, helmet), body (horse/wolf armor, 1.21), toughness, knockback
+# resistance, equip sound, repair item.
+ARMOR_TIERS = {"wood": (15, 5, (1, 2, 3, 1), 3, 0.0, 0.0, "ARMOR_EQUIP_LEATHER", "minecraft:leather"),
+               "stone": (12, 15, (1, 4, 5, 2), 4, 0.0, 0.0, "ARMOR_EQUIP_CHAIN", "minecraft:iron_ingot"),
+               "iron": (9, 15, (2, 5, 6, 2), 5, 0.0, 0.0, "ARMOR_EQUIP_IRON", "minecraft:iron_ingot"),
+               "diamond": (10, 33, (3, 6, 8, 3), 11, 2.0, 0.0, "ARMOR_EQUIP_DIAMOND", "minecraft:diamond"),
+               "netherite": (15, 37, (3, 6, 8, 3), 11, 3.0, 0.1, "ARMOR_EQUIP_NETHERITE", "minecraft:netherite_ingot")}
 TIER_TAG = {"wood": "WOODEN", "stone": "STONE", "iron": "IRON", "diamond": "DIAMOND", "netherite": "NETHERITE"}
 TOOL_STATS = {"sword": ("SwordItem", "3", "-2.4F"), "pickaxe": ("PickaxeItem", "1", "-2.8F"), "axe": ("AxeItem", "6.0F", "-3.1F"),
               "shovel": ("ShovelItem", "1.5F", "-3.0F"), "hoe": ("HoeItem", "-2", "-1.0F")}
+# Axes and hoes differ per tier in vanilla Items (damage, speed); the other tools use one pair for every tier.
+TOOL_TIER_STATS = {
+    "axe": {"wood": ("6.0F", "-3.2F"), "stone": ("7.0F", "-3.2F"), "iron": ("6.0F", "-3.1F"), "diamond": ("5.0F", "-3.0F"),
+            "netherite": ("5.0F", "-3.0F")},
+    "hoe": {"wood": ("0", "-3.0F"), "stone": ("-1", "-2.0F"), "iron": ("-2", "-1.0F"), "diamond": ("-3", "0.0F"),
+            "netherite": ("-4", "0.0F")}}
 TOOL_TAB = {"sword": "COMBAT"}
 
 
@@ -231,8 +245,9 @@ def food_expression(era: str, nutrition: int = 4, saturation: float = 0.3) -> st
     return f"new Item(new Item.Properties().food(new FoodProperties.Builder().nutrition({nutrition}).{method}({number(saturation)}).build()))"
 
 
-def tool_expression(era: str, tool: str, tier_class: str) -> str:
+def tool_expression(era: str, tool: str, tier_class: str, tier_name: str = "iron") -> str:
     java_class, damage, speed = TOOL_STATS[tool]
+    damage, speed = TOOL_TIER_STATS.get(tool, {}).get(tier_name, (damage, speed))
     tier = f"{tier_class}.INSTANCE"
     if era == "1.21":
         damage = damage if tool == "sword" else number(float(damage.rstrip("F")))
@@ -241,7 +256,7 @@ def tool_expression(era: str, tool: str, tier_class: str) -> str:
 
 
 def tier_class(era: str, package: str, name: str, tier: str, repair: str) -> str:
-    uses, speed, bonus, level, enchant, default_repair, _, _, _ = TIERS[tier]
+    uses, speed, bonus, level, enchant, default_repair = TIERS[tier]
     namespace, _, path = (repair or default_repair).partition(":")
     level_method = (f"    @Override\n    public TagKey<Block> getIncorrectBlocksForDrops() {{\n        return BlockTags.INCORRECT_FOR_{TIER_TAG[tier]}_TOOL;\n    }}\n"
                     if era == "1.21" else f"    @Override\n    public int getLevel() {{\n        return {level};\n    }}\n")
@@ -284,20 +299,21 @@ public final class {name} implements Tier {{
 
 def armor_material_expression(mod_id: str, name: str, tier: str, repair: str) -> str:
     """Minecraft 1.21 armor material record (a registry entry there)."""
-    _, _, _, _, enchant, default_repair, _, defense, toughness = TIERS[tier]
+    enchant, _, defense, body, toughness, knockback, sound, default_repair = ARMOR_TIERS[tier]
     namespace, _, path = (repair or default_repair).partition(":")
     boots, leggings, chestplate, helmet = defense
     return ("new ArmorMaterial(Util.make(new EnumMap<>(ArmorItem.Type.class), map -> {\n"
             f"            map.put(ArmorItem.Type.BOOTS, {boots});\n            map.put(ArmorItem.Type.LEGGINGS, {leggings});\n"
             f"            map.put(ArmorItem.Type.CHESTPLATE, {chestplate});\n            map.put(ArmorItem.Type.HELMET, {helmet});\n"
-            f"            map.put(ArmorItem.Type.BODY, {chestplate});\n        }}), {enchant}, SoundEvents.ARMOR_EQUIP_IRON, "
+            f"            map.put(ArmorItem.Type.BODY, {body});\n        }}), {enchant}, SoundEvents.{sound}, "
             f'() -> Ingredient.of(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("{namespace}", "{path}"))), '
-            f'List.of(new ArmorMaterial.Layer(ResourceLocation.fromNamespaceAndPath("{mod_id}", "{name}"))), {number(toughness)}, 0.0F)')
+            f'List.of(new ArmorMaterial.Layer(ResourceLocation.fromNamespaceAndPath("{mod_id}", "{name}"))), {number(toughness)}, '
+            f'{number(knockback)})')
 
 
 def armor_material_class(package: str, name: str, texture_name: str, tier: str, repair: str) -> str:
     """Minecraft 1.20 armor material (an interface there)."""
-    _, _, _, _, enchant, default_repair, durability, defense, toughness = TIERS[tier]
+    enchant, durability, defense, _, toughness, knockback, sound, default_repair = ARMOR_TIERS[tier]
     namespace, _, path = (repair or default_repair).partition(":")
     boots, leggings, chestplate, helmet = defense
     body = f"""/** Armor material generated by the Minecraft Forge toolkit, starting from vanilla {tier} values. */
@@ -334,7 +350,7 @@ public final class {name} implements ArmorMaterial {{
 
     @Override
     public SoundEvent getEquipSound() {{
-        return SoundEvents.ARMOR_EQUIP_IRON;
+        return SoundEvents.{sound};
     }}
 
     @Override
@@ -354,7 +370,7 @@ public final class {name} implements ArmorMaterial {{
 
     @Override
     public float getKnockbackResistance() {{
-        return 0.0F;
+        return {number(knockback)};
     }}
 }}
 """

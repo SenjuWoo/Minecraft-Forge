@@ -13,7 +13,7 @@ One command per piece of content. Each writes textures, models, blockstates, ite
 | `furniture` | `add P furniture oak_chair --shape chair` | multi-part block model, facing blockstate, collision shapes, Blockbench project |
 | `mob` | `add P mob cave_boar --shape quadruped [--hostile]` | entity class with AI goals and attributes, model, renderer, texture, spawn egg, Blockbench project |
 
-Shapes: furniture `chair table stool bench shelf cabinet lamp pedestal`; mobs `quadruped biped blob`. Styles: `auto` (picked from words in the name) or `stone wood gem metal organic arcane ruby gold bone flesh leather`. Tool and armor numbers start from the vanilla tier you name (`wood stone iron diamond netherite`): durability, speed, damage, enchantability, defense, toughness. Edit the generated classes to tune them.
+Shapes: furniture `chair table stool bench shelf cabinet lamp pedestal`; mobs `quadruped biped blob`. Styles: `auto` (picked from words in the name) or `stone wood gem metal organic arcane ruby gold bone flesh leather`. Tool and armor numbers start from the vanilla tier you name (`wood stone iron diamond netherite`): tools take that tier's durability, mining speed, damage bonus and enchantability, axes and hoes its own damage and attack speed; armor takes the matching vanilla armor material (`wood` = leather, `stone` = chainmail): durability, defense, toughness, knockback resistance, enchantability, equip sound and default repair item. Edit the generated classes to tune them.
 
 ## Java kits
 

@@ -190,7 +190,7 @@ def add_content(project: Path, kind: str, name: str, *, style: str = "auto", siz
             _item_assets(writer, layout, item, sprite(tool, item), "minecraft:item/handheld")
             writer.tag(layout["item_tags"], tool + ("s" if not tool.endswith("s") else ""), f"{mod_id}:{item}")
             regs.append(Reg(tool.upper() if kind == "toolset" else "ITEM", "ITEM", "Item", item,
-                            javagen.tool_expression(era or "1.21", tool, tier_name), javagen.TOOL_TAB.get(tool, "TOOLS_AND_UTILITIES")))
+                            javagen.tool_expression(era or "1.21", tool, tier_name, tier), javagen.TOOL_TAB.get(tool, "TOOLS_AND_UTILITIES")))
         if kit:
             java.append(("main", tier_name, javagen.tier_class(era, content_package, tier_name, tier, repair)))
         if kind == "toolset":
@@ -216,7 +216,7 @@ def add_content(project: Path, kind: str, name: str, *, style: str = "auto", siz
             material = cls + "ArmorMaterial"
             java.append(("main", material, javagen.armor_material_class(
                 content_package, material, texture_name if vanilla_namespace else f"{mod_id}:{name}", tier, repair)))
-        durability = javagen.TIERS[tier][6]
+        durability = javagen.ARMOR_TIERS[tier][1]
         slot_tags = {"helmet": "head_armor", "chestplate": "chest_armor", "leggings": "leg_armor", "boots": "foot_armor"}
         for piece in pixelart.ARMOR:
             item = f"{name}_{piece}"

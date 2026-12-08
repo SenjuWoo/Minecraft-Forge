@@ -110,5 +110,29 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(assets.resolve_style("gem", "oak_plank"), "gem")
 
 
+class VanillaTierNumbers(unittest.TestCase):
+    """Generated tools and armor start from the vanilla values of the tier named (Items, Tiers, ArmorMaterials)."""
+
+    def test_axes_and_hoes_take_their_tier_s_damage_and_speed(self):
+        from mcforge import javagen
+        self.assertIn("createAttributes(T.INSTANCE, 7.0F, -3.2F)", javagen.tool_expression("1.21", "axe", "T", "stone"))
+        self.assertIn("createAttributes(T.INSTANCE, -3.0F, 0.0F)", javagen.tool_expression("1.21", "hoe", "T", "diamond"))
+        self.assertEqual(javagen.tool_expression("1.20", "hoe", "T", "wood"), "new HoeItem(T.INSTANCE, 0, -3.0F, new Item.Properties())")
+        self.assertIn("createAttributes(T.INSTANCE, 3, -2.4F)", javagen.tool_expression("1.21", "sword", "T", "diamond"))
+
+    def test_armor_uses_the_armor_material_not_the_tool_tier(self):
+        from mcforge import javagen
+        netherite = javagen.armor_material_expression("m", "x", "netherite", "")
+        self.assertIn("ArmorItem.Type.BODY, 11", netherite)
+        self.assertIn("15, SoundEvents.ARMOR_EQUIP_NETHERITE", netherite)
+        self.assertTrue(netherite.endswith("3.0F, 0.1F)"))
+        iron = javagen.armor_material_class("p", "M", "m:x", "iron", "")
+        self.assertIn("return 9;", iron)                       # iron armor enchantability, not the iron tool's 14
+        self.assertIn("SoundEvents.ARMOR_EQUIP_IRON", iron)
+        leather = javagen.armor_material_class("p", "M", "m:x", "wood", "")
+        self.assertIn('"minecraft", "leather"', leather)
+        self.assertIn("return 5 * switch", leather)
+
+
 if __name__ == "__main__":
     unittest.main()
