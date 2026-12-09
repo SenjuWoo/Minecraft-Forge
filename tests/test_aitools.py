@@ -90,6 +90,24 @@ class AiToolsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Blockbench is running"):
                 aitools.register_blockbench_plugin(self.root / "plugin.js")
 
+    def test_failed_live_step_restores_the_previous_install(self):
+        old = self.fake_install("blockbench-live", "1" * 40)
+        (old / "marker.txt").write_text("previous", encoding="utf-8")
+
+        def fake_release(tool_id, spec, stage):
+            stage.mkdir(parents=True)
+            (stage / spec["entry"]).write_text("// new\n", encoding="utf-8")
+            return {"downloads": []}
+        with patch.object(aitools, "_preflight", return_value={}), \
+                patch.object(aitools, "_blockbench_pids", return_value=[]), \
+                patch.object(aitools, "_install_release", side_effect=fake_release), \
+                patch.object(aitools, "_probe", return_value={"tools": 1}), \
+                patch.object(aitools, "_setup_live", side_effect=ValueError("bridge did not connect")):
+            with self.assertRaisesRegex(ValueError, "did not connect"):
+                aitools.install_one("blockbench-live", force=True)
+        self.assertEqual((old / "marker.txt").read_text(encoding="utf-8"), "previous")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["blockbench-live"])
+
     def test_downloads_are_https_only_and_digest_checked(self):
         with self.assertRaisesRegex(ValueError, "non-HTTPS"):
             aitools._download("http://example.invalid/x", self.root / "x", "0" * 64)

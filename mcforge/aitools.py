@@ -458,7 +458,9 @@ def _blockbench_pids() -> list[int]:
             out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Blockbench.exe", "/FO", "CSV", "/NH"],
                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout
             return [int(line.split('","')[1]) for line in out.splitlines() if line.lower().startswith('"blockbench.exe"')]
-        out = subprocess.run(["pgrep", "-if", "blockbench"], capture_output=True, text=True, timeout=30).stdout
+        # Exact process name: a full-command-line match (-f) would also hit this installer and the bridge's node
+        # process, whose arguments contain "blockbench-live".
+        out = subprocess.run(["pgrep", "-ix", "blockbench"], capture_output=True, text=True, timeout=30).stdout
         return [int(pid) for pid in out.split()]
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return []
@@ -473,7 +475,7 @@ def _close_blockbench(timeout: float = 30.0) -> str:
         if os.name == "nt":
             subprocess.run(["taskkill", "/IM", "Blockbench.exe"], capture_output=True, timeout=30)
         else:
-            subprocess.run(["pkill", "-TERM", "-if", "blockbench"], capture_output=True, timeout=30)
+            subprocess.run(["pkill", "-TERM", "-ix", "blockbench"], capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass
     deadline = time.time() + timeout
@@ -485,7 +487,7 @@ def _close_blockbench(timeout: float = 30.0) -> str:
         if os.name == "nt":
             subprocess.run(["taskkill", "/F", "/T", "/IM", "Blockbench.exe"], capture_output=True, timeout=30)
         else:
-            subprocess.run(["pkill", "-KILL", "-if", "blockbench"], capture_output=True, timeout=30)
+            subprocess.run(["pkill", "-KILL", "-ix", "blockbench"], capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass
     return "forced"
@@ -542,8 +544,11 @@ def register_blockbench_plugin(plugin: Path, store_plugins=(), plugin_id: str | 
     with tempfile.TemporaryDirectory(prefix="mcforge-bbsetup-") as scratch:
         script = Path(scratch) / "bb-setup.mjs"
         script.write_text(_CDP_SETUP, encoding="utf-8")
-        launched = subprocess.Popen([app["path"], f"--remote-debugging-port={port}"],
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            launched = subprocess.Popen([app["path"], f"--remote-debugging-port={port}"],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            raise ValueError(f"could not start Blockbench at {app['path']}: {error}") from error
         try:
             code, out = _run([node, str(script), str(port), str(plugin), ",".join(store_plugins)], Path(scratch), timeout=300)
         finally:
@@ -600,7 +605,11 @@ def install_one(tool_id: str, force: bool = False) -> dict:
             target.rename(aside)
         stage.rename(target)
     # A live bridge's plugin is registered at its final path (Blockbench stores the absolute path), so it comes last.
-    live = _setup_live(tool_id, spec, target) if spec.get("plugin") else None
+    try:
+        live = _setup_live(tool_id, spec, target) if spec.get("plugin") else None
+    except Exception:
+        _restore(root, tool_id, target, aside)
+        raise
     record = {"id": tool_id, "upstream": spec["upstream"], "commit": spec["commit"],
               "version": spec["version"], "license": spec["license"],
               "provisioned_by": "minecraft-forge ai-tools", "probe": probe}
@@ -620,6 +629,18 @@ def install_one(tool_id: str, force: bool = False) -> dict:
     if removed:
         row["removed_older_backups"] = removed
     return row
+
+
+def _restore(root: Path, tool_id: str, target: Path, aside: Path | None):
+    """A failed live step leaves no half install: the new copy goes, the moved-aside one comes back."""
+    failed = root / f".{tool_id}.failed-{time.strftime('%Y%m%d%H%M%S')}"
+    try:
+        target.rename(failed)
+        _remove_tree(failed)
+    except OSError:
+        return  # leave it for --force; it has no provenance, so status shows it as not pin_current
+    if aside and aside.exists():
+        aside.rename(target)
 
 
 def _clone_and_build(tool_id: str, spec: dict, stage: Path, root: Path):
