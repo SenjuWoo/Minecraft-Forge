@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.0 - 2026-12-09
+
+A live Blockbench bridge joins `ai-tools`, so an agent can paint, look at and compare a model in the real editor, not only edit the file.
+
+- `ai-tools blockbench-live` (RenasDemirbas/BlockBenchMCP 1.11.2, GPL-3.0-only, external): drives the Blockbench desktop editor - texture painting, baking, seams and PBR maps, screenshots and multi-view captures, silhouette match against a reference picture, meshes and armatures, GeckoLib projects, every Blockbench codec. Installed from the release's two files, each refused unless its sha256 matches the pin.
+- `--install` for it also sets up the app side: an installed Blockbench is found (per-user, Program Files or `MCFORGE_BLOCKBENCH_EXE`); on Windows an absent one is installed per user from the official 5.2.4 installer (sha256-pinned, silent, no admin). The bridge plugin is registered through Blockbench's devtools port on a fresh start, the GeckoLib format plugin comes from Blockbench's plugin store, and a live `get_status` call must report a connected bridge before the install is recorded. With `BB_HEADLESS=1` (in the reported `mcp_config`) the server starts Blockbench hidden when a tool needs it.
+- `minecraft-modding` pin moved to 9.0.0-rc.3 (`072d099`: scoped search fixes, download retry fixes).
+- `doctor` reports the Blockbench app path (its installer puts nothing on PATH) and the live bridge entrypoint; `plan` routes texture painting and reference matching to the live bridge.
+- Evaluated, not adopted: sosadly/blockbench-mcp (MIT; its server needs Blockbench already open with the plugin started by hand, and listens inside Blockbench). See DECISIONS.md.
+
 ## 1.12.0 - 2026-12-08
 
 An audit release: wrong answers fixed against the loaders' own rules, faster pack checks, and the docs made true again. No command or option was removed.

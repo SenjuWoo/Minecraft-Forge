@@ -71,7 +71,7 @@ def _ai_installed() -> dict:
         from .aitools import installed_entrypoints
         return installed_entrypoints()
     except (ImportError, OSError, ValueError):
-        return {"blockbench_headless": None, "minecraft_modding": None}
+        return {"blockbench_headless": None, "minecraft_modding": None, "blockbench_live": None, "blockbench_app": None}
 
 
 def emit(value, output: Path | None = None):
@@ -144,11 +144,13 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
     targets = [dict(row, java_ready=row["gradle_java_major"] in majors and (row["loader"] == "fabric" or row["java_major"] in majors),
                     run_tasks_ready=row.get("run_java_major") in majors | {None})
                for row in list_targets()]
+    ai_tools = _ai_installed()  # Blockbench's installer puts no launcher on PATH: the app path comes from here
     result = {"version": __version__, "python": sys.version.split()[0], "python_executable": sys.executable,
             "target": {"minecraft": info["target"].get("minecraft") if info else "1.21.1",
                        "neoforge": info["target"].get("neo_version") if info else template["neo_version"], "java": required_java},
             "ready": ready, "java": java, "targets": targets, "git": tools["git"], "rg": tools["rg"],
-            "optional_tools": {**{name: tools[name] for name in OPTIONAL_TOOLS}, **_ai_installed()},
+            "optional_tools": {**{name: tools[name] for name in OPTIONAL_TOOLS}, **ai_tools,
+                               "blockbench": tools["blockbench"] or ai_tools.get("blockbench_app")},
             "template": {"verified": True, "commit": template["commit"], "sha256": template["sha256"]},
             "gradle_cache": _gradle_cache(), "mcp": "none registered by the toolkit; optional pinned servers on demand via ai-tools (guide tools)",
             "missing": [] if ready else [f"JDK {required_java} with javac and a resolved project target; run setup-java --major {required_java}, inspect project errors/drift or guide tools"]}
@@ -647,9 +649,9 @@ def parser() -> argparse.ArgumentParser:
     setup = commands.add_parser("setup-java", help="explicitly provision a verified local JDK (8, 17, 21 or 25)")
     setup.add_argument("--plan", action="store_true", help="resolve official package identity without downloading it")
     setup.add_argument("--major", type=int, choices=(8, 17, 21, 25), default=21, help="17: Forge 1.20.1; 21: NeoForge 1.21.x; 25: 26.x and Fabric Loom; 8: ForgeGradle 7 run tasks")
-    aitools = commands.add_parser("ai-tools", help="pinned optional AI MCP tools (Blockbench .bbmodel editing; Minecraft source/mapping lookup): status, or --install to provision")
-    aitools.add_argument("name", nargs="?", choices=("blockbench-headless", "minecraft-modding", "all"), help="tool to inspect or install; default: all")
-    aitools.add_argument("--install", action="store_true", help="clone the pinned commit into the per-user ai-tools root, build it, and probe it over MCP stdio (network; needs git, Node and npm)")
+    aitools = commands.add_parser("ai-tools", help="pinned optional AI MCP tools (Blockbench .bbmodel editing with or without the app; Minecraft source/mapping lookup): status, or --install to provision")
+    aitools.add_argument("name", nargs="?", choices=("blockbench-headless", "blockbench-live", "minecraft-modding", "all"), help="tool to inspect or install; default: all")
+    aitools.add_argument("--install", action="store_true", help="fetch the pin into the per-user ai-tools root (git commit built with npm, or release assets checked by sha256) and probe it over MCP stdio; blockbench-live also installs Blockbench when absent (Windows), registers its bridge plugin and proves a live connection (network; Node, plus git and npm for built tools)")
     aitools.add_argument("--force", action="store_true", help="with --install: move an existing install aside and replace it with the pin")
     tests = commands.add_parser("tests", help="add game-test wiring and a load smoke test to a NeoForge project before Minecraft 1.21.5")
     tests.add_argument("path", type=Path)

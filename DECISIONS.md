@@ -1,5 +1,13 @@
 # Decisions
 
+## 1.13.0
+
+- The live Blockbench bridge is adopted, reversing 1.11.0's "needs the app": the app is now installed and wired by `ai-tools` itself, and the bridge starts it hidden on demand, so no person has to open anything. Headless file editing stays the default route; the live bridge is for what needs the editor (painting, screenshots, reference matching, meshes, Blockbench's codecs).
+- RenasDemirbas/BlockBenchMCP over sosadly/blockbench-mcp. Renas: hidden-window launch on demand (`BB_HEADLESS`), the socket on the MCP side (Blockbench asks for no network permission; websites are refused since 1.6.1), a prebuilt single-file server with release digests, Blockbench 5.2 features, several clients through one bridge, an upstream verify suite against real Blockbench. sosadly: the app must already be open and the plugin started by hand, the plugin opens a listener inside Blockbench, and the server is built from source. sosadly's quality gates (cube budget, animation travel) overlap `study`, `model-check`, `devlog` and the bridge's own `validate_model`/`compare_reference`; its MIT licence would allow adapting code, but nothing it has fills a gap here.
+- Plugin registration goes through Blockbench's devtools port and its own `Plugin.loadFromFile`, not by writing its LevelDB storage: Blockbench writes its own plugin list, the same record File > Plugins makes. Blockbench is closed normally afterwards; a forced kill lost a store plugin installed in that session (seen here once).
+- Release assets are pinned by sha256, the app installer too. A release can be replaced under the same tag; a digest cannot.
+- The install probe for a live bridge makes a real call that needs the app (`get_status` must say connected with the pinned plugin version); `initialize` + `tools/list` succeed with no Blockbench at all.
+
 ## 1.10.0
 
 - A wrong call is answered with the right one: usage errors are JSON with a working example, because the caller is usually a program that will retry from that text. The exit codes did not change.

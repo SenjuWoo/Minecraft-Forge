@@ -29,13 +29,18 @@ ROUTES = [
      ["pack NEW_PATH --kind data --name NAME --minecraft VERSION"], "packs",
      ["Recipes, tags, loot and functions need no compiled mod; KubeJS covers pack-level scripting"]),
     (("blockbench", "bbmodel"), "Blockbench model",
-     ["bbmodel PROJECT FILE.bbmodel --block ID", "bbmodel PROJECT FILE.bbmodel --entity ID", "preview PROJECT FILE.bbmodel"], "content",
+     ["bbmodel PROJECT FILE.bbmodel --block ID", "bbmodel PROJECT FILE.bbmodel --entity ID", "preview PROJECT FILE.bbmodel",
+      "ai-tools  (MCP: blockbench-headless edits the file, blockbench-live drives the editor to paint, screenshot and match a reference)"], "content",
      ["Block models: one rotation axis per cube; entity models: rotate bones, not cubes", "Embed the texture in the .bbmodel before importing"]),
-    (("blockbench mcp", "bbmodel mcp", "minecraft mcp", "modding mcp", "mcp server", "ai tools", "ai-tools"), "AI MCP tools",
+    (("blockbench mcp", "bbmodel mcp", "minecraft mcp", "modding mcp", "mcp server", "ai tools", "ai-tools", "blockbench live",
+      "live blockbench", "paint texture", "paint a texture", "texture painting", "reference image", "reference picture"), "AI MCP tools",
      ["ai-tools  (pinned optional servers and their status)", "ai-tools blockbench-headless --install  (edit/animate .bbmodel files by MCP, no Blockbench app needed)",
+      "ai-tools blockbench-live --install  (drive the Blockbench editor: paint/bake textures, screenshots, reference silhouette match, meshes, GeckoLib projects; installs Blockbench when absent)",
       "ai-tools minecraft-modding --install  (source/mapping lookup across versions)", "guide tools"], "tools",
-     ["The servers are provisioned per user at pinned commits and registered by the AI client, never bundled: "
-      "the Blockbench one is GPL-3.0 and ships outside this MIT toolkit",
+     ["The servers are provisioned per user at pinned versions and registered by the AI client, never bundled: "
+      "both Blockbench servers are GPL-3.0 and ship outside this MIT toolkit",
+      "blockbench-live starts Blockbench hidden on demand (BB_HEADLESS=1); its file paths are absolute; close Blockbench before "
+      "reinstalling it (the bridge plugin is registered on a fresh start)",
       "Headless Blockbench MCP edits files on disk inside its --root; reopen a model in Blockbench after headless "
       "edits and never edit the same file both ways at once",
       "The CLI stays the evidence path: preview, model-check, bbmodel import and verify read the same files"]),

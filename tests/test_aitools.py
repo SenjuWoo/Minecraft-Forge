@@ -40,11 +40,21 @@ class AiToolsTests(unittest.TestCase):
                 self.assertTrue(spec["upstream"].startswith("https://github.com/"))
                 self.assertTrue(spec["license"])
                 self.assertTrue(spec["entry"].endswith((".mjs", ".js")))
+                if spec.get("kind") == "release":
+                    self.assertTrue(spec["release"].startswith("https://github.com/"))
+                    self.assertIn(spec["entry"], spec["assets"])
+                    for name, sha in spec["assets"].items():
+                        self.assertEqual(len(sha), 64, name)
+                        self.assertTrue(all(c in "0123456789abcdef" for c in sha), name)
+                else:
+                    self.assertTrue(spec["build"])
+        self.assertEqual(len(aitools.BLOCKBENCH_APP["windows_sha256"]), 64)
+        self.assertTrue(aitools.BLOCKBENCH_APP["windows_installer"].startswith("https://github.com/JannisX11/blockbench/releases/download/"))
 
     def test_status_without_installs_names_the_server_commands(self):
         result = aitools.status()
         self.assertEqual({row["id"] for row in result["tools"]},
-                         {"blockbench-headless", "minecraft-modding"})
+                         {"blockbench-headless", "blockbench-live", "minecraft-modding"})
         for row in result["tools"]:
             with self.subTest(tool=row["id"]):
                 self.assertFalse(row["installed"])
@@ -57,6 +67,54 @@ class AiToolsTests(unittest.TestCase):
         modding = next(r for r in result["tools"] if r["id"] == "minecraft-modding")
         self.assertEqual(modding["node"]["need_major"], 22)
         self.assertNotIn("--root", modding["server"]["args"])
+
+    def test_live_bridge_registration_carries_headless_env_and_app_path(self):
+        app_dir = self.root / "custom-app"
+        app_dir.mkdir()
+        exe = app_dir / ("Blockbench.exe" if os.name == "nt" else "blockbench")
+        exe.write_text("", encoding="utf-8")
+        with patch.dict(os.environ, {"MCFORGE_BLOCKBENCH_EXE": str(exe), "LOCALAPPDATA": str(self.root / "local")}):
+            row = aitools.tool_status("blockbench-live")
+        self.assertEqual(row["app"]["path"], str(exe))
+        self.assertFalse(row["app"]["default_location"])
+        env = row["mcp_config"]["blockbench"]["env"]
+        self.assertEqual(env["BB_HEADLESS"], "1")
+        self.assertEqual(env["BB_EXECUTABLE"], str(exe))  # the bridge only finds the per-user default by itself
+        self.assertEqual(row["node"]["need_major"], 22)
+        self.assertNotIn("env", aitools.tool_status("minecraft-modding")["server"])
+
+    def test_live_bridge_refuses_while_blockbench_runs(self):
+        with patch.object(aitools, "_preflight", return_value={}), patch.object(aitools, "_blockbench_pids", return_value=[4242]):
+            with self.assertRaisesRegex(ValueError, "Blockbench is running"):
+                aitools.install_one("blockbench-live")
+            with self.assertRaisesRegex(ValueError, "Blockbench is running"):
+                aitools.register_blockbench_plugin(self.root / "plugin.js")
+
+    def test_downloads_are_https_only_and_digest_checked(self):
+        with self.assertRaisesRegex(ValueError, "non-HTTPS"):
+            aitools._download("http://example.invalid/x", self.root / "x", "0" * 64)
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+        target = self.root / "asset.js"
+        with patch("urllib.request.urlopen", return_value=Response(b"payload")):
+            with self.assertRaisesRegex(ValueError, "expected the pin"):
+                aitools._download("https://example.invalid/asset.js", target, "0" * 64)
+            self.assertFalse(target.exists())  # a mismatched file is removed, never left for the install
+            import hashlib
+            good = hashlib.sha256(b"payload").hexdigest()
+        with patch("urllib.request.urlopen", return_value=Response(b"payload")):
+            result = aitools._download("https://example.invalid/asset.js", target, good)
+        self.assertEqual((result["bytes"], target.read_bytes()), (7, b"payload"))
+
+    def test_plan_routes_texture_painting_to_the_live_bridge(self):
+        result = plan("paint a texture for my mob in blockbench and compare it to a reference picture")
+        text = json.dumps(result)
+        self.assertIn("ai-tools blockbench-live --install", text)
 
     def test_installed_detection_and_stale_pin(self):
         folder = self.fake_install("blockbench-headless", "0" * 40)
@@ -102,6 +160,8 @@ class AiToolsTests(unittest.TestCase):
         result = doctor()
         optional = result["optional_tools"]
         self.assertIn("blockbench_headless", optional)
+        self.assertIn("blockbench_live", optional)
+        self.assertIn("blockbench_app", optional)
         self.assertIsNone(optional["blockbench_headless"])
         self.assertTrue(str(optional["minecraft_modding"]).endswith("cli.js"))
         self.assertIn("ai-tools", result["mcp"])
