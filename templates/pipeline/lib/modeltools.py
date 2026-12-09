@@ -164,6 +164,8 @@ def faces_json(cubes, W, H) -> dict:
         row = {"name": c.name, "blob": c.blob, "bone": c.bone, "lo": c.lo, "hi": c.hi, "tpp": c.tpp, "mat": c.material, "uv": c.uv}
         if c.frame is not None:     # Blockbench values (not the Bedrock layout); lo/hi and face names are local to it
             row["pivot"], row["rotation"] = list(c.frame.pivot), list(c.frame.rotation)
+        if c.inflate:               # dezfight growth: the Blockbench export carries it so a round trip stays z-fight free
+            row["inflate"] = round(c.inflate, 4)
         rows.append(row)
     return {"texture": [W, H], "cubes": rows}
 
@@ -172,7 +174,8 @@ def cube_from_json(c: dict):
     """A Cube from one build/<geo>_faces.json row (frame restored)."""
     from .voxel import Cube
     frame = Frame(tuple(c["pivot"]), tuple(c["rotation"])) if "rotation" in c else None
-    return Cube(c["name"], c["blob"], c["bone"], tuple(c["lo"]), tuple(c["hi"]), list(c["uv"]), c["tpp"], c["mat"], c["uv"], frame)
+    return Cube(c["name"], c["blob"], c["bone"], tuple(c["lo"]), tuple(c["hi"]), list(c["uv"]), c["tpp"], c["mat"], c["uv"], frame,
+                c.get("inflate", 0.0))
 
 
 def geos() -> list[str]:
@@ -180,10 +183,21 @@ def geos() -> list[str]:
 
 
 def run(args) -> int:
+    from . import bbedit
     total = 0
     for geo in geos():
-        parts, cubes, W, H, report = build(geo)
         name = geo_name(geo)
+        edit = bbedit.source(name)
+        if edit is not None:
+            # a Blockbench edit (bbimport) is this geometry's source: the generators in mob/model.py are not run for it
+            paths.write_json(paths.GEO / f"{name}.geo.json", geo_json(edit["cubes"], edit["W"], edit["H"], geo), compact=True)
+            paths.write_json(paths.BUILD / f"{name}_faces.json", bbedit.faces_rows(edit["cubes"], edit["W"], edit["H"]), compact=True)
+            paths.write_json(paths.BUILD / f"{name}_report.json", [])
+            total += len(edit["cubes"])
+            print(f"model {name}: {len(edit['cubes'])} cubes from the Blockbench edit {edit['path'].relative_to(paths.PIPE)} "
+                  "(mob/model.py not used; bbimport drop returns to it)")
+            continue
+        parts, cubes, W, H, report = build(geo)
         paths.write_json(paths.GEO / f"{name}.geo.json", geo_json(cubes, W, H, geo), compact=True)
         paths.write_json(paths.BUILD / f"{name}_faces.json", faces_json(cubes, W, H), compact=True)
         paths.write_json(paths.BUILD / f"{name}_report.json", report)

@@ -35,6 +35,7 @@ COMMANDS = {
     "plan": "lib.plantools",
     "cubes": "lib.texelcubes",
     "audio": "lib.audiotools",
+    "bbimport": "lib.bbedit",
 }
 ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "sheets", "sprites", "sounds"]
 PROJECT_WIDE = {"plan", "release"}

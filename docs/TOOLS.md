@@ -91,6 +91,7 @@ Rules of use:
 - Pick the Blockbench server by the job. File-level work (build, rig, animate, validate, export, render a contact sheet; several agents at once) is `blockbench-headless`. Anything that needs the editor itself (paint or bake textures, judge a screenshot, match a reference picture, meshes, a codec the headless one lacks) is `blockbench-live`.
 - The two never edit one file at the same time: a model open in the live editor does not reload a headless edit. Save from the live editor (`project_file` save), then let headless tools read it; reopen it in the editor after headless edits.
 - `blockbench-live` takes absolute paths (`get_status` returns home/desktop/temp). Write into the project folder, then run the CLI gates on the files.
+- Character mobs: the pipeline's generators build the model; blockbench-live opens `media/<mob>.bbmodel` for screenshots and hand painting, saves it back, and `build_assets.py bbimport` makes it the source (`guide mobs`, "Scripts build, Blockbench reviews and paints").
 - The CLI stays the evidence path: `preview`, `model-check`, `bbmodel` import, `pipeline` generators and `verify` read the same files the MCP writes, so an MCP-made model still passes through the project's own gates before it ships.
 - A modified or older provision shows as installed but not `pin_current`; reinstall with `--force` to move to the pin. Recheck a pin when upstream releases (the modding server is pinned at an RC).
 

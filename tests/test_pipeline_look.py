@@ -456,6 +456,123 @@ class PipelineLook(unittest.TestCase):
         finally:
             self.restore_example()
 
+    def test_9_blockbench_edit_round_trip_becomes_the_source(self):
+        """media/<mob>.bbmodel saved from Blockbench (5.0 layout: groups in a top-level list) -> bbimport -> model and
+        texture come from it; an untouched round trip is the generated output; a foreign group is refused; drop
+        returns to the generators."""
+        import base64
+        import io
+        from PIL import Image
+        self.restore_example()
+        media = Path(self.snippet("from lib import paths; print(json.dumps(str(paths.MEDIA)))")) / "critter.bbmodel"
+        edited = self.pipe / "mob" / "edited" / "critter.bbmodel"
+        geo, tex = self.assets / "geo/entity/critter.geo.json", self.assets / "textures/entity/critter.png"
+        try:
+            self.build("all")
+            gen_geo, gen_tex = geo.read_bytes(), tex.read_bytes()
+            bb = json.loads(media.read_text(encoding="utf-8"))
+            # Blockbench 5 layout: group data in "groups", only {uuid, children} in the outliner
+            groups = []
+
+            def split(nodes):
+                out = []
+                for node in nodes:
+                    if isinstance(node, dict):
+                        groups.append({k: v for k, v in node.items() if k != "children"} | {"children": []})
+                        out.append({"uuid": node["uuid"], "isOpen": False, "children": split(node["children"])})
+                    else:
+                        out.append(node)
+                return out
+            bb["outliner"], bb["groups"] = split(bb["outliner"]), groups
+            bb["meta"]["format_version"] = "5.0"
+            media.write_text(json.dumps(bb), encoding="utf-8")
+            out = self.build("texture")
+            self.assertIn("was changed in Blockbench and is kept", out)
+            self.assertEqual(json.loads(media.read_text(encoding="utf-8"))["groups"], groups)
+            self.build("bbimport")
+            self.assertTrue(edited.is_file())
+            out = self.build("all", "--validate")
+            self.assertIn("from the Blockbench edit", out)
+            self.assertEqual(geo.read_bytes(), gen_geo)
+            self.assertEqual(np_rgba(tex), np_rgba_bytes(gen_tex))
+            # paint and move one cube in the edit: both reach the game files
+            first = bb["elements"][0]
+            first["from"][1] += 40          # clear of the body (a 1 px move makes a z-fight, which validate refuses)
+            first["to"][1] += 40
+            texture = bb["textures"][0]
+            img = Image.open(io.BytesIO(base64.b64decode(texture["source"].split(",", 1)[1]))).convert("RGBA")
+            u, v = (int(x) for x in next(f for f in first["faces"].values() if f["texture"] is not None)["uv"][:2])
+            img.putpixel((u, v), (255, 0, 0, 255))
+            buffer = io.BytesIO()
+            img.save(buffer, "PNG")
+            texture["source"] = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+            media.write_text(json.dumps(bb), encoding="utf-8")
+            self.build("bbimport")
+            self.build("all", "--validate")
+            self.assertEqual(Image.open(tex).convert("RGBA").getpixel((u, v)), (255, 0, 0, 255))
+            cubes = [c for b in json.loads(geo.read_text(encoding="utf-8"))["minecraft:geometry"][0]["bones"] for c in b.get("cubes", [])]
+            self.assertEqual(cubes[0]["origin"][1], first["from"][1])
+            # saved again in Blockbench after the import: texture keeps it for the next bbimport
+            saved = json.dumps(bb | {"name": "critter-resaved"})
+            media.write_text(saved, encoding="utf-8")
+            self.assertIn("since the import and is kept", self.build("texture"))
+            self.assertEqual(media.read_text(encoding="utf-8"), saved)
+            # textures at twice the UV size (base and glow) import and validate
+            for t in bb["textures"]:
+                img = Image.open(io.BytesIO(base64.b64decode(t["source"].split(",", 1)[1]))).convert("RGBA")
+                buffer = io.BytesIO()
+                img.resize((img.width * 2, img.height * 2), Image.NEAREST).save(buffer, "PNG")
+                t["source"] = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+            media.write_text(json.dumps(bb), encoding="utf-8")
+            self.build("bbimport")
+            self.build("all", "--validate")
+            with Image.open(tex) as built:
+                self.assertEqual(built.size, (bb["resolution"]["width"] * 2, bb["resolution"]["height"] * 2))
+            # dezfight growth survives the export and the import (a lost inflate z-fights again)
+            got = self.snippet("""
+                import base64
+                from lib import bbedit, modeltools, painter, rigtools
+                fj = painter.load_faces("")
+                fj["cubes"][0]["inflate"] = 0.03
+                png = base64.b64decode(json.load(open(bbedit.media_path(), encoding="utf-8"))["textures"][0]["source"].split(",", 1)[1])
+                cubes = bbedit.convert(painter.bbmodel("critter", fj, png), rigtools.manifest())[0]
+                geo = modeltools.geo_json(cubes, *fj["texture"])
+                print(json.dumps([cubes[0].inflate, bbedit.faces_rows(cubes, *fj["texture"])["cubes"][0].get("inflate"),
+                                  sum(1 for b in geo["minecraft:geometry"][0]["bones"] for c in b.get("cubes", []) if c.get("inflate"))]))
+            """)
+            self.assertEqual(got, [0.03, 0.03, 1])
+            # a group the rig does not know is refused and nothing changes
+            groups.append({"name": "wing", "uuid": "00000000-0000-0000-0000-00000000beef", "origin": [0, 0, 0], "rotation": [0, 0, 0]})
+            bb["outliner"].append({"uuid": groups[-1]["uuid"], "children": []})
+            media.write_text(json.dumps(bb), encoding="utf-8")
+            before = edited.read_bytes()
+            done = subprocess.run([sys.executable, str(self.pipe / "build_assets.py"), "bbimport"], capture_output=True, text=True,
+                                  env=self.env, timeout=600)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("'wing' is not a bone of mob/rig.py", done.stdout)
+            self.assertEqual(edited.read_bytes(), before)
+            # drop: the generators are the source again
+            self.build("bbimport", "drop")
+            media.unlink()
+            self.build("all")
+            self.assertEqual(geo.read_bytes(), gen_geo)
+        finally:
+            for path in (edited, edited.with_suffix(".bbmodel.dropped")):
+                if path.exists():
+                    path.unlink()
+            self.restore_example()
+
+
+def np_rgba(path):
+    from PIL import Image
+    return Image.open(path).convert("RGBA").tobytes()
+
+
+def np_rgba_bytes(data):
+    import io
+    from PIL import Image
+    return Image.open(io.BytesIO(data)).convert("RGBA").tobytes()
+
 
 if __name__ == "__main__":
     unittest.main()

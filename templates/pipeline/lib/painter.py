@@ -28,6 +28,7 @@ from __future__ import annotations
 import base64
 import io
 import itertools
+import shutil
 import json
 import uuid
 from dataclasses import dataclass, replace
@@ -405,8 +406,9 @@ def paint_uvtest(fj):
     return img
 
 
-def bbmodel(name, fj, png: bytes) -> dict:
-    """A Blockbench project (generic model, per-face UV) for looking at the result; the generator stays the source."""
+def bbmodel(name, fj, png: bytes, glow_png: bytes | None = None) -> dict:
+    """A Blockbench project (generic model, per-face UV) to look at, paint or edit; `bbimport` makes an edited copy the
+    source. The glow mask rides along as a second texture (no face uses it) so it survives the round trip."""
     m = json.loads((paths.BUILD / "rig_manifest.json").read_text(encoding="utf-8"))
     W, H = fj["texture"]
     pivots = {b["name"]: b["pivot"] for b in m["bones"]}
@@ -426,17 +428,21 @@ def bbmodel(name, fj, png: bytes) -> dict:
         e = {"name": c["name"], "type": "cube", "uuid": uid(c["name"]), "box_uv": False, "from": list(c["lo"]), "to": list(c["hi"]),
              "origin": list(c["pivot"]) if "rotation" in c else list(pivots[c["bone"]]),
              "rotation": list(c["rotation"]) if "rotation" in c else [0, 0, 0], "autouv": 0, "color": 0, "faces": faces}
+        if c.get("inflate"):
+            e["inflate"] = c["inflate"]
         elements.append(e)
         groups.setdefault(c["bone"], []).append(e["uuid"])
 
     def outline(parent):
         return [{"name": b["name"], "uuid": uid(b["name"], "group"), "origin": list(b["pivot"]), "rotation": list(b.get("rotation", [0, 0, 0])), "isOpen": False,
                  "children": groups.get(b["name"], []) + outline(b["name"])} for b in m["bones"] if b["parent"] == parent]
-    source = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    def texture(file, index, data):
+        return {"name": file, "id": str(index), "uuid": uid("texture" if index == 0 else file), "mode": "bitmap", "saved": False,
+                "particle": False, "visible": True, "width": W, "height": H, "uv_width": W, "uv_height": H,
+                "source": "data:image/png;base64," + base64.b64encode(data).decode("ascii")}
+    textures = [texture(f"{name}.png", 0, png)] + ([texture(f"{name}_glowmask.png", 1, glow_png)] if glow_png else [])
     return {"meta": {"format_version": "4.10", "model_format": "free", "box_uv": False}, "name": name,
-            "resolution": {"width": W, "height": H}, "elements": elements, "outliner": outline(None),
-            "textures": [{"name": f"{name}.png", "id": "0", "uuid": uid("texture"), "mode": "bitmap", "saved": False, "particle": False,
-                          "visible": True, "width": W, "height": H, "uv_width": W, "uv_height": H, "source": source}]}
+            "resolution": {"width": W, "height": H}, "elements": elements, "outliner": outline(None), "textures": textures}
 
 
 def _png(arr) -> bytes:
@@ -445,10 +451,55 @@ def _png(arr) -> bytes:
     return buf.getvalue()
 
 
+def _write_media(name, project: dict) -> None:
+    """media/<name>.bbmodel for Blockbench, unless someone saved changes into it since the last write: those are
+    kept (bbimport makes them the source) instead of being overwritten by the generators."""
+    from . import bbedit
+    media = bbedit.media_path(name)
+    if bbedit.media_was_edited(name):
+        print(f"texture {name}: {media.name} was changed in Blockbench and is kept; run bbimport to make it the source, "
+              "or delete it to get the generated one back")
+        return
+    paths.write_json(media, project)
+    paths.write_text(bbedit.stamp_path(name), bbedit.digest(media.read_bytes()) + "\n")
+
+
+def _run_edited(geo, name, edit) -> None:
+    """Texture from a Blockbench edit: its painted image (and a *glow* texture as the mask), not mob/paint.py."""
+    from . import bbedit
+    base = edit["base"]
+    base.save(paths.TEX / f"{name}.png", "PNG")
+    mask = paths.TEX / f"{name}_glowmask.png"
+    if edit["glow"] is not None and np.asarray(edit["glow"])[..., 3].any():
+        edit["glow"].save(mask, "PNG")
+    elif mask.exists():
+        mask.unlink()
+    fj = load_faces(geo)
+    (paths.TEX / f"{name}_uvtest.png").write_bytes(_png(paint_uvtest(fj)))
+    media = bbedit.media_path(name)
+    unknown = media.is_file() and not bbedit.stamp_path(name).is_file()     # no record of who wrote it (fresh clone, build/ gone)
+    if (bbedit.media_was_edited(name) or unknown) and media.read_bytes() != edit["path"].read_bytes():
+        # saved again in Blockbench after the import: keep it for the next bbimport, never overwrite it
+        print(f"texture {name}: {media.name} was changed in Blockbench since the import and is kept; run bbimport to make it the source")
+    elif edit["path"].read_bytes() != (media.read_bytes() if media.is_file() else b"") or not bbedit.stamp_path(name).is_file():
+        shutil.copyfile(edit["path"], media)
+        paths.write_text(bbedit.stamp_path(name), bbedit.digest(media.read_bytes()) + "\n")
+    stale = [p.name for p in paths.TEX.glob(f"{name}_*.png") if p.name not in (f"{name}_glowmask.png", f"{name}_uvtest.png")]
+    if stale:
+        print(f"texture {name}: extra textures are not regenerated from an edit; check they still fit: {', '.join(sorted(stale))}")
+    print(f"texture {name}: {base.width}x{base.height} from the Blockbench edit (mob/paint.py not used), "
+          f"glow {'yes' if mask.exists() else 'no'}")
+
+
 def run(args) -> int:
+    from . import bbedit
     paths.ensure(paths.TEX, paths.MEDIA)
     for geo in modeltools.geos():
         name = modeltools.geo_name(geo)
+        edit = bbedit.source(name)
+        if edit is not None:
+            _run_edited(geo, name, edit)
+            continue
         base, glow, fj = paint(geo)
         png = _png(base)
         (paths.TEX / f"{name}.png").write_bytes(png)
@@ -463,7 +514,7 @@ def run(args) -> int:
             for fname, arr in MP.extra_textures(geo, name, base, glow).items():
                 (paths.TEX / f"{fname}.png").write_bytes(_png(arr))
                 print(f"texture {fname}: {int((arr[..., 3] > 0).sum())} texels")
-        paths.write_json(paths.MEDIA / f"{name}.bbmodel", bbmodel(name, fj, png))
+        _write_media(name, bbmodel(name, fj, png, _png(glow) if glow[..., 3].any() else None))
         cols = len(np.unique(base[base[..., 3] > 0][:, :3].reshape(-1, 3), axis=0))
         print(f"texture {name}: {base.shape[1]}x{base.shape[0]}, {cols} colours, glow {'yes' if glow[..., 3].any() else 'no'}")
     return 0
@@ -477,6 +528,7 @@ def validate(args) -> int:
         name = modeltools.geo_name(geo)
         fj = load_faces(geo)
         W, H = fj["texture"]
+        edited = fj.get("edited", False)    # a Blockbench edit: hand paint, mirrored/shared UVs and whole-multiple textures are allowed
         occ = np.zeros((H, W), np.int32)
         for c in fj["cubes"]:
             for f, (u, v, w, h) in c["uv"].items():
@@ -484,21 +536,27 @@ def validate(args) -> int:
                     errs.append(f"{c['name']} {f}: UV outside {W}x{H}")
                 else:
                     occ[v:v + h, u:u + w] += 1
-        if (occ > 1).any():
+        if (occ > 1).any() and not edited:
             errs.append(f"{name}: {int((occ > 1).sum())} texels claimed by more than one face")
         img = np.asarray(Image.open(paths.TEX / f"{name}.png").convert("RGBA"))
+        if edited and img.shape[0] % H == 0 and img.shape[1] % W == 0 and img.shape[0] // H == img.shape[1] // W:
+            k = img.shape[0] // H
+            img = img[::k, ::k]             # palette check on one texel per UV unit
         if img.shape[:2] != (H, W):
             errs.append(f"{name}.png is {img.shape[1]}x{img.shape[0]}, the model expects {W}x{H} (rerun texture after model)")
             continue
         used = {tuple(int(v) for v in c) for c in np.unique(img[(occ > 0) & (img[..., 3] > 0)][:, :3].reshape(-1, 3), axis=0)}
         stray = sorted(used - allowed)
         print(f"{name}: {len(used)} colours, {len(stray)} outside the palette")
-        if stray and pal.get("strict", True):
+        if stray and edited:
+            print(f"{name}: hand-painted colours outside palette.json are allowed for a Blockbench edit")
+        elif stray and pal.get("strict", True):
             errs.append(f"{name}: {len(stray)} colours outside palette.json, e.g. {stray[:4]} (add a ramp or set \"strict\": false)")
         mask = paths.TEX / f"{name}_glowmask.png"
         if mask.exists():
             g = np.asarray(Image.open(mask).convert("RGBA"))
-            if g.shape[:2] != (H, W):
+            base_size = np.asarray(Image.open(paths.TEX / f"{name}.png")).shape[:2]
+            if g.shape[:2] != base_size:
                 errs.append(f"{name}_glowmask.png size differs from the base texture (GeckoLib rejects it)")
             if not g[..., 3].any():
                 errs.append(f"{name}_glowmask.png has no opaque texel (GeckoLib rejects it)")

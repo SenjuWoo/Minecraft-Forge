@@ -10,6 +10,11 @@ python -I asset-pipeline/build_assets.py all --validate
 python -I asset-pipeline/build_assets.py <rig|model|texture|anim|sheets|sprites|sounds> [--validate]
 ```
 
+Blockbench round trip: open `media/<mob>.bbmodel` in Blockbench (or through the blockbench-live MCP), review, paint,
+move or add cubes, save, then `bbimport` and `all --validate`. Groups must stay the rig's bones with its pivots;
+`texture` keeps a media file that was saved in Blockbench instead of overwriting it; `extra_textures()` overlays are not
+regenerated from an edit.
+
 The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with venv + pip, and re-executes inside it.
 
 | You edit | Command | Writes |
@@ -17,6 +22,7 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `mob/rig.py` bones, procedural bones, swap groups, springs | `rig` | `gen/<Mob>Rig.java`, `build/rig_manifest.json` |
 | `mob/model.py` implicit shapes and boxes per bone | `model` | `geo/entity/<mob>.geo.json`, `build/<mob>_faces.json` |
 | `mob/paint.py` one function per material, `palette.json` | `texture` | `textures/entity/<mob>.png`, `_glowmask.png`, `_uvtest.png`, `media/<mob>.bbmodel` |
+| `media/<mob>.bbmodel` edited and saved in Blockbench | `bbimport [FILE]` (`bbimport drop` undoes it) | `mob/edited/<mob>.bbmodel`: from then on `model` and `texture` build from it instead of `mob/model.py` and `mob/paint.py` |
 | `mob/clips.py` one function per clip | `anim` (`anim sheet` for contact sheets) | `animations/entity/<mob>.animation.json`, `gen/<Mob>Clips.java` |
 | `mob/look.py` views and the look checklist | `sheets` | `media/look/*.png`, `media/look/CHECKLIST.md` |
 | `mob/sprites.py` item, particle, block and GUI art drawn with `lib/pixel.py` | `sprites` | `textures/<path>.png`, item models |

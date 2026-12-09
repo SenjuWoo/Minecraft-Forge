@@ -12,6 +12,8 @@ minecraft-forge quickstart <Mod>/source --mod-id ID --package PKG --name "Name" 
 minecraft-forge libs --add geckolib --project <Mod>/source --version <the pack's version>
 minecraft-forge pipeline <Mod>/source --mob NAME                  # <Mod>/asset-pipeline: generators for every asset
 python -I <Mod>/asset-pipeline/build_assets.py all --validate     # geo, textures, cube lists, animations, gen/ Java constants
+# review and hand-paint in Blockbench (ai-tools blockbench-live): open media/NAME.bbmodel, screenshot, paint/edit, save
+python -I <Mod>/asset-pipeline/build_assets.py bbimport           # the saved file becomes the model + texture source
 minecraft-forge kit <Mod>/source geomob --mob NAME                # entity, model, renderer, registration, springs
 minecraft-forge kit <Mod>/source boss --mob NAME                  # optional: boss bar, phases, attack table, shake, music
 minecraft-forge texture-check <Mod>/source                        # glow masks: base, size, a lit texel
@@ -27,6 +29,34 @@ Extend the pipeline from `mob/`, never by editing `lib/` (which `pipeline --forc
 listed in an optional `mob/commands.py` (`COMMANDS`, and `ALL_ORDER` to put it into `all`). The sprites step calls
 `mob/sprites.py` `write_particles()` when it exists. If `lib/` really needs a change, mark each line
 `[project patch]`, keep the project off `pipeline --force`, and file a field report so the toolkit absorbs it.
+
+## Scripts build, Blockbench reviews and paints
+
+Code generators are the better way for an agent to make the model: shapes, rig, mirrored limbs, UVs and clips are
+exact, rerunnable and diffable, and a voxelised character of 1000+ cubes is not something to place cube by cube in an
+editor. Blockbench is the better place to look at the result and to touch it up by hand. The route uses both:
+
+1. `all --validate` builds everything from `mob/`. `texture` also writes `media/<mob>.bbmodel` (geometry, bone
+   groups at the rig pivots, the texture, and the glow mask as a second texture).
+2. Open that file in Blockbench: the owner in the app, or an agent through the `blockbench-live` MCP
+   (`ai-tools blockbench-live --install`; `project_file open`, `capture_screenshot`, `paint_faces`, `paint_texture`,
+   `bake_texture`, `project_reference`, `project_file save` back to the same path). Moving, adding or deleting cubes,
+   UV fixes and painting all count.
+3. `build_assets.py bbimport [FILE]` checks the file against the rig and GeckoLib and copies it to
+   `mob/edited/<mob>.bbmodel`. From then on `model` writes the geometry from it and `texture` takes its painted image
+   (a texture named `*glow*` becomes the glow mask); rig, clips, sheets, cube lists, sounds and every validator run as
+   before, so `all --validate` and model-check still gate the edit. `bbimport drop` returns to the generators.
+
+`texture` never overwrites a `media/<mob>.bbmodel` that was saved in Blockbench since it last wrote it; it says so and
+leaves the file for `bbimport`. `mob/rig.py` stays the authority for bones (Java constants, procedural bones, springs and
+clips come from it): every Blockbench group must be a rig bone with the rig's pivot and rest rotation, so move joints in
+`rig.py`, rerun `rig` and `texture`, and edit the new file. Meshes are refused (GeckoLib geometry is cubes); locators
+are skipped; hand-painted colours outside `palette.json`, shared or mirrored UVs and textures at a whole multiple of the UV size are allowed in an edit. `extra_textures()` overlays are not regenerated from an edit (`texture` lists the old ones to check). An
+untouched round trip through Blockbench 5 gives the generated geometry (equal within 1e-6) and texture.
+
+Big shape changes belong in `mob/model.py` while the generators are still the source; once an edit is imported, the
+edit is the model, and going back to the generators (`bbimport drop`) discards hand changes unless they are redone in
+code. Paint and small fixes at the end, shape work in code first.
 
 Project layout that every finished project used: `source/` (the Gradle project), `asset-pipeline/` (generators; nothing in it ships), `media/` (review images), `mod/` (staged release JAR and manifest), `docs/` (design, validation), `reference/` (supplied material, read-only).
 
@@ -52,7 +82,7 @@ Risk first, art last. Each line is a stage with its own proof.
 2. **Facts.** Read `guide api`; spot-check the rows the design depends on against the pinned sources. Record surprises in the project, not in memory.
 3. **Rig and blockout.** Bones, pivots, procedural bones and swap groups in `mob/rig.py`; flat-material shapes in `mob/model.py`. `all --validate`, then the client `turntable` and `uv` scenes: orientation, scale against the hitbox, and the per-face UV proof, once.
 4. **The riskiest mechanic.** Whatever the mob is defined by (a chain, a transformation, a ranged attack, a carried prop, a two-entity interaction): one working slice in a real client, measured with traces, before final art. If it fails twice, switch to the planned fallback.
-5. **Final geometry**, then **paint**, then **clips**: `sheets` and `anim sheet` after every change (seconds), the client run per stage (minutes).
+5. **Final geometry**, then **paint**, then **clips**: `sheets` and `anim sheet` after every change (seconds), the client run per stage (minutes). Review in Blockbench (`media/<mob>.bbmodel`, blockbench-live screenshots from every side) and finish by hand-painting there, then `bbimport` (see "Scripts build, Blockbench reviews and paints").
 6. **Behaviour** as server-side state machines timed by ticks, each with GameTests: goals, targeting, taming or trading, spawn rules, drops.
 7. **Secondary motion**: springs traced and tuned (`build_assets.py springs`).
 8. **Sounds** last, when the events they belong to exist.

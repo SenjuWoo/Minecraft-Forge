@@ -1,5 +1,11 @@
 # Decisions
 
+## 1.14.1
+
+- Model making stays code-first; Blockbench is the review and finishing tool, not the builder. An agent writes shapes, rigs, mirrored limbs, UVs and clips exactly and reruns them in seconds; placing 1000+ voxel cubes through editor calls is slower, unrepeatable and harder to diff. What Blockbench does better (seeing the model from every side, painting by hand, matching a reference, owner touch-ups) is now a step in the route, and its result is kept: before 1.14.1 the generated `.bbmodel` was look-only and the next `texture` run threw edits away.
+- The imported edit replaces `model`/`texture` output wholesale instead of being merged into `mob/model.py`: a cube edited in an editor has no shape function to go back into. The rig stays code (`mob/rig.py`): Java constants, procedural bones, springs and clips are generated from it, so groups must match it and joint moves go through it.
+- The edit lives in `mob/edited/` (owned by the project, never refreshed), not in `media/` (review output), and `texture` detects a hand-saved media file by a digest it writes beside the build, so nothing the owner saved is overwritten silently.
+
 ## 1.14.0
 
 - Spyglass is driven through its core `Service` API, not its language server: the server published no diagnostics to a headless client even after its progress ended, while the core API returns every document's errors in one run. Its npm packages are installed at exact versions per user (MIT, but kept outside the package like the other servers so npm's tree never ships here). There is no Spyglass CLI on npm (`@spyglassmc/cli` does not exist; mcdoc-cli checks mcdoc only).

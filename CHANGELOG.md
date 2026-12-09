@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.14.1 - 2026-12-09
+
+Character mobs: scripts build the model, Blockbench reviews and paints it, and the edit comes back as the source.
+
+- Pipeline `bbimport [FILE]`: a `media/<mob>.bbmodel` saved in Blockbench (by hand or through blockbench-live) is checked against the rig and GeckoLib and becomes `mob/edited/<mob>.bbmodel`. While it exists, `model` writes the geometry from it and `texture` takes its painted image (a `*glow*` texture is the glow mask); rig, clips, sheets, cube lists, sounds and all validators run as before. `bbimport drop` returns to the generators.
+- `texture` no longer overwrites a media `.bbmodel` that was saved in Blockbench since it wrote it; the generated file now carries the glow mask as a second texture.
+- Reads Blockbench 4.x and 5.x projects (5.x keeps group data in a top-level list). Refused with a reason: groups that are not rig bones or have other pivots/rest rotations, meshes, rotated face UVs, several base textures. An untouched round trip through Blockbench 5.2 gives the generated geometry (within 1e-6) and texture.
+- `plan` and `guide mobs` put the Blockbench review/paint step and `bbimport` into the character mob route.
+
 ## 1.14.0 - 2026-12-09
 
 Pack validation, published mods into a pack, and worlds from heightmaps.
