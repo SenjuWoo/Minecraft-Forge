@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.0 - 2026-12-09
+
+Pack validation, published mods into a pack, and worlds from heightmaps.
+
+- `packcheck PATH [--minecraft V]`: Spyglass checks every `.mcfunction` command and pack JSON (recipes, loot tables, advancements, tags, worldgen, models, blockstates) against vanilla for that version, in a pack folder or a mod project's resources. Errors exit 1; unknown IDs from other mods are warnings; the project's own namespace is listed apart.
+- `ai-tools spyglass` (SpyglassMC, MIT, npm 0.4.74, external): exact-version npm install into the per-user root, probed with a real check. The same install is a stdio language server for editors (`ai-tools` lists the command; no MCP config, it is not an MCP server).
+- `mod-add SLUG --instance INSTANCE | --mods-dir DIR`: the newest Modrinth release for the target's loader and Minecraft version, refused unless its sha512 matches; names required dependencies the target lacks and the JARs it replaces. `--apply` writes it (backup, running-game check, deploy ledger); exits with the `preflight` command to run next.
+- `worldpainter HEIGHTMAP --out DIR --minecraft V | --instance INSTANCE [--apply]`: a Java world from a heightmap through WorldPainter's headless `wpscript`, in the map format of the game version (WorldPainter writes the newest format by default). Worlds are never overwritten. `doctor` reports `worldpainter` and `wpscript`.
+- `links`/`preflight`: a JAR built for several loaders (WorldEdit's `worldedit-mod`) no longer blocks because its other loader's platform classes extend that loader's API; those are counted as unresolved (another loader's platform code). A single-loader JAR extending an unloaded class still blocks.
+- `plan` routes pack validation to `packcheck`, adding a published mod to `mod-add` (not `deploy`), and heightmaps/custom maps to `worldpainter`.
+
 ## 1.13.0 - 2026-12-09
 
 A live Blockbench bridge joins `ai-tools`, so an agent can paint, look at and compare a model in the real editor, not only edit the file.

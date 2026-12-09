@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+ADD_MOD = "add a published mod to a pack"
+CUSTOM_MAP = "custom map from a heightmap"
 ROUTES = [
     (("tps", "tickrate", "tick rate", "tick lag", "ticks behind", "can't keep up", "cant keep up", "mspt", "server lag",
       "server overloaded", "mobs freeze", "mobs lag", "mob lag", "ai lags", "ai lag", "lag spike", "low tps"), "server tick lag",
@@ -25,9 +27,26 @@ ROUTES = [
     (("resource pack", "resourcepack", "retexture", "texture pack"), "resource pack",
      ["pack NEW_PATH --kind resource --name NAME --minecraft VERSION --retexture block/stone"], "packs",
      ["A resource pack replaces vanilla files at the same path; no Java needed"]),
-    (("datapack", "data pack", "mcfunction", "function", "loot table tweak"), "data pack",
-     ["pack NEW_PATH --kind data --name NAME --minecraft VERSION"], "packs",
-     ["Recipes, tags, loot and functions need no compiled mod; KubeJS covers pack-level scripting"]),
+    (("datapack", "data pack", "mcfunction", "function", "loot table tweak", "spyglass", "packcheck", "validate pack",
+      "validate json", "validate recipe", "validate datapack", "worldgen json"), "data pack",
+     ["pack NEW_PATH --kind data --name NAME --minecraft VERSION",
+      "packcheck PATH  (Spyglass: every command and pack JSON against vanilla for that version; a mod project's resources too)",
+      "ai-tools spyglass --install  (once: pinned Spyglass from npm)"], "packs",
+     ["Recipes, tags, loot and functions need no compiled mod; KubeJS covers pack-level scripting",
+      "packcheck knows vanilla only: another mod's IDs are warnings, the project's own namespace is listed apart"]),
+    (("modrinth", "worldedit", "add mod to", "add a mod to", "add the mod to", "install a mod", "install mod", "to my instance",
+      "into my instance", "to my pack", "into my pack", "to my modpack", "into my modpack"), ADD_MOD,
+     ["instances  (the pack's loader and Minecraft version)", "mod-add SLUG --instance INSTANCE  (plan: Modrinth release for that "
+      "loader and version, sha512, required dependencies, what it replaces)", "mod-add SLUG --instance INSTANCE --apply",
+      "preflight --instance INSTANCE"], "launchers",
+     ["Only on the user's request: it writes into the instance (replaced JARs go to mcforge-backups, the deploy ledger records it)",
+      "Close the game first; the mod loads on the next launch", "A missing required dependency is named; add it first"]),
+    (("worldpainter", "heightmap", "height map", "terrain map", "custom map", "custom terrain", "map making", "mapmaking"), CUSTOM_MAP,
+     ["doctor  (optional_tools.worldpainter / wpscript)", "worldpainter HEIGHTMAP.png --out DIR --minecraft VERSION",
+      "worldpainter HEIGHTMAP.png --instance INSTANCE --name WORLD  (plan), then --apply  (a new world in its saves)", "guide tools"], "tools",
+     ["WorldPainter writes the newest map format unless told the game version; the command picks the platform from it",
+      "Painting layers, biomes and brushes is WorldPainter app work; the command covers heightmap to world",
+      "In-game edits of a built world are WorldEdit's job (mod-add worldedit)"]),
     (("blockbench", "bbmodel"), "Blockbench model",
      ["bbmodel PROJECT FILE.bbmodel --block ID", "bbmodel PROJECT FILE.bbmodel --entity ID", "preview PROJECT FILE.bbmodel",
       "ai-tools  (MCP: blockbench-headless edits the file, blockbench-live drives the editor to paint, screenshot and match a reference)"], "content",
@@ -152,6 +171,7 @@ LAUNCH_FAILURE = "launch failure"
 CHARACTER_MOB = "character mob (GeckoLib)"
 CRASH_WORDS = re.compile(r"\b(?:crash|won't start|broken pack|freez|lag\b|tps\b)")
 PACK_FIXES = {MISSING_MODELS, "silent exit while loading", "server tick lag", LAUNCH_FAILURE}
+NO_PROJECT = {ADD_MOD, CUSTOM_MAP}  # pack work that needs no mod project
 # "make a mod that ..." names something to build: symptom words in it do not turn the request into a pack fix.
 BUILD_INTENT = re.compile(r"\b(?:create|make|build|write|code|develop)\b(?:\s+\w+){0,4}?\s+(?:new\s+)?(?:\w+\s+)?mod\b"
                           r"|\bnew (?:neoforge |fabric |forge )?mod\b")
@@ -183,7 +203,10 @@ def plan(request: str) -> dict:
         matched += [{"route": label, "commands": commands, "guide": guide, "pitfalls": pitfalls}
                     for _, label, commands, guide, pitfalls in ROUTES if label == MISSING_MODELS]
     if BUILD_INTENT.search(text):
-        matched = [route for route in matched if route["route"] != LAUNCH_FAILURE]
+        matched = [route for route in matched if route["route"] not in (LAUNCH_FAILURE, ADD_MOD)]
+    if any(route["route"] == ADD_MOD for route in matched):
+        # a published mod goes in with mod-add; deploy is for a project's own JAR
+        matched = [route for route in matched if route["route"] != "deploy to an instance"]
     elif CRASH_WORDS.search(text):
         # "my pack crashes when a boss spawns" is a pack fix: no character-mob build route in front of the diagnosis.
         matched = [route for route in matched if route["route"] != CHARACTER_MOB]
@@ -191,7 +214,7 @@ def plan(request: str) -> dict:
     # "resource pack" (creating a pack) in the symptom.
     if any(route["route"] in PACK_FIXES for route in matched):
         matched = [route for route in matched if route["route"] in PACK_FIXES]
-    packs_only = matched and all(route["guide"] == "packs" or route["route"] in PACK_FIXES for route in matched)
+    packs_only = matched and all(route["guide"] == "packs" or route["route"] in PACK_FIXES | NO_PROJECT for route in matched)
     steps = []
     if not packs_only:
         init = "quickstart NEW_PATH --mod-id ID --package dev.you.mod --name NAME"

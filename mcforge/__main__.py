@@ -71,7 +71,8 @@ def _ai_installed() -> dict:
         from .aitools import installed_entrypoints
         return installed_entrypoints()
     except (ImportError, OSError, ValueError):
-        return {"blockbench_headless": None, "minecraft_modding": None, "blockbench_live": None, "blockbench_app": None}
+        return {"blockbench_headless": None, "minecraft_modding": None, "blockbench_live": None, "spyglass": None,
+                "blockbench_app": None}
 
 
 def emit(value, output: Path | None = None):
@@ -120,6 +121,23 @@ def _gradle_cache() -> dict:
     return result
 
 
+def _worldpainter() -> dict:
+    """WorldPainter (desktop map editor) and its headless scripting host. Its install4j installer puts nothing on
+    PATH, so the default per-user and machine folders are checked; MCFORGE_WORLDPAINTER_HOME names another."""
+    homes = [os.environ.get("MCFORGE_WORLDPAINTER_HOME")]
+    if os.name == "nt":
+        homes += [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "WorldPainter"),
+                  os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "WorldPainter")]
+    else:
+        homes += [os.path.expanduser("~/worldpainter"), "/opt/worldpainter", "/Applications/WorldPainter.app/Contents/MacOS"]
+    suffix = ".exe" if os.name == "nt" else ""
+    for home in filter(None, homes):
+        app, script = Path(home) / f"worldpainter{suffix}", Path(home) / f"wpscript{suffix}"
+        if app.is_file() or script.is_file():
+            return {"worldpainter": str(app) if app.is_file() else None, "wpscript": str(script) if script.is_file() else None}
+    return {"worldpainter": shutil.which("worldpainter"), "wpscript": shutil.which("wpscript")}
+
+
 def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
     from .project import inspect_project
     info = inspect_project(project) if project else None
@@ -149,7 +167,7 @@ def doctor(java_home: Path | None = None, project: Path | None = None) -> dict:
             "target": {"minecraft": info["target"].get("minecraft") if info else "1.21.1",
                        "neoforge": info["target"].get("neo_version") if info else template["neo_version"], "java": required_java},
             "ready": ready, "java": java, "targets": targets, "git": tools["git"], "rg": tools["rg"],
-            "optional_tools": {**{name: tools[name] for name in OPTIONAL_TOOLS}, **ai_tools,
+            "optional_tools": {**{name: tools[name] for name in OPTIONAL_TOOLS}, **ai_tools, **_worldpainter(),
                                "blockbench": tools["blockbench"] or ai_tools.get("blockbench_app")},
             "template": {"verified": True, "commit": template["commit"], "sha256": template["sha256"]},
             "gradle_cache": _gradle_cache(), "mcp": "none registered by the toolkit; optional pinned servers on demand via ai-tools (guide tools)",
@@ -387,6 +405,9 @@ EXAMPLES = {
     "verify": "minecraft-forge verify PATH --load",
     "instances": "minecraft-forge instances --launcher prism",
     "deploy": "minecraft-forge deploy PATH --instance INSTANCE_DIR",
+    "mod-add": "minecraft-forge mod-add worldedit --instance INSTANCE",
+    "packcheck": "minecraft-forge packcheck PATH",
+    "worldpainter": "minecraft-forge worldpainter HEIGHTMAP.png --out DIR --minecraft 1.21.1",
     "inventory": "minecraft-forge inventory --instance INSTANCE_DIR --links",
     "links": "minecraft-forge links --instance INSTANCE_DIR --json",
     "preflight": "minecraft-forge preflight --instance INSTANCE_DIR --no-links",
@@ -481,6 +502,30 @@ def parser() -> argparse.ArgumentParser:
     ship.add_argument("--allow-mismatch", action="store_true", help="deploy although loader, Minecraft version or a required dependency differ")
     ship.add_argument("--allow-running", action="store_true", help="apply although a game is running from the instance")
     ship.add_argument("--unverified", action="store_true", help="use the newest built JAR without a fresh verification receipt")
+    modadd = commands.add_parser("mod-add", help="plan (or with --apply perform) adding a Modrinth mod to an instance or a mods folder (sha512-checked, backup, deploy ledger)")
+    modadd.add_argument("slug", help="Modrinth project slug or id, e.g. worldedit")
+    modadd.add_argument("--instance", type=Path, help="instance folder or name from: instances")
+    modadd.add_argument("--mods-dir", type=Path, help="any mods folder instead (a dev run's runs/client/mods, a server); needs --minecraft and --loader")
+    modadd.add_argument("--minecraft", help="Minecraft version (default: the instance's)")
+    modadd.add_argument("--loader", choices=("neoforge", "forge", "fabric", "quilt"), help="loader (default: the instance's)")
+    modadd.add_argument("--version", dest="mod_version", help="a Modrinth version number or id instead of the newest release")
+    modadd.add_argument("--apply", action="store_true", help="write into the target; without it only the plan is printed")
+    modadd.add_argument("--allow-prerelease", action="store_true", help="take a beta/alpha when no release exists")
+    modadd.add_argument("--allow-mismatch", action="store_true", help="apply although a required dependency is missing")
+    modadd.add_argument("--allow-running", action="store_true", help="apply although a game is running from the instance")
+    wpaint = commands.add_parser("worldpainter", help="a Minecraft world from a heightmap image via WorldPainter's headless wpscript (map format follows the game version)")
+    wpaint.add_argument("heightmap", type=Path, help="grayscale heightmap image (PNG, TIFF, ...)")
+    wpaint.add_argument("--out", type=Path, help="folder to export the world into")
+    wpaint.add_argument("--instance", type=Path, help="export into this instance's saves as a new world (needs --apply)")
+    wpaint.add_argument("--apply", action="store_true", help="write into the instance; without it only the plan is printed")
+    wpaint.add_argument("--minecraft", help="game version (default: the instance's; required with --out)")
+    wpaint.add_argument("--name", default="worldpainter-map", help="world folder name (never overwritten)")
+    wpaint.add_argument("--scale", type=int, default=100, help="heightmap scale in percent (default 100: one pixel per block)")
+    wpaint.add_argument("--levels-in", type=int, nargs=2, default=(0, 255), metavar=("LOW", "HIGH"), help="image values to map (default 0 255)")
+    wpaint.add_argument("--levels-out", type=int, nargs=2, default=(0, 255), metavar=("LOW", "HIGH"), help="world heights they map to (default 0 255)")
+    pcheck = commands.add_parser("packcheck", help="validate pack commands and JSON against vanilla for one version with Spyglass (a pack, or a mod project's resources)")
+    pcheck.add_argument("path", type=Path, help="pack folder or mod project")
+    pcheck.add_argument("--minecraft", help="version to check against (default: the project's, or the pack.mcmeta format)")
     scan = commands.add_parser("inventory", help="inspect installed JARs and bounded crash summaries (read-only)")
     scan.add_argument("--instance", type=Path, required=True)
     scan.add_argument("--hash", action="store_true", help="hash JAR bytes for an exact local pack snapshot")
@@ -649,8 +694,8 @@ def parser() -> argparse.ArgumentParser:
     setup = commands.add_parser("setup-java", help="explicitly provision a verified local JDK (8, 17, 21 or 25)")
     setup.add_argument("--plan", action="store_true", help="resolve official package identity without downloading it")
     setup.add_argument("--major", type=int, choices=(8, 17, 21, 25), default=21, help="17: Forge 1.20.1; 21: NeoForge 1.21.x; 25: 26.x and Fabric Loom; 8: ForgeGradle 7 run tasks")
-    aitools = commands.add_parser("ai-tools", help="pinned optional AI MCP tools (Blockbench .bbmodel editing with or without the app; Minecraft source/mapping lookup): status, or --install to provision")
-    aitools.add_argument("name", nargs="?", choices=("blockbench-headless", "blockbench-live", "minecraft-modding", "all"), help="tool to inspect or install; default: all")
+    aitools = commands.add_parser("ai-tools", help="pinned optional AI tools (Blockbench .bbmodel editing with or without the app; Minecraft source/mapping lookup; Spyglass pack validation): status, or --install to provision")
+    aitools.add_argument("name", nargs="?", choices=("blockbench-headless", "blockbench-live", "minecraft-modding", "spyglass", "all"), help="tool to inspect or install; default: all")
     aitools.add_argument("--install", action="store_true", help="fetch the pin into the per-user ai-tools root (git commit built with npm, or release assets checked by sha256) and probe it over MCP stdio; blockbench-live also installs Blockbench when absent (Windows), registers its bridge plugin and proves a live connection (network; Node, plus git and npm for built tools)")
     aitools.add_argument("--force", action="store_true", help="with --install: move an existing install aside and replace it with the pin")
     tests = commands.add_parser("tests", help="add game-test wiring and a load smoke test to a NeoForge project before Minecraft 1.21.5")
@@ -770,6 +815,20 @@ def main(argv=None) -> int:
             from .launchers import deploy
             emit(deploy(args.path, args.instance, apply=args.apply, allow_mismatch=args.allow_mismatch, unverified=args.unverified,
                         allow_running=args.allow_running))
+        elif args.command == "mod-add":
+            from .modget import mod_add
+            emit(mod_add(args.slug, instance=args.instance, mods_dir=args.mods_dir, minecraft=args.minecraft, loader=args.loader,
+                         version=args.mod_version, apply=args.apply, allow_prerelease=args.allow_prerelease,
+                         allow_mismatch=args.allow_mismatch, allow_running=args.allow_running))
+        elif args.command == "worldpainter":
+            from .worldpainter import export_world
+            emit(export_world(args.heightmap, minecraft=args.minecraft, name=args.name, out=args.out, instance=args.instance,
+                              apply=args.apply, scale=args.scale, levels_in=tuple(args.levels_in), levels_out=tuple(args.levels_out)))
+        elif args.command == "packcheck":
+            from .packcheck import packcheck
+            result = packcheck(args.path, args.minecraft)
+            emit(result)
+            return 1 if result["problems"] else 0
         elif args.command == "inventory":
             from .inventory import inventory
             result = inventory(args.instance, args.hash)

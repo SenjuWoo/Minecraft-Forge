@@ -45,6 +45,9 @@ MIXIN_ANNOTATION = b"Lorg/spongepowered/asm/mixin/Mixin;"
 BLOCKING = ("class-not-loaded", "missing", "abstract-missing", "class-missing", "mixin-missing", "mixin-class-missing")
 # A class whose owner is defined only inside nested JARs the loader never loads (see nested_listing).
 NOT_LOADED = "only in a nested jar the loader does not load"
+# Platform code of another loader inside a multi-loader JAR, by the API package its classes extend.
+OTHER_LOADER = "another loader's platform code in a multi-loader jar"
+OTHER_LOADER_API = {"fml": ("net/fabricmc/", "org/quiltmc/"), "fabric": ("net/neoforged/", "net/minecraftforge/")}
 
 # A corrupt entry or nested JAR is recorded and skipped; it never aborts the scan of the other JARs.
 READ_ERRORS = (ValueError, OSError, EOFError, zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error)
@@ -352,6 +355,7 @@ class _Scanner:
         self.listing: list[dict | None] = []
         self.jarjar: list[dict | None] = []  # per JAR: nested path -> (identifier, artifactVersion, range) from metadata.json
         self.votes = {"fml": 0, "fabric": 0}
+        self.multi_loader: set[int] = set()  # top-level JARs that carry both FML and Fabric/Quilt metadata
 
     def error(self, text: str):
         self.error_total += 1
@@ -392,6 +396,7 @@ class _Scanner:
         self.classes += other.classes
         for family, votes in other.votes.items():
             self.votes[family] += votes
+        self.multi_loader |= {jar + offset for jar in other.multi_loader}
 
     def loadable(self, family: str | None) -> list[bool]:
         """Per JAR: does the loader load it? Top-level JARs always; a nested JAR only when its parent is loaded and
@@ -426,10 +431,13 @@ class _Scanner:
         self.jarjar.append(None)
         if depth == 0:
             names = {info.filename for info in entries}
-            if names & {"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}:
+            fml, fabric = bool(names & {"META-INF/neoforge.mods.toml", "META-INF/mods.toml"}), bool(names & {"fabric.mod.json", "quilt.mod.json"})
+            if fml:
                 self.votes["fml"] += 1
-            elif names & {"fabric.mod.json", "quilt.mod.json"}:
+            elif fabric:
                 self.votes["fabric"] += 1
+            if fml and fabric:
+                self.multi_loader.add(jar)
         chosen: dict[str, tuple[int, zipfile.ZipInfo]] = {}
         nested = []
         for info in entries:
@@ -803,7 +811,7 @@ def check_jars(paths, java: int = 21, loader: str | None = None) -> dict:
     def note_unresolved(jar, from_class, owner, member, descriptor, via):
         nonlocal unresolved
         unresolved += 1
-        reason = ("declared by a mixin" if via.startswith("declared by a mixin") else
+        reason = (OTHER_LOADER if via == OTHER_LOADER else "declared by a mixin" if via.startswith("declared by a mixin") else
                   "package not shipped" if via.startswith("package not shipped") else NOT_LOADED if via == NOT_LOADED
                   else "supertype outside the scanned JARs")
         reasons[reason] = reasons.get(reason, 0) + 1
@@ -847,6 +855,11 @@ def check_jars(paths, java: int = 21, loader: str | None = None) -> dict:
                 # Mixin classes are left out: their config plugin decides whether they apply at all.
                 for parent in (info.super, *info.interfaces):
                     if parent and parent not in index and parent in every:
+                        if info.jar in scanner.multi_loader and parent.startswith(OTHER_LOADER_API.get(family, ())):
+                            # One JAR for several loaders (WorldEdit's worldedit-mod): its other loader's platform
+                            # classes are never loaded by this one, so their missing supertypes cannot fail.
+                            note_unresolved(info.jar, name, parent, "", "", OTHER_LOADER)
+                            continue
                         report("class-not-loaded", info.jar, name, {item.jar for item in every[parent]}, parent, "", "")
             if info.access & (ACC_INTERFACE | ACC_ABSTRACT) or info.mixin:
                 continue

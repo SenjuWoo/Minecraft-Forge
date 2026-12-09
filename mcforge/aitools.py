@@ -94,6 +94,23 @@ TOOLS = {
                  "Blockbench's own codecs and eval_code. Paths in its tools are absolute. Never edit the same .bbmodel "
                  "with both Blockbench servers at once: save from the live editor, then let headless tools read it.",
     },
+    "spyglass": {
+        "kind": "npm",
+        "protocol": "lsp",
+        "title": "Spyglass (data/resource pack validator and language server: mcfunction commands, pack JSON against vanilla schemas)",
+        "upstream": "https://github.com/SpyglassMC/Spyglass",
+        "commit": "npm:@spyglassmc/language-server@0.4.74",
+        "version": "0.4.74",
+        "packages": {"@spyglassmc/language-server": "0.4.74"},
+        "license": "MIT (external; installed from npm, never vendored)",
+        "entry": "node_modules/@spyglassmc/language-server/bin/server.js",
+        "server_name": "spyglass",
+        "node_major": 20,
+        "needs_root": False,
+        "notes": "Used by `packcheck PATH` (a pack, or a mod project's resources). The same install is a stdio language "
+                 "server (`--stdio`) for editors. Vanilla data, registries and mcdoc schemas for the checked version are "
+                 "fetched once from Spyglass's API and cached per user (spyglassmc cache folder); later checks run offline.",
+    },
 }
 
 # The Blockbench desktop app the live bridge drives. Official release, digest from the release's asset record.
@@ -210,6 +227,8 @@ def tool_status(tool_id: str, node: dict | None = None) -> dict:
         app = blockbench_app()
         if app["path"] and not app["default_location"]:
             env["BB_EXECUTABLE"] = app["path"]  # the bridge only looks in the per-user default location by itself
+    if spec.get("protocol") == "lsp":
+        server_args = [str(entry), "--stdio"]
     server = {"command": node["path"] or "node", "args": server_args}
     if env:
         server["env"] = env
@@ -228,7 +247,8 @@ def tool_status(tool_id: str, node: dict | None = None) -> dict:
         "node": {"path": node["path"], "major": node["major"],
                  "need_major": need, "ok": node_ok},
         "server": {**server, "name": spec["server_name"]},
-        "mcp_config": {spec["server_name"]: server},
+        "protocol": spec.get("protocol", "mcp"),
+        "mcp_config": {spec["server_name"]: server} if spec.get("protocol", "mcp") == "mcp" else None,
         "install": f"ai-tools {tool_id} --install",
         "notes": spec["notes"],
     }
@@ -390,6 +410,8 @@ def _preflight(spec: dict, tool_id: str) -> dict:
     node = node_info()
     if spec.get("kind") == "release":
         checks = {"node": node["path"]}
+    elif spec.get("kind") == "npm":
+        checks = {"node": node["path"], "npm": shutil.which("npm")}
     else:
         checks = {"git": shutil.which("git"), "node": node["path"], "npm": shutil.which("npm")}
     missing = [key for key, value in checks.items() if not value]
@@ -571,6 +593,43 @@ def register_blockbench_plugin(plugin: Path, store_plugins=(), plugin_id: str | 
     return result
 
 
+def _install_npm(tool_id: str, spec: dict, stage: Path) -> dict:
+    """Exact top-level pins from npm into the stage; the resolved tree is recorded, not vendored."""
+    stage.mkdir(parents=True)
+    (stage / "package.json").write_text(json.dumps({"name": f"mcforge-{tool_id}", "private": True, "type": "module",
+                                                    "dependencies": spec["packages"]}, indent=2) + "\n", encoding="utf-8")
+    code, tail = _run(["npm", "install", "--no-audit", "--no-fund", "--omit=dev", "--save-exact"], stage)
+    if code != 0:
+        raise ValueError(f"npm install failed for {tool_id}:\n{tail}")
+    resolved = {}
+    for name in spec["packages"]:
+        try:
+            resolved[name] = json.loads((stage / "node_modules" / name / "package.json").read_text(encoding="utf-8"))["version"]
+        except (OSError, ValueError, KeyError):
+            resolved[name] = None
+    if resolved != spec["packages"]:
+        raise ValueError(f"npm resolved {resolved}, expected the pins {spec['packages']}")
+    return {"npm": resolved}
+
+
+def _probe_spyglass(folder: Path) -> dict:
+    """A real check on a two-file pack with known faults: Spyglass must find the bad command and the bad JSON."""
+    from .packcheck import run_spyglass
+    with tempfile.TemporaryDirectory(prefix="mcforge-spyglass-probe-") as scratch:
+        pack = Path(scratch)
+        (pack / "pack.mcmeta").write_text('{"pack":{"pack_format":48,"description":"probe"}}\n', encoding="utf-8")
+        function = pack / "data" / "probe" / "function"
+        function.mkdir(parents=True)
+        (function / "ok.mcfunction").write_text("say hello\ngive @s minecraft:diamond 2\n", encoding="utf-8")
+        (function / "bad.mcfunction").write_text("tp @s ~ ~\nnot_a_command\n", encoding="utf-8")
+        result = run_spyglass([pack], "1.21.1", folder=folder)
+    rows = result["diagnostics"]
+    bad = {row["file"] for row in rows if row["severity"] == "error"}
+    if bad != {"data/probe/function/bad.mcfunction"}:
+        raise ValueError(f"Spyglass probe: expected errors only in bad.mcfunction, got {rows[:6]}")
+    return {"files": result["files"], "errors": len(rows), "checked_version": "1.21.1"}
+
+
 def _install_release(tool_id: str, spec: dict, stage: Path) -> dict:
     stage.mkdir(parents=True)
     fetched = [_download(spec["release"] + name, stage / name, sha) for name, sha in spec["assets"].items()]
@@ -594,12 +653,17 @@ def install_one(tool_id: str, force: bool = False) -> dict:
         stage = Path(scratch) / "tool"
         if spec.get("kind") == "release":
             fetched = _install_release(tool_id, spec, stage)
+        elif spec.get("kind") == "npm":
+            fetched = _install_npm(tool_id, spec, stage)
         else:
             _clone_and_build(tool_id, spec, stage, root)
         entry = stage / spec["entry"]
         if not entry.is_file():
             raise ValueError(f"{tool_id} built without its entrypoint {spec['entry']}")
-        probe = _probe(entry, spec["needs_root"], spec["server_name"])
+        if spec.get("protocol") == "lsp":
+            probe = _probe_spyglass(stage)
+        else:
+            probe = _probe(entry, spec["needs_root"], spec["server_name"])
         if target.exists():
             aside = root / f"{tool_id}.bak-{time.strftime('%Y%m%d%H%M%S')}"
             target.rename(aside)

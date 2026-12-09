@@ -68,6 +68,10 @@ Every search is bounded. `findNearestMapStructure(level, holders, origin, radius
 
 Prove vegetation and spawns like structures: a `world` scene under `verify --client --world normal` scans a bounded area, traces `MCFORGE-TRACE world patches=N mobs=N ms=N`, flies to one of each and photographs it; a devlog gate requires at least one.
 
+## A whole map from a heightmap
+
+Terrain for an adventure map, a test arena or a showcase world is WorldPainter's job, not code: `worldpainter HEIGHTMAP.png --out DIR --minecraft VERSION` exports a Java world through WorldPainter's headless `wpscript` in the map format of that version (or `--instance INSTANCE --name WORLD --apply` into a pack's saves, never over an existing world). Paint layers, biomes and detail in the WorldPainter app afterwards; in-game edits are WorldEdit's (`mod-add worldedit`). Mod structures still come from code or data as above.
+
 ## World content that is data
 
 Loot (global loot modifiers for vanilla chests, with a GameTest that the item appears in the intended chests and never elsewhere), advancements on one custom trigger with named events, recipes, jukebox songs and painting variants (`guide api`), structure loot tables. Keep them data so a pack can retune them.

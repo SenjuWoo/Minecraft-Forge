@@ -18,6 +18,8 @@ A load function that prints a chat line, the `minecraft:load` function tag, and 
 
 Recipes, tags, loot tables, advancements, functions and most worldgen are data: try a data pack (or KubeJS in a pack that has it) before writing a mod.
 
+Check it before loading it: `packcheck PATH` (after `ai-tools spyglass --install` once) runs Spyglass over every command and JSON file against vanilla for the pack's version: misspelled commands, wrong argument types, unknown fields, wrong JSON shapes for that release and unknown vanilla IDs. Exit 1 on errors. It works on a mod project's resources too. Unknown IDs from other mods are warnings, and a static check is not a load: `/reload` in a world, or a server load, is the runtime proof.
+
 ## A resource pack with models the game cannot read
 
 Packs that support many releases sometimes ship models in a newer model format for blocks the older game only has through a mod (a backport, for example). The older game rejects the whole model file, logs `Unable to load model`, and the block renders purple and black. Seen on 1.21.1 with a pack that targets everything up to 26.x: Euler `x`/`y`/`z` element rotations, angles of 67.5, 90 or 180 degrees, `shade_direction_override`, `light_emission` and texture objects (`{"sprite": ...}`).

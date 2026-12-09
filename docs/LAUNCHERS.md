@@ -41,6 +41,10 @@ Two launcher behaviours that bite automated pack work (seen on ATLauncher, 2026-
 - The launcher rewrites `instance.json` from memory, so it can re-enable a mod you disabled on disk and can overwrite edits made while it runs. Close it before editing an instance; its own `disabledmods/` folder plus `"disabled": true` in `instance.json` is the supported way to turn a mod off.
 - A running game keeps its JARs locked (Windows); moving or deleting `mods/` then fails halfway. Wait for the process to exit, and verify the mod set by hash afterwards.
 
+### A published mod (WorldEdit and others)
+
+`mod-add SLUG --instance INSTANCE` plans the newest Modrinth release for the instance's loader and Minecraft version (`--version` for another, `--allow-prerelease` for betas): the file is refused unless its sha512 matches Modrinth's record, required dependencies the instance lacks are named, and JARs with the same mod id are listed as replaced. `--apply` (on the user's request) moves those into `mcforge-backups/<time>`, copies the new JAR, records it in the deploy ledger and refuses while the game runs. `--mods-dir DIR --minecraft V --loader L` targets any mods folder, such as a dev run's `runs/client/mods` for building test arenas with WorldEdit. Run `preflight` afterwards.
+
 ## Preflight (a pack that crashes, or a mod set about to change)
 
 ```powershell

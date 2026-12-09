@@ -68,7 +68,7 @@ The [CurseForge API](https://docs.curseforge.com/rest-api/) uses an `x-api-key` 
 
 Use an existing image editor for final textures, Blockbench for an appropriate model workflow, Blender for assets that need it, or an audio tool for sound. Resolve the installed tool and exact export format when that task arises. Do not preload editor bridges, cloud APIs or asset-generation services for ordinary Java work. A tool being available does not require using it.
 
-No Minecraft MCP server is registered by the toolkit, and the CLI supplies the current workflows without standing schemas or a background process. Three pinned servers are available *on demand* for the work the CLI cannot do (editing a model interactively, driving the Blockbench editor, looking sources up across versions); `ai-tools` provisions them, an AI client registers them:
+No Minecraft MCP server is registered by the toolkit, and the CLI supplies the current workflows without standing schemas or a background process. Four pinned servers (three MCP, one language server) are available *on demand* for the work the CLI cannot do (editing a model interactively, driving the Blockbench editor, looking sources up across versions); `ai-tools` provisions them, an AI client registers them:
 
 | Tool | Pinned upstream | Role |
 |---|---|---|
@@ -79,7 +79,7 @@ No Minecraft MCP server is registered by the toolkit, and the CLI supplies the c
 ```text
 ai-tools                                  status of every pin (installed? current? server command? Blockbench app?)
 ai-tools blockbench-headless --install    provision one tool
-ai-tools --install                        provision all three
+ai-tools --install                        provision all four
 ```
 
 `--install` is the one network operation, like `setup-java`: it clones the pinned commit (never a moving branch) into the per-user ai-tools root (`%LOCALAPPDATA%\Minecraft-Tools\ai-tools`, `~/.local/share/minecraft-forge/ai-tools`, or `MCFORGE_AI_TOOLS_ROOT`), installs/builds it there with npm, probes it over MCP stdio (`initialize` + `tools/list`), and records provenance beside it. It needs git, Node and npm once; running the server afterwards needs only Node. `blockbench-live` is a release install instead: its two files are downloaded from the pinned GitHub release and refused unless their sha256 matches, then three live steps follow. (1) Blockbench: an installed copy (per-user, Program Files, `MCFORGE_BLOCKBENCH_EXE`) is used; on Windows an absent one is installed per user from the official 5.2.4 installer, digest-checked, silently, no admin. (2) The bridge plugin is registered the way File > Plugins > Load Plugin from File does it, through Blockbench's devtools port on a fresh start, and the GeckoLib format plugin is installed from the plugin store; Blockbench is then closed normally so it writes its plugin list. (3) A live probe calls the bridge's `get_status` with `BB_HEADLESS=1` and requires `connected: true` and the pinned plugin version, then closes the Blockbench it started. Close Blockbench before installing; Node 22+ is needed for the registration step. An existing folder is refused unless `--force` moves it aside. The GPL-3.0 Blockbench server is **not** redistributed in this toolkit's package; the pin and its licence are recorded in THIRD-PARTY.md.
@@ -93,6 +93,37 @@ Rules of use:
 - `blockbench-live` takes absolute paths (`get_status` returns home/desktop/temp). Write into the project folder, then run the CLI gates on the files.
 - The CLI stays the evidence path: `preview`, `model-check`, `bbmodel` import, `pipeline` generators and `verify` read the same files the MCP writes, so an MCP-made model still passes through the project's own gates before it ships.
 - A modified or older provision shows as installed but not `pin_current`; reinstall with `--force` to move to the pin. Recheck a pin when upstream releases (the modding server is pinned at an RC).
+
+### Spyglass: pack validation (`packcheck`)
+
+`ai-tools spyglass --install` provisions [Spyglass](https://github.com/SpyglassMC/Spyglass) (`@spyglassmc/language-server` 0.4.74 and its packages, MIT) from npm into the same per-user root, at exact versions, and probes it on a two-file pack with known faults. It is a language server, not an MCP server: `ai-tools` lists its stdio command (`--stdio`) for an editor and no `mcp_config`.
+
+```text
+packcheck PATH [--minecraft V]
+```
+
+`PATH` is a pack folder (version from `pack.mcmeta` or `--minecraft`) or a mod project (`src/main/resources` and `src/generated/resources`, version from `mcforge-project.json`). Spyglass parses every `.mcfunction` command and checks every pack JSON (recipes, loot tables, advancements, tags, worldgen, models, blockstates, ...) against the vanilla registries and mcdoc schemas of that version. Output: `problems` (errors; exit 1), `warnings` (an unknown ID is usually another mod's, which Spyglass cannot see), `own_namespace_refs` (references to the project's own namespace, registered in Java). Vanilla data for a version is fetched once from Spyglass's API and cached per user; later runs work offline (about 8 s for a small mod). It is a static check: load the pack in a server or client for the runtime claim.
+
+### WorldEdit and other published mods in a pack (`mod-add`)
+
+```text
+mod-add SLUG --instance INSTANCE              plan: the newest Modrinth release for the instance's loader and version
+mod-add SLUG --instance INSTANCE --apply      write it (needs the user's request)
+mod-add SLUG --mods-dir DIR --minecraft V --loader L [--apply]   any mods folder (a dev run, a server)
+```
+
+The file is refused unless its sha512 matches Modrinth's record. The plan names the version, licence, required dependencies the target lacks (apply refuses them unless `--allow-mismatch`), and the JARs it replaces (same mod id; moved to `mcforge-backups/<time>`). A running game blocks the write; the deploy ledger records it. Run `preflight` on the target afterwards. WorldEdit (`worldedit`, GPL-3.0, EngineHub) is the in-game world editor for builds, structures and test arenas; its `worldedit-mod` JAR carries Fabric and NeoForge code side by side, which `links`/`preflight` count as another loader's platform code, not as a launch failure.
+
+### WorldPainter: worlds from heightmaps (`worldpainter`)
+
+[WorldPainter](https://www.worldpainter.net/) (pepsoft.org, GPL-3.0) is a desktop map editor; its installer adds `worldpainter` and the headless scripting host `wpscript`. `doctor` reports both (`optional_tools.worldpainter`, `.wpscript`; per-user `%LOCALAPPDATA%\Programs\WorldPainter`, Program Files, or `MCFORGE_WORLDPAINTER_HOME`). It is not installed by the toolkit: on Windows the official installer runs silently per user with `-q -dir "%LOCALAPPDATA%\Programs\WorldPainter"`.
+
+```text
+worldpainter HEIGHTMAP.png --out DIR --minecraft 1.21.1 [--name N] [--scale 100] [--levels-in 0 255] [--levels-out 0 255]
+worldpainter HEIGHTMAP.png --instance INSTANCE --name N [--apply]    a new world in the instance's saves
+```
+
+The command writes a wpscript, sets WorldPainter's map format from the game version (WorldPainter otherwise writes the newest format, which an older game cannot open; 1.21.1 gets the 1.20.5+ Anvil format and upgrades it on load), runs it with no window and reports the exported `level.dat` DataVersion. Worlds are never overwritten. Painting, layers, custom biomes, brushes and populating terrain stay in the WorldPainter app: open the exported world there, or script further with wpscript's JavaScript API.
 
 ## Tool failure
 

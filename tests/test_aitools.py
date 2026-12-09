@@ -35,8 +35,13 @@ class AiToolsTests(unittest.TestCase):
     def test_pins_are_complete_and_external(self):
         for tool_id, spec in aitools.TOOLS.items():
             with self.subTest(tool=tool_id):
-                self.assertEqual(len(spec["commit"]), 40)
-                self.assertTrue(all(c in "0123456789abcdef" for c in spec["commit"]))
+                if spec.get("kind") == "npm":
+                    # npm pins: exact versions, and the provenance key names them
+                    self.assertTrue(all(v.count(".") == 2 and v[0].isdigit() for v in spec["packages"].values()))
+                    self.assertEqual(spec["commit"], "npm:" + ",".join(f"{k}@{v}" for k, v in spec["packages"].items()))
+                else:
+                    self.assertEqual(len(spec["commit"]), 40)
+                    self.assertTrue(all(c in "0123456789abcdef" for c in spec["commit"]))
                 self.assertTrue(spec["upstream"].startswith("https://github.com/"))
                 self.assertTrue(spec["license"])
                 self.assertTrue(spec["entry"].endswith((".mjs", ".js")))
@@ -46,7 +51,7 @@ class AiToolsTests(unittest.TestCase):
                     for name, sha in spec["assets"].items():
                         self.assertEqual(len(sha), 64, name)
                         self.assertTrue(all(c in "0123456789abcdef" for c in sha), name)
-                else:
+                elif spec.get("kind") != "npm":
                     self.assertTrue(spec["build"])
         self.assertEqual(len(aitools.BLOCKBENCH_APP["windows_sha256"]), 64)
         self.assertTrue(aitools.BLOCKBENCH_APP["windows_installer"].startswith("https://github.com/JannisX11/blockbench/releases/download/"))
@@ -54,12 +59,17 @@ class AiToolsTests(unittest.TestCase):
     def test_status_without_installs_names_the_server_commands(self):
         result = aitools.status()
         self.assertEqual({row["id"] for row in result["tools"]},
-                         {"blockbench-headless", "blockbench-live", "minecraft-modding"})
+                         {"blockbench-headless", "blockbench-live", "minecraft-modding", "spyglass"})
         for row in result["tools"]:
             with self.subTest(tool=row["id"]):
                 self.assertFalse(row["installed"])
                 self.assertFalse(row["pin_current"])
-                self.assertIsNotNone(row["mcp_config"][row["server"]["name"]])
+                if row["protocol"] == "lsp":
+                    # a language server, not an MCP server: no MCP config, stdio args for editors
+                    self.assertIsNone(row["mcp_config"])
+                    self.assertEqual(row["server"]["args"][-1], "--stdio")
+                else:
+                    self.assertIsNotNone(row["mcp_config"][row["server"]["name"]])
                 self.assertIn("ai-tools " + row["id"] + " --install", row["install"])
         bb = next(r for r in result["tools"] if r["id"] == "blockbench-headless")
         self.assertEqual(bb["server"]["args"][-2:], ["--root", "{project}"])

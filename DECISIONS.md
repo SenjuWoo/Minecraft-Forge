@@ -1,5 +1,13 @@
 # Decisions
 
+## 1.14.0
+
+- Spyglass is driven through its core `Service` API, not its language server: the server published no diagnostics to a headless client even after its progress ended, while the core API returns every document's errors in one run. Its npm packages are installed at exact versions per user (MIT, but kept outside the package like the other servers so npm's tree never ships here). There is no Spyglass CLI on npm (`@spyglassmc/cli` does not exist; mcdoc-cli checks mcdoc only).
+- `packcheck` sorts warnings by namespace: Spyglass knows vanilla only, so a mod project's own IDs (registered in Java) and other mods' IDs would otherwise drown real errors.
+- WorldEdit goes into packs through a general `mod-add` (Modrinth, sha512) instead of a WorldEdit-specific step, and not into the library catalog: it is a runtime tool for a pack or a dev run (`--mods-dir runs/client/mods`), not a compile dependency.
+- WorldEdit's single JAR for Fabric and NeoForge exposed a false blocking row in `links`: its Fabric classes extend Fabric API types nested for Fabric only. Platform code of the other loader inside a JAR that carries both metadata files is unresolved, not blocking; confirmed by a client launch of a 113-mod NeoForge 1.21.1 pack (WorldEdit 7.3.8 loaded, main menu reached).
+- WorldPainter is used, not provisioned: a GUI map editor with a Java runtime of its own, GPL-3.0, an install4j installer. `worldpainter` wraps its headless `wpscript` for the one step agents need (heightmap to world in the right map format); painting stays in the app. It sets the platform from the game version because the default writes the newest format (DataVersion 4786 here) that a 1.21.1 game cannot open.
+
 ## 1.13.0
 
 - The live Blockbench bridge is adopted, reversing 1.11.0's "needs the app": the app is now installed and wired by `ai-tools` itself, and the bridge starts it hidden on demand, so no person has to open anything. Headless file editing stays the default route; the live bridge is for what needs the editor (painting, screenshots, reference matching, meshes, Blockbench's codecs).

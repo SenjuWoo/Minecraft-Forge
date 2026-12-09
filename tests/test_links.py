@@ -408,6 +408,23 @@ class NestedLoadability(unittest.TestCase):
         # The same JAR under Fabric: its `jars` list loads the library.
         self.assertEqual(check_mods_dir(self.mods, loader="fabric")["problems"], [])
 
+    def test_multi_loader_jar_other_platform_classes_do_not_block(self):
+        # WorldEdit's worldedit-mod JAR: Fabric and NeoForge platform code side by side, Fabric API nested for Fabric
+        # only. NeoForge never loads the Fabric side, so its missing Fabric supertypes are not a launch failure.
+        api = self.jar("fabric-api.jar", [ClassFile("net/fabricmc/fabric/api/event/Tick")], folder=self.root).read_bytes()
+        fabric = json.dumps({"schemaVersion": 1, "id": "multi", "version": "1", "jars": [{"file": "META-INF/jars/fabric-api.jar"}]})
+        self.jar("multi.jar", [ClassFile("com/example/multi/fabric/Cache", "java/lang/Object", ("net/fabricmc/fabric/api/event/Tick",))],
+                 {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("multi"), "fabric.mod.json": fabric,
+                  "META-INF/jars/fabric-api.jar": api})
+        result = check_mods_dir(self.mods, loader="neoforge")
+        self.assertEqual(result["problems"], [])
+        self.assertEqual(result["unresolved_reasons"].get("another loader's platform code in a multi-loader jar"), 1)
+        # A single-loader JAR extending the same unloaded type still blocks.
+        self.jar("other.jar", [ClassFile("com/example/other/Hook", "java/lang/Object", ("net/fabricmc/fabric/api/event/Tick",))],
+                 {"META-INF/neoforge.mods.toml": NEOFORGE_TOML.format("other")})
+        kinds = [(row["kind"], row["from_jar"]) for row in check_mods_dir(self.mods, loader="neoforge")["problems"]]
+        self.assertEqual(kinds, [("class-not-loaded", "other.jar")])
+
     def test_fabric_and_quilt_load_only_their_listed_jars(self):
         self.jar("carrier.jar", [], {"fabric.mod.json": json.dumps({"schemaVersion": 1, "id": "carrier", "version": "1"}),
                                      "META-INF/jars/lib.jar": self.lib_bytes()})

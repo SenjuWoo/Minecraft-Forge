@@ -8,12 +8,16 @@ Downloaded Gradle distributions, NeoForge, Minecraft, Mojang mappings, Parchment
 
 Optional `setup-java` uses the [official Adoptium API](https://api.adoptium.net/) and official Temurin21 GitHub releases. It resolves an immutable release URL, verifies the published SHA-256 and retains that JDK's license/notices. Java is not included in the portable toolkit. Installed mods are inspected locally and never bundled by the toolkit package command.
 
-Optional `ai-tools` provisions three pinned MCP servers into the per-user ai-tools root (never into the toolkit package, which keeps their licences and supply chain separate):
+Optional `ai-tools` provisions three pinned MCP servers and one language server into the per-user ai-tools root (never into the toolkit package, which keeps their licences and supply chain separate):
 
 - Blockbench headless MCP: [jasonjgardner/blockbench-mcp-plugin](https://github.com/jasonjgardner/blockbench-mcp-plugin) at commit `97a8a80d3a37bf95c5e136d93d2c7da399fff753` (post-v1.10.1 main), GPL-3.0-or-later. Its own LICENSE is retained in the provisioned copy. Because the toolkit is MIT, this server is cloned at install time from the pinned commit and is not redistributed here.
 - Minecraft modding MCP: [adhi-jp/minecraft-modding-mcp](https://github.com/adhi-jp/minecraft-modding-mcp) at commit `072d099fbf0babe0f2a01e06fb12968e80ad58cc` (9.0.0-rc.3), MIT. Its LICENSE is retained in the provisioned copy.
 - Blockbench live MCP bridge: [RenasDemirbas/BlockBenchMCP](https://github.com/RenasDemirbas/BlockBenchMCP) release v1.11.2 (commit `820d0efc2d964e12a1bd8955a6b6834ab3f1410b`), GPL-3.0-only. The release's `mcp-server.js`, `blockbench_mcp.js`, `LICENSE` and `THIRD_PARTY_LICENSES.txt` are downloaded at install time and checked against sha256 pins in `mcforge/aitools.py`; nothing of it is redistributed here.
 - Blockbench desktop: [JannisX11/blockbench](https://github.com/JannisX11/blockbench) 5.2.4, GPL-3.0. Only when absent on Windows, `ai-tools blockbench-live --install` runs the official release installer (`Blockbench_x64_5.2.4.exe`, sha256-pinned) per user; the toolkit never ships it. Its GeckoLib format plugin comes from Blockbench's own plugin store.
+
+- Spyglass: [SpyglassMC/Spyglass](https://github.com/SpyglassMC/Spyglass) npm packages, `@spyglassmc/language-server` 0.4.74 (with `@spyglassmc/core`, `java-edition`, `mcdoc`, `locales`), MIT, installed by `ai-tools spyglass --install` from the npm registry at exact versions. `packcheck` drives its core API through a small MIT script the toolkit writes into that folder. Vanilla data Spyglass fetches (api.spyglassmc.com, derived from Mojang's game data) stays in its per-user cache.
+
+Not provisioned, only used when present: WorldEdit (EngineHub, GPL-3.0) is added to a pack by `mod-add worldedit` straight from Modrinth (sha512-checked; never copied into the toolkit), and WorldPainter (pepsoft.org, GPL-3.0) is found by `doctor` and driven by `worldpainter` through its own `wpscript`.
 
 The two git pins are built with npm in the provisioned folder only; their dependencies retain their own licences. `ai-tools` records the pin, upstream and licence beside each install (`MCFORGE-AI-TOOL.json`) and probes the server over MCP stdio after building.
 
