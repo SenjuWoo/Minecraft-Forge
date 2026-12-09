@@ -114,9 +114,12 @@ Its look sheet, rendered by the pipeline from the generated model and texture:
 | See a model without launching | `preview P FILE` (block model, `.bbmodel`, `.geo.json` posed and lit like the game, texture) | `guide content` |
 | Popular libraries (GeckoLib, Curios, Architectury, JEI, Cloth Config, ~70) | `libs`, `libs --add SLUG --project P` | `guide libraries` |
 | Resource, data and shader packs | `pack PATH --kind resource\|data\|shader` | `guide packs` |
+| Check a data pack or a mod's resources against vanilla (commands, recipe/loot/worldgen JSON) with Spyglass | `ai-tools spyglass --install`, then `packcheck PATH` | `guide packs` |
 | A resource pack's newer-format models in an older game | `packcompat PACK.zip --minecraft V --out DIR` (overlay pack placed above it) | `guide packs` |
 | Newer Minecraft content in an older pack | `plan "backport 26.3 content into a 1.21.1 neoforge pack"` | `guide backport` |
 | Match and deploy to a launcher instance | `instances`, `inventory`, `links`, `deploy` | `guide launchers` |
+| Add a published mod (WorldEdit, ...) to an instance from Modrinth, sha512-checked | `mod-add SLUG --instance PATH`, then `--apply` | `guide launchers` |
+| A world from a heightmap image (WorldPainter's headless scripting host) | `worldpainter MAP.png --out DIR --minecraft V` | `guide worldgen` |
 | Find why mobs freeze at high FPS (server tick lag, freezes, who blocks the server thread) | `lag --log LOG --profile FILE --dumps DIR --instance PATH` | `guide performance` |
 | Find broken references between installed mods after an update | `links --instance PATH` / `inventory --instance PATH --links` | `guide launchers` |
 | Find what stops a pack from launching (dependencies, mixin collisions, unloaded nested JARs, the last launch) | `preflight --instance PATH` / `preflight --mods-dir COPY` | `guide launchers` |
@@ -128,7 +131,7 @@ Generated art is original and procedural (standard-library PNG writer): no downl
 
 ## Commands
 
-`doctor` `targets` `instances` `inventory` `links` `preflight` `lag` `study` `packcompat` `jar` `init` `quickstart` `add` `asset` `bbmodel` `preview` `model-check` `voxel` `ground` `audio-check` `texture-check` `devshots` `devlog` `kit` `pipeline` `tests` `libs` `pack` `plan` `capabilities` `gradle` `verify` `deploy` `sources` `search` `updates` `setup-java` `install` `self-test` `guide`.
+`doctor` `targets` `instances` `inventory` `links` `preflight` `lag` `study` `packcompat` `jar` `init` `quickstart` `add` `asset` `bbmodel` `preview` `model-check` `voxel` `ground` `audio-check` `texture-check` `devshots` `devlog` `kit` `pipeline` `tests` `libs` `pack` `packcheck` `mod-add` `worldpainter` `ai-tools` `plan` `capabilities` `gradle` `verify` `deploy` `sources` `search` `updates` `setup-java` `install` `self-test` `guide`.
 
 `capabilities` prints all of them with every option as JSON. Every metadata command emits JSON and a stable exit code: 0 success, 1 the command ran and found problems (`doctor` not ready, `model-check` z-fighting, `audio-check` or `devlog` problems, `jar`/`inventory` errors, `links` broken references between mods or classes too new for the instance's Java), 2 the command could not run (one JSON `{"error": ...}` line on stderr). A wrong call answers with the right one: the usage error carries `usage`, `did_you_mean`, `choices` and a working `example`. A failed `verify` or `self-test` ends with a `failures` list (`check`, `file`, `cause`); `doctor` splits its `checks` by cause and gives each failure its `fix`. `--json` is accepted wherever JSON is printed. Gradle output goes to a log under `PROJECT/build/mcforge/logs/` with a bounded failure tail on stderr; progress lines appear on a terminal or with `MCFORGE_INFO=on`, never in a captured run.
 
@@ -154,7 +157,7 @@ Project targets are locked (game, loader, Java, Gradle distribution and checksum
 
 ## Scope and limits
 
-- **Never modifies** launcher instances, installed mods, configs, worlds or launcher settings, except `deploy --apply`, which copies one verified JAR and backs up what it replaces. No global Java, PATH or registry changes.
+- **Never modifies** launcher instances, installed mods, configs, worlds or launcher settings, except `deploy --apply` and `mod-add --apply`, which copy one verified JAR and back up what they replace, and `worldpainter --instance --apply`, which adds a new world to its saves (never over an existing one). No global Java, PATH or registry changes.
 - **Verified in CI:** Python 3.11/3.14 on Windows and Linux; all seven targets scaffold, build and boot a headless server; every content kind compiles and loads on the four kit targets; the portable package is rebuilt and exercised.
 - **Not claimed:** client rendering, multiplayer, save upgrades, arbitrary modpack compatibility or automatic crash repair. Shader packs are not compiled by the toolkit. Content Java for 26.x targets is not generated yet (assets and data are).
 

@@ -101,6 +101,32 @@ class ModAddTests(unittest.TestCase):
         result, _ = self.run_add([version("2.1-beta", self.payload, kind="beta")], allow_prerelease=True)
         self.assertEqual(result["version_type"], "beta")
 
+    def test_file_names_that_leave_the_mods_folder_are_refused(self):
+        for name in ("../escaped.jar", "..\\escaped.jar", "sub/x.jar", "C:x.jar", "x.zip", "..jar"):
+            with self.subTest(name=name):
+                bad = version("2.0", self.payload)
+                bad["files"][0]["filename"] = name
+                with self.assertRaisesRegex(ValueError, "file name|no JAR file"):
+                    self.run_add([bad], apply=True)
+        self.assertEqual(list(self.mods.parent.iterdir()), [self.mods])
+        self.assertEqual(list(self.mods.iterdir()), [])
+
+    def test_dependency_installed_under_another_mod_id_is_found_by_hash(self):
+        lib = jar_bytes("arch", "1.0")  # mod id differs from the Modrinth slug
+        (self.mods / "arch.jar").write_bytes(lib)
+        fake = FakeModrinth(self.payload, [version("2.0", self.payload, deps=("P1",))], {"P1": "arch-api"})
+        lookups = []
+
+        def answer(request, timeout=None):
+            if getattr(request, "full_url", "").endswith("/version_files"):
+                lookups.append(json.loads(request.data))
+                return io.BytesIO(json.dumps({hashlib.sha512(lib).hexdigest(): {"project_id": "P1"}}).encode())
+            return fake(request, timeout)
+        with patch("mcforge.modget.urllib.request.urlopen", answer):
+            result = modget.mod_add("edit", mods_dir=self.mods, minecraft="1.21.1", loader="neoforge")
+        self.assertEqual(result["dependencies"][0]["status"], "present")
+        self.assertEqual(lookups[0]["algorithm"], "sha512")
+
     def test_exactly_one_target(self):
         with self.assertRaisesRegex(ValueError, "exactly one target"):
             modget.mod_add("edit")
@@ -129,6 +155,15 @@ class PackcheckTests(unittest.TestCase):
         self.assertEqual((len(result["problems"]), len(result["warnings"]), len(result["own_namespace_refs"])), (1, 1, 1))
         self.assertEqual(result["status"], "problems")
         self.assertEqual(result["problems"][0]["root"].replace("\\", "/"), "src/main/resources")
+
+    def test_unknown_version_is_an_error_not_a_fallback(self):
+        done = type("Done", (), {"returncode": 0, "stderr": "",
+                                 "stdout": json.dumps({"ok": False, "unknown_version": "9.9", "known_releases": ["1.21.1"]})})()
+        with patch("mcforge.packcheck.script_path", return_value=self.root / "s.mjs"), \
+                patch("mcforge.packcheck.shutil.which", return_value="node"), \
+                patch("mcforge.packcheck.subprocess.run", return_value=done), \
+                self.assertRaisesRegex(ValueError, "does not know Minecraft 9.9"):
+            packcheck.run_spyglass([self.root], "9.9")
 
     def test_rejects_a_folder_that_is_neither(self):
         with self.assertRaisesRegex(ValueError, "neither a mod project"):
@@ -192,6 +227,18 @@ class PlanRoutes(unittest.TestCase):
     def test_building_a_mod_is_not_a_mod_add(self):
         _, routes = self.routes("make a new mod with a ruby sword and put it into my modpack")
         self.assertNotIn("add a published mod to a pack", routes)
+
+    def test_deploying_the_projects_own_jar_stays_deploy(self):
+        for text in ("deploy my mod to my instance", "deploy the mod into my instance", "install my mod into my instance"):
+            with self.subTest(text=text):
+                _, routes = self.routes(text)
+                self.assertIn("deploy to an instance", routes)
+
+    def test_crash_and_build_rules_are_unchanged(self):
+        _, routes = self.routes("make a mod with a boss mob, my game crashes when it spawns")
+        self.assertIn("character mob (GeckoLib)", routes)
+        _, routes = self.routes("add worldedit to my instance, it crashes when a boss spawns")
+        self.assertNotIn("character mob (GeckoLib)", routes)
 
     def test_heightmap_and_pack_validation_routes(self):
         result, routes = self.routes("turn this heightmap into a custom map with worldpainter")

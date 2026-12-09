@@ -41,11 +41,44 @@ def choose_version(versions: list[dict], allow_prerelease: bool = False) -> dict
     return ranked[0] if (ranked and allow_prerelease) else None
 
 
+def safe_filename(name: str) -> bool:
+    """A bare JAR file name: no folder parts, no drive, nothing that could leave the mods folder."""
+    return (bool(name) and name.endswith(".jar") and Path(name).name == name and name not in (".", "..")
+            and not any(mark in name for mark in ("/", "\\", ":", "..", "\x00")))
+
+
 def primary_file(version: dict) -> dict:
     files = [row for row in version.get("files") or [] if row.get("filename", "").endswith(".jar")]
     if not files:
         raise ValueError(f"Modrinth version {version.get('version_number')} has no JAR file")
-    return next((row for row in files if row.get("primary")), files[0])
+    chosen = next((row for row in files if row.get("primary")), files[0])
+    if not safe_filename(chosen["filename"]):
+        raise ValueError(f"refusing Modrinth file name {chosen['filename']!r}: not a bare .jar name")
+    return chosen
+
+
+def _sha512(path: Path) -> str:
+    digest = hashlib.sha512()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def installed_projects(mods: Path) -> set[str]:
+    """Modrinth project ids of the JARs in the folder, by file hash (one request); empty when the lookup fails."""
+    hashes = [_sha512(path) for path in sorted(mods.glob("*.jar"))]
+    if not hashes:
+        return set()
+    body = json.dumps({"hashes": hashes, "algorithm": "sha512"}).encode()
+    request = urllib.request.Request(f"{API}/version_files", data=body, method="POST",
+                                     headers={"User-Agent": USER_AGENT, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            found = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {row.get("project_id") for row in found.values() if isinstance(row, dict)} - {None}
 
 
 def _installed(mods: Path) -> dict:
@@ -102,12 +135,15 @@ def mod_add(slug: str, *, instance: Path | None = None, mods_dir: Path | None = 
     file = primary_file(chosen)
     installed = _installed(target["mods"])
     dependencies = []
-    for row in chosen.get("dependencies") or []:
-        if row.get("dependency_type") != "required" or not row.get("project_id"):
-            continue
+    required = [row for row in chosen.get("dependencies") or []
+                if row.get("dependency_type") == "required" and row.get("project_id")]
+    # Installed JARs are matched to Modrinth projects by file hash; a slug that equals a mod id is the fallback for
+    # JARs Modrinth does not know (other sites, local builds).
+    projects = installed_projects(target["mods"]) if required else set()
+    for row in required:
         dep = _get(f"{API}/project/{row['project_id']}")
         dep_slug = dep.get("slug", row["project_id"])
-        present = dep_slug in installed or dep_slug.replace("-", "_") in installed
+        present = (row["project_id"] in projects or dep_slug in installed or dep_slug.replace("-", "_") in installed)
         dependencies.append({"slug": dep_slug, "title": dep.get("title"), "status": "present" if present else "missing"})
     mismatch = [f"required dependency {row['slug']} is not in the target" for row in dependencies if row["status"] == "missing"]
     plan = {"mod": project.get("title", slug), "slug": slug, "license": (project.get("license") or {}).get("id"),

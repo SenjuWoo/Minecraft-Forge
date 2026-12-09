@@ -34,8 +34,9 @@ ROUTES = [
       "ai-tools spyglass --install  (once: pinned Spyglass from npm)"], "packs",
      ["Recipes, tags, loot and functions need no compiled mod; KubeJS covers pack-level scripting",
       "packcheck knows vanilla only: another mod's IDs are warnings, the project's own namespace is listed apart"]),
-    (("modrinth", "worldedit", "add mod to", "add a mod to", "add the mod to", "install a mod", "install mod", "to my instance",
-      "into my instance", "to my pack", "into my pack", "to my modpack", "into my modpack"), ADD_MOD,
+    # Words that name something published to fetch; "to my instance" alone is also how a project's own JAR is deployed.
+    (("modrinth", "worldedit", "published mod", "mod-add", "download a mod", "download mod", "add a mod to", "install a mod",
+      "install mod"), ADD_MOD,
      ["instances  (the pack's loader and Minecraft version)", "mod-add SLUG --instance INSTANCE  (plan: Modrinth release for that "
       "loader and version, sha512, required dependencies, what it replaces)", "mod-add SLUG --instance INSTANCE --apply",
       "preflight --instance INSTANCE"], "launchers",
@@ -204,12 +205,12 @@ def plan(request: str) -> dict:
                     for _, label, commands, guide, pitfalls in ROUTES if label == MISSING_MODELS]
     if BUILD_INTENT.search(text):
         matched = [route for route in matched if route["route"] not in (LAUNCH_FAILURE, ADD_MOD)]
-    if any(route["route"] == ADD_MOD for route in matched):
-        # a published mod goes in with mod-add; deploy is for a project's own JAR
-        matched = [route for route in matched if route["route"] != "deploy to an instance"]
     elif CRASH_WORDS.search(text):
         # "my pack crashes when a boss spawns" is a pack fix: no character-mob build route in front of the diagnosis.
         matched = [route for route in matched if route["route"] != CHARACTER_MOB]
+    if any(route["route"] == ADD_MOD for route in matched) and not re.search(r"\b(?:deploy|my (?:own )?mod)\b", text):
+        # a published mod goes in with mod-add; deploy is for a project's own JAR
+        matched = [route for route in matched if route["route"] != "deploy to an instance"]
     # Fixing an existing pack needs no new project: drop routes that only matched words like "block" or
     # "resource pack" (creating a pack) in the symptom.
     if any(route["route"] in PACK_FIXES for route in matched):

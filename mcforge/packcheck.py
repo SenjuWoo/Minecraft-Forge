@@ -27,6 +27,7 @@ import { getNodeJsExternals } from '@spyglassmc/core/lib/nodejs.js';
 import * as je from '@spyglassmc/java-edition';
 import * as mcdoc from '@spyglassmc/mcdoc';
 import * as locales from '@spyglassmc/locales';
+import { fetchMcmetaVersions } from '@spyglassmc/java-edition/lib/dependency/index.js';
 import envPaths from 'env-paths';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +38,15 @@ const cacheRoot = fileUtil.ensureEndingSlash(url.pathToFileURL(envPaths('spyglas
 const logs = [];
 const logger = { error: (...a) => logs.push(a.join(' ')), info: () => {}, log: () => {}, warn: () => {} };
 await locales.loadLocale('en');
+if (version) {
+  // Spyglass falls back to another version for an id it does not know; refuse instead of checking the wrong one.
+  const known = await fetchMcmetaVersions(getNodeJsExternals({ cacheRoot, logger }), logger);
+  if (known && !known.some(v => v.id === version)) {
+    console.log(JSON.stringify({ ok: false, unknown_version: version,
+      known_releases: known.filter(v => v.type === 'release').slice(0, 12).map(v => v.id) }));
+    process.exit(0);
+  }
+}
 const errors = new Map();
 const service = new core.Service({
   logger,
@@ -103,7 +113,11 @@ def run_spyglass(roots: list[Path], version: str | None, timeout: int = 900, fol
     lines = [line for line in (done.stdout or "").splitlines() if line.startswith("{")]
     if done.returncode != 0 or not lines:
         raise ValueError(f"Spyglass check failed (exit {done.returncode}): {(done.stderr or done.stdout)[-1500:]}")
-    return json.loads(lines[-1])
+    result = json.loads(lines[-1])
+    if result.get("unknown_version"):
+        raise ValueError(f"Spyglass does not know Minecraft {result['unknown_version']}; newest releases it knows: "
+                         + ", ".join(result.get("known_releases") or []))
+    return result
 
 
 def _owner_namespace(message: str, namespaces: set[str]) -> bool:
