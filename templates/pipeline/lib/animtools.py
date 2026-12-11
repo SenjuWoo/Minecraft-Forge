@@ -136,14 +136,18 @@ class Clip:
     fps: int = SAMPLE_FPS
     air: Callable[[float], float] | None = None   # root height (px) added after grounding: jumps and falls
     rest: Callable[[], Pose] | None = None        # ground once by this pose instead of per frame
+    keep: tuple = ()                    # bones whose channels are written even at rest (hold a bone still over the base loop)
 
 
 CLIPS: dict[str, Clip] = {}
 
 
-def clip(name, length, loop=True, ground="legs", events=None, group="base", fps=SAMPLE_FPS, air=None, rest=None):
+def clip(name, length, loop=True, ground="legs", events=None, group="base", fps=SAMPLE_FPS, air=None, rest=None, keep=()):
+    """Register a clip. keep: bones this clip claims even where it leaves them at rest; without it a channel whose
+    keys all sit at neutral is dropped, and the base loop under a one-shot keeps moving that bone (a prop levelled
+    against the rest pose then renders out of true)."""
     def deco(fn):
-        CLIPS[name] = Clip(name, length, fn, loop, ground, events or {}, group, fps, air, rest)
+        CLIPS[name] = Clip(name, length, fn, loop, ground, events or {}, group, fps, air, rest, tuple(keep))
         return fn
     return deco
 
@@ -248,7 +252,7 @@ def unwrap_euler(vals, rest=(0.0, 0.0, 0.0)):
 
 
 def to_json(c: Clip, times, frames, rests: dict | None = None):
-    bones = sorted({b for f in frames for b in f})
+    bones = sorted({b for f in frames for b in f} | set(c.keep))
     rests = rests or {}
     out = {}
     for b in bones:
@@ -258,7 +262,7 @@ def to_json(c: Clip, times, frames, rests: dict | None = None):
             if ci == 0:
                 vals = unwrap_euler(vals, rests.get(b, I3))
             neutral = ONE if ci == 2 else I3
-            if all(max(abs(v[k] - neutral[k]) for k in range(3)) < tol for v in vals):
+            if all(max(abs(v[k] - neutral[k]) for k in range(3)) < tol for v in vals) and (b not in c.keep or ci == 2):
                 continue
             kf = {}
             for i in _reduce(times, vals, tol):
@@ -300,9 +304,15 @@ def java_clips(clips) -> str:
     loops = [c.name.upper() for c in clips if c.loop is True]
     lines += ["", "    /** Clips that play once (trigger them on an action controller). */",
               f"    public static final List<String> ONE_SHOT = List.of({', '.join(one)});",
-              f"    public static final List<String> LOOPING = List.of({', '.join(loops)});", "",
+              f"    public static final List<String> LOOPING = List.of({', '.join(loops)});",
+              "    /** One-shot clips of the action group: what an action controller triggers (devshots clip bursts). */",
+              f"    public static final List<String> ACTIONS = List.of({', '.join(c.name.upper() for c in clips if c.loop is not True and c.group == 'action')});", "",
               "    public static final Map<String, Integer> LENGTH_TICKS = Map.ofEntries(",
-              ",\n".join(f"            Map.entry({c.name.upper()}, {c.name.upper()}_TICKS)" for c in clips) + ");", "}"]
+              ",\n".join(f"            Map.entry({c.name.upper()}, {c.name.upper()}_TICKS)" for c in clips) + ");", "",
+              "    /** Every event tick of each clip, ascending (devshots clip bursts shoot around them). */",
+              "    public static final Map<String, int[]> EVENT_TICKS = Map.ofEntries(",
+              ",\n".join(f"            Map.entry({c.name.upper()}, new int[] {{{', '.join(str(t) for t in sorted({int(round(x * 20)) for ts in c.events.values() for x in ts}))}}})"
+                         for c in clips) + ");", "}"]
     return "\n".join(lines) + "\n"
 
 
@@ -348,6 +358,53 @@ def contact_sheets(groups=None, frames_per_clip=6, yaw=30.0):
         print(f"sheet: {out} ({len(clips)} clips)")
 
 
+def _point(pose: Pose, bone: str, offset) -> "np.ndarray":
+    import numpy as np
+    m = model()
+    p = np.append(np.asarray(m.bones[bone]["pivot"], float) + np.asarray(offset, float), 1.0)
+    return (m.bone_matrix(as_tuples(pose), bone) @ p)[:3]
+
+
+def semantic_problems(clips) -> list[str]:
+    """Pose rules from mob/clips.py, checked on the posed rig (sign errors are the most common clip mistake and
+    contact sheets only show them to an eye that is looking):
+
+    REACH = {"attack": [("contact", "forearm_r", (0, -7, 0), "torso")]}: at that event the point (bone pivot +
+        offset, in the bone's frame) is ahead of (more -Z than) the other bone's pivot: a hand reaches forward.
+    JOINT_RANGES = {"forearm_l": (0, 150)}: the bone's X rotation offset stays in range in every sampled frame
+        (an elbow or knee bent the wrong way is outside it).
+    """
+    import mob.clips as MC
+    problems = []
+    for name, rules in getattr(MC, "REACH", {}).items():
+        c = clips.get(name)
+        if c is None:
+            problems.append(f"REACH names clip {name!r}, which does not exist")
+            continue
+        for event, bone, offset, ahead_of in rules:
+            for t in c.events.get(event, []):
+                pose = c.fn(t)
+                hand, body = _point(pose, bone, offset), _point(pose, ahead_of, (0, 0, 0))
+                if hand[2] > body[2] - 0.5:
+                    problems.append(f"{name} {event} at {t:.2f}s: {bone} is not ahead of {ahead_of} "
+                                    f"(z {hand[2]:.1f} vs {body[2]:.1f}; front is -Z): check the arm signs")
+    ranges = getattr(MC, "JOINT_RANGES", {})
+    if ranges:
+        for c in clips.values():
+            n = max(2, int(round(c.length * 20)) + 1)
+            for i in range(n):
+                pose = c.fn(c.length * i / (n - 1))
+                for bone, (lo, hi) in ranges.items():
+                    x = pose.get(bone, [I3])[0][0]
+                    if not lo - 1e-6 <= x <= hi + 1e-6:
+                        problems.append(f"{c.name}: {bone} X rotation {x:.1f} outside {lo}..{hi} (a joint bent the wrong way?)")
+                        break
+                else:
+                    continue
+                break
+    return problems
+
+
 def validate(args) -> int:
     clips = load_clips()
     anim = json.loads((paths.ANIM / f"{paths.MOB}.animation.json").read_text(encoding="utf-8"))
@@ -376,6 +433,7 @@ def validate(args) -> int:
             worst = max(abs(lowest(f, c.ground)) for f in frames)
             if worst > 0.05:
                 errs.append(f"{c.name}: grounding is off by {worst:.3f} px")
+    errs += semantic_problems(clips)
     for e in errs[:40]:
         print("ANIM ERROR:", e)
     print(f"anim validate: {len(anim['animations'])} clips, {len(errs)} error(s)")

@@ -124,13 +124,12 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
         super.tick();
         if (!level().isClientSide()) {
             fight.tick();   // here, not in customServerAiStep: the bar must still drop to zero while the mob is dying
+            // Attack timing also runs here: customServerAiStep never runs for a NoAI subject (Mob.isEffectiveAi), so a
+            // scripted devshots attack would freeze mid-clip; and a dying boss must not land a contact.
+            if (!isDeadOrDying()) {
+                machine.tick();
+            }
         }
-    }
-
-    @Override
-    protected void customServerAiStep() {
-        super.customServerAiStep();
-        machine.tick();
     }
 
     @Override

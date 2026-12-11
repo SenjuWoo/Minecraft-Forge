@@ -152,7 +152,7 @@ class PipelineLook(unittest.TestCase):
         (root / "mod").mkdir()
         cls.project = root / "mod" / "source"
         init_project(cls.project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        cls.pipe = Path(pipeline.add_pipeline(cls.project, "critter")["pipeline"])
+        cls.pipe = Path(pipeline.add_pipeline(cls.project, "critter", example=True)["pipeline"])
         cls.env = dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT), MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"]))
         cls.assets = cls.project / "src/main/resources/assets/probe"
 
@@ -176,8 +176,8 @@ class PipelineLook(unittest.TestCase):
 
     def restore_example(self):
         for name in ("model.py", "paint.py", "rig.py"):
-            (self.pipe / "mob" / name).write_bytes((TEMPLATE / "mob" / name).read_bytes())
-        (self.pipe / "palette.json").write_bytes((TEMPLATE / "palette.json").read_bytes())
+            (self.pipe / "mob" / name).write_bytes((TEMPLATE / "examples/wisp" / name).read_bytes())
+        (self.pipe / "palette.json").write_bytes((TEMPLATE / "examples/wisp/palette.json").read_bytes())
 
     def test_1_old_style_parts_build_byte_identical_output(self):
         from tests import pipeline_golden as G

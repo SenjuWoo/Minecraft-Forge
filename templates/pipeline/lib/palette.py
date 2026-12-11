@@ -6,6 +6,10 @@ hue, lights toward another. The default method measures anchors (circular-mean h
 tones, the 8th to 97th percentile of lightness) and spaces the steps evenly in lightness: k-means clusters of a
 painted reference gave muddy, unevenly spaced ramps. hsv_filter() keeps only the material's own pixels inside a
 generous box (no background, no neighbouring material).
+
+method="bands" takes the median colour of equal-luma bands between two percentiles instead: for cel-shaded
+references it reproduces the artist's own flat bands, including their shadow hue shift (a generic +shift turned
+warm pink shadows orange).
 """
 from __future__ import annotations
 
@@ -85,12 +89,30 @@ def ramp_from_anchors(px, steps=4, shadow_shift=0.035, light_shift=-0.025, lo_pc
     return out
 
 
+def ramp_from_bands(px, steps=4, lo_pct=6, hi_pct=97) -> list[str]:
+    """The median colour of `steps` equal-width luma bands between the lo_pct and hi_pct percentiles, dark to
+    light. A band with no pixels takes the mean of its neighbours."""
+    luma = px @ LUMA
+    lo, hi = np.percentile(luma, lo_pct), np.percentile(luma, hi_pct)
+    edges = np.linspace(lo, hi, steps + 1)
+    out: list = []
+    for i in range(steps):
+        sel = (luma >= edges[i]) & ((luma < edges[i + 1]) if i < steps - 1 else (luma <= edges[i + 1]))
+        out.append(np.median(px[sel], axis=0) if sel.sum() >= 3 else None)
+    for i, c in enumerate(out):
+        if c is None:
+            near = [x for x in (out[i - 1] if i else None, out[i + 1] if i + 1 < steps else None) if x is not None]
+            out[i] = np.mean(near, axis=0) if near else np.full(3, (edges[i] + edges[i + 1]) / 2)
+    return [to_hex(c) for c in out]
+
+
 def ramp_from_image(image_path, boxes, steps=4, shadow_shift=0.035, light_shift=-0.025, min_step=14, keep=None,
                     method="anchors", **anchor_options) -> list[str]:
     """A ramp of `steps` colours from pixel boxes (x0, y0, x1, y1) of a reference image.
 
     keep: optional function(pixels) -> pixels to drop neighbours and background inside the boxes (hsv_filter).
-    method: "anchors" (default, ramp_from_anchors) or "kmeans" (clusters sorted by luminance).
+    method: "anchors" (default, ramp_from_anchors), "bands" (ramp_from_bands: the art's own cel bands) or "kmeans"
+    (clusters sorted by luminance).
     """
     from PIL import Image
     im = np.asarray(Image.open(image_path).convert("RGB")).astype(float)
@@ -101,6 +123,8 @@ def ramp_from_image(image_path, boxes, steps=4, shadow_shift=0.035, light_shift=
         raise ValueError(f"only {len(px)} pixels pass the filter in {image_path}: widen the boxes or the filter")
     if method == "anchors":
         return ramp_from_anchors(px, steps, shadow_shift, light_shift, **anchor_options)
+    if method == "bands":
+        return ramp_from_bands(px, steps, **anchor_options)
     if len(px) > 60000:
         px = px[np.random.default_rng(1).choice(len(px), 60000, replace=False)]
     centres = kmeans(px, steps)

@@ -36,9 +36,12 @@ COMMANDS = {
     "cubes": "lib.texelcubes",
     "audio": "lib.audiotools",
     "bbimport": "lib.bbedit",
+    "stale": "lib.stale",
+    "sfx": "lib.sfxsynth",
+    "shots": "lib.shotsheet",
 }
 ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "sheets", "sprites", "sounds"]
-PROJECT_WIDE = {"plan", "release"}
+PROJECT_WIDE = {"plan", "release", "shots"}
 
 
 def _split_mobs(argv: list[str]) -> tuple[list[str], list[str] | None]:
@@ -107,10 +110,16 @@ def main(argv: list[str]) -> int:
     for name in targets:
         mod = importlib.import_module(commands[name])
         t0 = time.perf_counter()
-        rc = mod.run(args)
-        if rc == 0 and args.validate and hasattr(mod, "validate"):
-            rc = mod.validate(args)
+        if args.validate and getattr(mod, "READ_ONLY_VALIDATE", False):
+            rc = mod.validate(args)     # a check that must not rewrite its inputs (springs: spring_gains.json)
+        else:
+            rc = mod.run(args)
+            if rc == 0 and args.validate and hasattr(mod, "validate"):
+                rc = mod.validate(args)
         print(f"[{name}] exit={rc} in {time.perf_counter() - t0:.1f}s", flush=True)
         if rc:
             return rc
+        if name in all_order:
+            from . import stale
+            stale.record(name)          # `stale` lists generators whose inputs changed after this run
     return 0

@@ -4,10 +4,16 @@ Rerunnable generators for the model, textures, animations, sounds wiring and gen
 (scaffolded by `minecraft-forge pipeline`; the files are yours). Never hand-edit their output: change the generator
 and rerun. Nothing in this folder ships in the mod JAR.
 
+`mob/` starts as a blockout skeleton (a body and a head, placeholder clips, every convention in the docstrings), not a
+design: build the mob from the brief and the owner's references. `minecraft-forge pipeline ... --example` writes a
+complete worked creature instead, for reading how the API is used.
+
 ```
 python -I asset-pipeline/build_assets.py check
 python -I asset-pipeline/build_assets.py all --validate
 python -I asset-pipeline/build_assets.py <rig|model|texture|anim|sheets|sprites|sounds> [--validate]
+python -I asset-pipeline/build_assets.py stale     # which outputs predate a change to their inputs (exit 1 when any)
+python -I asset-pipeline/build_assets.py shots     # contact sheets of the last client run, one per scene
 ```
 
 Blockbench round trip: open `media/<mob>.bbmodel` in Blockbench (or through the blockbench-live MCP), review, paint,
@@ -29,9 +35,12 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `mob/sounds.py` events; OGG files in `assets/<mod>/sounds/<mob>/` | `sounds` | `sounds.json`, subtitles, `gen/<Mob>Sounds.java` |
 | `mob/world.py` structure templates, worldgen data, natural spawns (not part of `all`: opt in) | `world` | `data/<mod>/structure/*.nbt`, `worldgen/structure*`, biome and structure tags, biome modifier |
 | layer textures (`<mob>_glowmask.png`, overlays) | `cubes` (in `all`) | `gen/<Mob>Cubes.java`: the cubes each selective pass redraws (kit `CubePasses`) |
+| `mob/sfx.py` recipes from `lib/sfxsynth.py` | `sfx` | synthesised takes in `audio/export/sfx/` (then `audio export`) |
 | `audio/export/<voice\|sfx\|music>/` staged takes | `audio export [DIR]`, `audio --validate` | levelled mono OGGs in `assets/<mod>/sounds/<mob>/`; silent, clipping and copied variants fail |
 | `mob/commands.py` (optional) | your own commands | `COMMANDS` adds modules from `mob/`; `ALL_ORDER` puts them into `all` |
-| - | `springs [scene]` | `spring_gains.json` from the client trace (then `rig`) |
+| - | `springs [scene] [log=FILE ...]` | `spring_gains.json` from the client trace, mean of several logs (then `rig`); `--validate` only reads |
+| - | `shots [RUN]` | `<run>/sheets/<scene>.png` and a centre crop from the client run's screenshots |
+| - | `stale` | every generator whose inputs changed since it last ran |
 | `../docs/VALIDATION.md` | `release` | `../mod/<jar>`, `../mod/MANIFEST.json` from the verified receipt |
 | `../PLAN.md` | `plan status ID STATE "evidence"`, `plan reprove [check]` | the plan's Status and Evidence cells |
 
@@ -49,7 +58,8 @@ A second mob shares this `lib/`: `minecraft-forge pipeline PROJECT --mob NAME --
    before final art.
 4. Final shapes, then paint, then clips; `sheets` and `anim sheet` after every change, the client run per stage.
 5. Springs: trace, `springs`, `rig`, rebuild, repeat until `springs --validate` passes.
-6. Sounds last; `sounds --validate` runs the toolkit's `audio-check`.
+6. Sounds: `sfx`, `audio export`, then `sounds --validate` (runs the toolkit's `audio-check`); replace takes later.
+7. After a palette or material change run `stale`; one round per change is `all --validate` plus one client run and `shots`.
 
 ## Oriented parts
 

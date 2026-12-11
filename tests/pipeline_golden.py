@@ -7,7 +7,8 @@ the oriented-part or paint-helper API must keep producing the same geometry, fac
 HASHES = {
     "geo": "a6a32c7d1dbad59c6d8542f8ac29964fe05d1284f1db4ed23f03e16c93adcc89",
     "faces": "6a8d1510ab6e935538905d5fed859f60a2e7fc9d7bf6243d7c2f36aba0b27ac2",
-    "texture_rgba": "0c28050c07196b7aee2a57913a547a8d94cd8fa57d9a1469315ef0c63be04da4",
+    # 1.15.0: AO samples the smooth surface and specular highlights break into chips (geometry and UVs unchanged)
+    "texture_rgba": "215242a9b959f2772023735fb8572cbb89826cd7cfe3667a16fb68faf9a37c09",
     "glowmask_rgba": "1a71cf9aaa882b65eab6d2ecf69dad7d66e633ac18e3e170c7a79338a09abe3a",
 }
 

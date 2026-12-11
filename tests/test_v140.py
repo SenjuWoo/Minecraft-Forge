@@ -373,7 +373,7 @@ class Pipeline(Temp):
         (self.root / "mod").mkdir()
         project = self.root / "mod" / "source"
         init_project(project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        return project, pipeline.add_pipeline(project, "cave_stalker")
+        return project, pipeline.add_pipeline(project, "cave_stalker", example=True)
 
     def test_scaffold_layout_ownership_and_refresh(self):
         project, result = self.scaffold()

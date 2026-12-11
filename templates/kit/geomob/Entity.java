@@ -82,9 +82,22 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity {
         return true;
     }
 
+    /**
+     * Action timers tick here on the server, not in customServerAiStep: that never runs for a NoAI subject
+     * (Mob.isEffectiveAi), so a devshots burst on a statue would never reach the contact tick or end the action.
+     * A dying mob ends its action: no hit, heal or effect may land during the death clip.
+     */
     @Override
-    protected void customServerAiStep() {
-        super.customServerAiStep();
+    public void tick() {
+        super.tick();
+        if (level().isClientSide()) {
+            return;
+        }
+        if (isDeadOrDying()) {
+            attackTick = -1;
+            attackTarget = null;
+            return;
+        }
         if (attackTick >= 0) {
             if (attackTick == @PASCAL@Clips.ATTACK_CONTACT[0] && attackTarget instanceof LivingEntity living && living.isAlive()
                     && isWithinMeleeAttackRange(living)) {

@@ -8,7 +8,8 @@ Related guides: `entities` (conventions and rendering), `api` (verified signatur
 
 ```text
 minecraft-forge instances                                         # match the pack: Minecraft, loader, GeckoLib build
-minecraft-forge quickstart <Mod>/source --mod-id ID --package PKG --name "Name" --no-examples
+minecraft-forge quickstart <Mod>/source --mod-id ID --package PKG --name "Name" --no-examples --no-git \
+    --description "One line for the mod list" --author "Owner"     # git init at <Mod> once asset-pipeline/ exists
 minecraft-forge libs --add geckolib --project <Mod>/source --version <the pack's version>
 minecraft-forge pipeline <Mod>/source --mob NAME                  # <Mod>/asset-pipeline: generators for every asset
 python -I <Mod>/asset-pipeline/build_assets.py all --validate     # geo, textures, cube lists, animations, gen/ Java constants
@@ -18,11 +19,14 @@ minecraft-forge kit <Mod>/source geomob --mob NAME                # entity, mode
 minecraft-forge kit <Mod>/source boss --mob NAME                  # optional: boss bar, phases, attack table, shake, music
 minecraft-forge texture-check <Mod>/source                        # glow masks: base, size, a lit texel
 minecraft-forge devshots <Mod>/source --subject ID:NAME           # scripted client screenshot run
-minecraft-forge verify <Mod>/source --client                      # compile, package, server load, client run
+minecraft-forge verify <Mod>/source --client                      # compile, package, server load, GameTests, client run
 minecraft-forge devlog <Mod>/source                               # gate the client log (errors, sounds, traces)
+python -I <Mod>/asset-pipeline/build_assets.py shots              # one contact sheet per scene of that run
 ```
 
-That is a rendering, animated, sprung example mob in a real client within minutes. The work is then replacing the example in `asset-pipeline/mob/` with the design and growing the entity class.
+That is a rendering, animated blockout in a real client within minutes. `pipeline` writes a blockout skeleton into `asset-pipeline/mob/` (a body and a head, placeholder clips, every rule in the docstrings) and no finished design: a worked creature in the files a builder edits anchors the new mob to its body plan, part names and palette. Build the design from the brief and the owner's references; `pipeline ... --example` writes a complete worked creature to read for API usage.
+
+`quickstart` commits into its own repository unless `--no-git` is given; a mob project's real tree is `<Mod>/` (source, asset-pipeline, media, docs), so start with `--no-git` and run `git init` at `<Mod>/`.
 
 Extend the pipeline from `mob/`, never by editing `lib/` (which `pipeline --force` refreshes): a project command
 (block art from the prop's own shape, overlay textures, a palette measured from the reference) is a module in `mob/`
@@ -81,12 +85,15 @@ Risk first, art last. Each line is a stage with its own proof.
 1. **Brief to checklist.** Write `mob/look.py` CHECKLIST from the brief in the owner's words: one row per requested feature, mapped to the view that shows it. Write the behaviour list the same way as planned GameTests. A feature without a row gets forgotten.
 2. **Facts.** Read `guide api`; spot-check the rows the design depends on against the pinned sources. Record surprises in the project, not in memory.
 3. **Rig and blockout.** Bones, pivots, procedural bones and swap groups in `mob/rig.py`; flat-material shapes in `mob/model.py`. `all --validate`, then the client `turntable` and `uv` scenes: orientation, scale against the hitbox, and the per-face UV proof, once.
+   Right after the first paint, run the client from the side and three-quarter views too: a draped part that looked right in the front sheet showed its fault only in the client side view.
 4. **The riskiest mechanic.** Whatever the mob is defined by (a chain, a transformation, a ranged attack, a carried prop, a two-entity interaction): one working slice in a real client, measured with traces, before final art. If it fails twice, switch to the planned fallback.
-5. **Final geometry**, then **paint**, then **clips**: `sheets` and `anim sheet` after every change (seconds), the client run per stage (minutes). Review in Blockbench (`media/<mob>.bbmodel`, blockbench-live screenshots from every side) and finish by hand-painting there, then `bbimport` (see "Scripts build, Blockbench reviews and paints").
+5. **Final geometry**, then **paint**, then **clips**: `sheets` and `anim sheet` after every change (seconds), the client run per stage (minutes). Probe the arm signs once before writing many clips (the pose rules in `mob/clips.py` REACH and JOINT_RANGES catch a hand behind the body or an elbow bent backward), then a clips scene (`s.clips(...)`, below). Review in Blockbench (`media/<mob>.bbmodel`, blockbench-live screenshots from every side) and finish by hand-painting there, then `bbimport` (see "Scripts build, Blockbench reviews and paints").
 6. **Behaviour** as server-side state machines timed by ticks, each with GameTests: goals, targeting, taming or trading, spawn rules, drops.
 7. **Secondary motion**: springs traced and tuned (`build_assets.py springs`).
-8. **Sounds** last, when the events they belong to exist.
+8. **Sounds** when the events they belong to exist: `build_assets.py sfx` synthesises a complete set first (no GPU, no network), so `audio-check` is green from day one; generated or recorded takes replace single events later (`guide audio`).
 9. **Release**: full scene run, `devlog` gate, `VALIDATION.md` with an honest untested list, `build_assets.py release`, then `deploy` only on the owner's request.
+
+Gates at every milestone, not only at the end: a render-layer change broke a hand-off trace and nobody saw it until the final proof. After every client-visible task run its client scene and `devlog`; before a behaviour milestone closes, `verify PROJECT --repeat 20` (it stops at the first failing run) catches GameTest timing flakes that show in one run of seven. One `verify --client --scenes ...` is the milestone gate: it also compiles, packages, loads the server and runs the GameTests, so a plain `verify` before it pays the build twice. After editing the palette or a material, `build_assets.py stale` lists every generator that ran before the change (a sprite left on the old palette passed every validator).
 
 ## Modelling
 
@@ -112,7 +119,7 @@ Risk first, art last. Each line is a stage with its own proof.
   `mob/model.py`: they are built in the bone's unrotated frame, so they stay out of ambient occlusion and the body
   union, and GeckoLib turns them at load time. Voxelising a tilted shape in the model frame gives stair-stepped
   edges instead.
-- A body type is a mapping of regions, not a uniform scale. A shortstack built by scaling a normal body down reads as
+- A body type is a mapping of regions, not a uniform scale. A short, stocky build made by scaling a normal body down reads as
   a small normal person; shortening the legs breaks every contact solved on them. What held: keep the lower body
   and the pivots the solved clips depend on, scale the torso (about 0.65), arms (0.75) and chest (0.85) down and
   the head up (1.35), and choose the height with the renderer scale (`16 / px per block`). Keep the mapping in one
@@ -125,7 +132,7 @@ Risk first, art last. Each line is a stage with its own proof.
 
 ## Texture
 
-- Lock the palette first (`palette.json`, 3-5 hard steps per ramp, shadows shifted in hue). `lib/palette.py` `ramp_from_image(ref, boxes, keep=hsv_filter(...))` measures a ramp per material from a reference: generous boxes plus a hue, saturation and value filter so background and neighbours drop out, then anchors (circular-mean hue, median mid-tone saturation, 8th-97th percentile lightness) spaced evenly; k-means gave muddy ramps. Colours the reference does not contain at measurable size (nails, sheer stockings over skin, glints) are derived from measured ramps by mixing, so paint never leaves the palette.
+- Lock the palette first (`palette.json`, 3-5 hard steps per ramp, shadows shifted in hue). For a cel-shaded reference use `ramp_from_image(..., method="bands")`: the median colour of equal-luma bands reproduces the artist's own flat bands and their shadow hue shift (a generic shift turned warm pink shadows orange). `lib/palette.py` `ramp_from_image(ref, boxes, keep=hsv_filter(...))` measures a ramp per material from a reference: generous boxes plus a hue, saturation and value filter so background and neighbours drop out, then anchors (circular-mean hue, median mid-tone saturation, 8th-97th percentile lightness) spaced evenly; k-means gave muddy ramps. Colours the reference does not contain at measurable size (nails, thin translucent layers over a base, glints) are derived from measured ramps by mixing, so paint never leaves the palette.
 - Review the back and underside: the game shows them mostly in the two darkest bands. Skin whose shadows kept the lit saturation read salmon-red there; lowering shadow saturation (factor about 0.8) brought back the reference's muted tan.
 - Paint in 3D: every texel knows its rest position and the smooth normal of its shape (`mob/paint.py`). Markings are conditions on position, so they land correctly on every face of every cube and survive remodelling.
 - Detail lives in paint, not cubes: trims and panel lines (`ctx.bands`), scales, plates and cracks (`ctx.cells`),
@@ -140,7 +147,8 @@ Risk first, art last. Each line is a stage with its own proof.
   subset of bones or a tone variant with replaced ramps, and `paint_layer(geo, fn)` builds overlays or labPBR maps on the
   same UVs. Mob-specific checks go into `validate_extra()` in `mob/model.py` or `mob/paint.py`; extra textures into
   `extra_textures()` in `mob/paint.py`.
-- Hard light bands, no gradients, no anti-aliasing, no dithering; one-texel specular chips on glossy materials; ambient occlusion from the body union darkens folds and undersides.
+- Hard light bands, no gradients, no anti-aliasing, no dithering; one-texel specular chips on glossy materials (`ctx.specular(gloss)` breaks the highlight into chips by default; `chips=None` keeps a hard edge for plates and metal), pair a glossy skin with a ramp whose top step is not near white; ambient occlusion from the body union darkens folds and undersides, sampled from the smooth surface so voxel terraces do not stripe large forms.
+- Cloth and armour over a round form (an apron over a belly, a breastplate, tassets): `surface_plates(name, bone, mat, shape, bands, half_width, cols)` in `lib/modeltools.py` drapes one plate per cell on the offset surface, merges rows that lie in one plane and staggers hems so no two plates share a face plane. Flat tilted slabs read as stacked boxes in game even when the front sheet looks fine.
 - Parts that bend at runtime (chain segments, anything a solver poses) must be shaded from normals around their own axis only: a baked top light bands at every joint when the part rotates.
 - Glow: return a glow layer from the material; the painter writes `<name>_glowmask.png` only when something glows and copies the glow colour into the base texture at those texels, because GeckoLib 4.9.3 takes a glowing texel's colour from the base texture and only its alpha from the mask (a colour kept only in the mask renders as the dark base texel). Night screenshots are the proof.
 - Glow and overlays (wet, flush, dirt) are drawn by passes that redraw only the cubes carrying their texels: the `cubes` step writes `gen/<Mob>Cubes.java` for every layer texture, and the kit's `CubePasses` (`GlowLayer`, `redraw`) uses it with the geomob renderer's cube filter. Measured: glow 1.55 -> 1.03 ms per instance, three overlays 3.45 -> 1.17 ms. Paint overlays on the body's own UVs (same size as the base texture) and fade them on level game time, never `tickCount` (it differs between client and server).
@@ -156,12 +164,14 @@ Risk first, art last. Each line is a stage with its own proof.
 - A clip built around a fixed contact (a seat, a mount, a held partner or prop) is grounded once by its rest pose so the contact cannot drift; export the anchor points the entity code needs as constants alongside the clip ticks.
 - Something that changes hands between the world and the rig (a block the mob uproots, rides or picks up) is one definition: the same shape and paint function build the block model, its texture and the prop bone, the mob faces a cardinal direction, and the hand-off is a visibility flip of identical pixels on one tick (the server removes the block while the prop appears). World-lock the prop bone in the model for the sequence (cancel root motion and the render lift) or easing out of idle moves it.
 - Events carry timing: `events={"contact": [0.3]}` becomes a tick constant for the server and a timeline instruction for the client.
+- A channel whose keys all sit at rest is dropped, and the base loop then keeps moving that bone under a one-shot: name it in `@clip(..., keep=("prop",))` to hold it still for the clip.
+- Sign conventions of the usual biped rig: arm forward +rotX and elbow flex +rotX (a negative forearm X bends the elbow backward), thigh forward +rotX, knee bend -rotX. `anim --validate` checks `REACH` (a hand ahead of the body at an event) and `JOINT_RANGES` from `mob/clips.py` on the posed rig.
 - State changes that swap visible geometry (garments, forms, held items) are best driven procedurally from a synced value over a fixed number of ticks, with the server refusing a new change while one runs; a keyframed controller cannot swap geometry sets cleanly.
 - Pose changes through a server choreographer: fire the exit one-shot while the synced state already holds the destination, so the base loop is already correct when the one-shot ends (no snap back).
 
 ## Secondary motion
 
-`kit PROJECT springs` is the solver; `mob/rig.py` SPRINGS is the data. Read the class comment for the rules. In short: sprung parts hang from `_phys` bones no clip keys; the drive is measured acceleration (animated parent motion per frame, entity translation per tick, turning), integrated in 4 ms steps with the filter inside the steps; long frames and teleports restart the estimators; outputs are soft-clamped; gains come from a traced, scripted client scene so ordinary motion peaks at 65-85 % of each clamp. A scene labels its trace lines with `s.tag("name")`; the client shows a short teleport as three ticks of fast travel, so the solver treats a large velocity step as a jump (a scene that teleports the subject once traced 27 times the clamp before it did).
+`kit PROJECT springs` is the solver; `mob/rig.py` SPRINGS is the data. A scripted track must also set the subject's motion (deltaMovement) every tick it moves, or GeckoLib never plays the walk loop and the springs measure a slide. A single bone moves up to 0.17 between identical runs: tune on the mean of several logs (`springs scene log=A log=B log=C`); `springs --validate` only reads; a bone still above the band at the gain floor is kick-dominated (lower the footfall kick, not the gain). Read the class comment for the rules. In short: sprung parts hang from `_phys` bones no clip keys; the drive is measured acceleration (animated parent motion per frame, entity translation per tick, turning), integrated in 4 ms steps with the filter inside the steps; long frames and teleports restart the estimators; outputs are soft-clamped; gains come from a traced, scripted client scene so ordinary motion peaks at 65-85 % of each clamp. A scene labels its trace lines with `s.tag("name")`; the client shows a short teleport as three ticks of fast travel, so the solver treats a large velocity step as a jump (a scene that teleports the subject once traced 27 times the clamp before it did).
 
 Chains that must reach somewhere (hoses, ropes, tethers) are a different tool: a verlet chain pinned at one or both ends, simulated in world space on the client, written to sibling segment bones with `BoneMath.writeSegment`. Lessons: a driven chain never carries slack (derive segment length from the arc you want), sub-step with the anchor travel (at most 0.5 px per step) so a snapping hand cannot stretch it, re-seed on a stall frame as on a teleport, trace stretch and gate it (0.9-1.15), and keep an analytic catenary as the fallback.
 
@@ -170,6 +180,8 @@ Chains that must reach somewhere (hoses, ropes, tethers) are a different tool: a
 - The server decides everything from tick counts; the client draws. Hits land at the clip's contact tick, items spawn at theirs, and a `MCFORGE-TRACE` line can compare where the server spawned something with where the client drew the source.
 - Start from the vanilla base that gives the most for free (`TamableAnimal` for owner, sit and follow; `NeutralMob` for anger; `AbstractHorse` for riding) and note what its side effects cost (`guide api`, `guide entities`).
 - Goals that script an action take the movement flags and hold the mob still; random idle actions run only when nothing else does.
+- One-shot actions (hug, cook, offer, lay, harvest): `kit PROJECT actions` writes `ActionMachine`, timed from the generated clip table. Tick it from `tick()` on the server, never from `customServerAiStep` (a NoAI subject never runs it, so a devshots burst or a statue freezes mid-action), end the action when the mob is dying, and put its `describe()` (state plus the last 24 transitions) in every behaviour GameTest message.
+- Standing on an exact spot (a nest, a mark): vanilla navigation stops about a block short and re-pathing never settles. Path while far, below about 2.5 blocks hand over to the move control (`setWantedPosition(centre, 1.0)`), and on the align step snap once (navigation stop, cardinal yaw, zero motion, `setWantedPosition(centre, 0.0)`); three timing flakes in 20 runs went to none.
 - Per-instance client state (springs, chain nodes, blink timers) lives in a client-only field of the entity typed `Object`, never in a static.
 - Natural spawns, loot and structures are data (biome modifiers, tags, loot tables, structure sets) so a pack can retune them. A mob that belongs to a place gets a home block inside a structure (`kit PROJECT home`, `build_assets.py world`, `guide worldgen`), never an entity stored in the template.
 - Config values read in GameTests need safe getters (defaults before the config loads).
@@ -288,7 +300,7 @@ Keep `attack` (with its contact) and `death`. Full-body clips may use the defaul
 | Orientation and UV | client `uv` scene, once per model |
 | Animation reads | `anim sheet`, then client burst frames per action |
 | Behaviour | GameTests, one per rule; negative tests for the things that must not happen |
-| Numbers | `devlog` rules over `MCFORGE-TRACE` lines: spring peaks, chain stretch, spawn offsets, frame rate with one and with eight instances |
+| Numbers | `devlog` rules over `MCFORGE-TRACE` lines: spring peaks, chain stretch, spawn offsets, frame rate with one and with eight instances (`s.perf("eight", 8, 60)`) |
 | It exists in the world | `kit home` GameTests (the home forms one resident), then `verify --client --world normal` with a `locate` scene: structures only generate in a world created with them on |
 | Nothing is missing | `devlog` built-ins: script finished, no exception naming the mod, no unknown sound, no missing model or texture |
 | Sounds | `audio-check`; say "not listened to" until someone has |

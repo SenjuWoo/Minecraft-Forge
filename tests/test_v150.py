@@ -75,7 +75,7 @@ class PipelineLessons(Temp):
         (self.root / "mod").mkdir()
         self.project = self.root / "mod" / "source"
         init_project(self.project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        self.pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker")["pipeline"])
+        self.pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker", example=True)["pipeline"])
         kit.add_kit(self.project, "geomob", "cave_stalker")
         self.env = dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT),
                         MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"]))

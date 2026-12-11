@@ -374,6 +374,26 @@ def _artifact(project: Path, lock: dict, version: str) -> Path:
     return artifact
 
 
+def _content_warnings(project: Path, lock: dict, receipt: dict) -> list[str]:
+    """Things every release would carry: template metadata, and coplanar faces in the mod's own models."""
+    from .scaffold import metadata_warnings
+    found = metadata_warnings(project)
+    assets = project / "src/main/resources/assets" / lock["mod_id"]
+    if assets.is_dir():
+        from .modelcheck import check_path
+        try:
+            result = check_path(assets)
+        except ValueError:
+            result = None       # no model files yet
+        if result:
+            receipt["model_check"] = {"status": result["status"], "models": result["models"], "z_fighting": result["z_fighting"],
+                                      "files": sorted({Path(f["file"]).name for f in result["findings"]})[:12]}
+            if result["z_fighting"]:
+                found.append(f"model-check {assets.relative_to(project).as_posix()}: {result['z_fighting']} z-fighting pair(s) in "
+                             f"{len(receipt['model_check']['files'])} model(s); run model-check on that folder for the faces")
+    return found
+
+
 def _atomic(path: Path, value: dict):
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
@@ -423,8 +443,14 @@ def failure_report(project: Path, receipt: dict, message: str) -> dict:
 
 
 def _summary(project: Path, receipt: dict) -> dict:
-    return {key: receipt[key] for key in ("status", "run_id", "project", "target", "tiers", "tests", "artifact", "warnings") if key in receipt} | {
+    keys = ("status", "run_id", "project", "target", "tiers", "tests", "artifact", "warnings", "client_evidence", "model_check")
+    client = receipt.get("client")
+    extra = {"client": {"screenshots": len(client.get("screenshots", [])),
+                        **{k: client[k] for k in ("scenes", "world", "log", "tests_report", "identical_frames") if k in client}}} if client else {}
+    return {key: receipt[key] for key in keys if key in receipt} | extra | {
         "receipt": str(project / "build/mcforge/verification.json"),
+        # cite this one: verification.json is replaced by the next run, the per-run receipt is not
+        "run_receipt": str(project / "build/mcforge/verification" / str(receipt.get("run_id")) / "receipt.json"),
         "logs": [step["log"] for step in receipt.get("commands", [])]}
 
 
@@ -587,6 +613,20 @@ def _client_run(project: Path, run_dir: Path, receipt: dict, home: Path, inputs:
     if count < 1 or len(shots) != count:
         raise ValueError(f"The client reported {count} screenshots but {len(shots)} were found")
     receipt["client"] = {"run": "runDevShots", "subject": done.group(2), "scenes": scenes or "all", "world": world, "screenshots": shots}
+    game_log = project / "run-devshots" / "logs" / "latest.log"
+    if game_log.is_file():
+        # The next client run replaces latest.log: keep this one per run and per scenes+world, so devlog and
+        # plan reprove read the run a gate needs (a flat-world gate on a normal-world log reports phantom problems).
+        shutil.copyfile(game_log, run_dir / "client-game.log")
+        archive = project / "build/mcforge/logs" / f"{(scenes or 'all').replace(',', '+')}-{world}.log"
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(game_log, archive)
+        receipt["client"]["log"] = archive.relative_to(project).as_posix()
+    client_tests = project / "build/reports/gametest/results.xml"
+    if client_tests.is_file() and client_tests.stat().st_mtime >= started - 1:
+        # the client run's own GameTest pass, kept apart from the server tier's gametest-server.xml
+        shutil.copyfile(client_tests, run_dir / "gametest-client.xml")
+        receipt["client"]["tests_report"] = (run_dir / "gametest-client.xml").relative_to(project).as_posix()
     frozen = frozen_frames([project / shot for shot in shots])
     if frozen:
         receipt["client"]["identical_frames"] = frozen
@@ -601,6 +641,10 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
     project = Path(os.path.abspath(project))
     guard_output(project)
     if not project.is_dir():
+        here = Path.cwd()
+        if (here / "mcforge-project.json").is_file() and project.parent == here and project.name == here.name:
+            raise ValueError(f"Project directory does not exist: {project}. You are already inside the project "
+                             f"({here}): pass . as PATH")
         raise ValueError(f"Project directory does not exist: {project}. Pass the folder that holds mcforge-project.json "
                          "(create one with: quickstart PATH --mod-id ID --package dev.owner.mod --name \"Name\")")
     if not (project / "mcforge-project.json").is_file():
@@ -677,9 +721,14 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             receipt["stage"] = "gametests"
             receipt["tests"] = _test_result(project)
             receipt["tiers"]["server_load"] = "passed"
+            # The client tier writes its own GameTest pass into the same results.xml: keep the server tier's report.
+            server_report = run_dir / "gametest-server.xml"
+            shutil.copyfile(_relative(project, "build/reports/gametest/results.xml"), server_report)
+            receipt["tests"]["report"] = server_report.relative_to(project).as_posix()
         receipt["stage"] = "artifact"
         artifact = _artifact(project, lock, version)
         receipt["tiers"].update(compile="passed", package="passed")
+        receipt["warnings"] += _content_warnings(project, lock, receipt)
         if starter:
             receipt["stage"] = "starter"
             from scripts.verify_starter import verify
@@ -692,10 +741,20 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             raise ValueError("Project inputs/generated data changed while collecting verification evidence")
         outputs = [artifact.relative_to(project).as_posix()]
         if tested:
-            outputs.append("build/reports/gametest/results.xml")
+            outputs.append(receipt["tests"]["report"])
         outputs += [Path(step["log"]).relative_to(project).as_posix() for step in receipt["commands"]]
         outputs += client_shots
         receipt.update(outputs=_hashes(project, outputs), artifact={"path": str(artifact), "sha256": digest(artifact)}, status="passed", finished_at=_now())
+        client_receipt = base / "verification-client.json"
+        if client:
+            # verification.json is the newest run; a later run without --client must not erase the client evidence
+            _atomic(client_receipt, receipt)
+        elif client_receipt.is_file():
+            previous = read_json(client_receipt)
+            if (previous.get("status") == "passed" and previous.get("inputs") == receipt["inputs"]
+                    and previous.get("generated") == receipt["generated"] and previous.get("target") == receipt["target"]):
+                receipt["client_evidence"] = {"run_id": previous.get("run_id"), "tiers": {"client_load": previous["tiers"].get("client_load")},
+                                              "receipt": str(base / "verification" / str(previous.get("run_id")) / "receipt.json")}
         _save(project, run_dir, receipt)
         return _summary(project, receipt)
     except BaseException as error:

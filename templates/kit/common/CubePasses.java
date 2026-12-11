@@ -2,9 +2,11 @@ package @PACKAGE@.kit;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -91,13 +93,31 @@ public final class CubePasses {
         if (filtered != null) {
             filtered.cubeFilter(resolve(model, rows));
         }
+        // reRender recomputes the world/model matrices of every tracked bone from this pass's pose stack: an
+        // attachment or trace reading getWorldSpaceMatrix after an overlay would see the overlay pass, not the main
+        // one (a hand-off trace drifted from 0.17 px to 4.93 px). Untrack them for the pass, restore after.
+        List<GeoBone> tracked = new ArrayList<>();
+        for (GeoBone bone : model.topLevelBones()) {
+            collectTracked(bone, tracked);
+        }
+        tracked.forEach(bone -> bone.setTrackingMatrices(false));
         try {
             renderer.reRender(model, poseStack, bufferSource, animatable, type, bufferSource.getBuffer(type), partialTick,
                     packedLight, packedOverlay, colour);
         } finally {
+            tracked.forEach(bone -> bone.setTrackingMatrices(true));
             if (filtered != null) {
                 filtered.cubeFilter(null);
             }
+        }
+    }
+
+    private static void collectTracked(GeoBone bone, List<GeoBone> out) {
+        if (bone.isTrackingMatrices()) {
+            out.add(bone);
+        }
+        for (GeoBone child : bone.getChildBones()) {
+            collectTracked(child, out);
         }
     }
 
@@ -134,9 +154,15 @@ public final class CubePasses {
             if (filtered != null) {
                 filtered.cubeFilter(resolve(model, rows));
             }
+            List<GeoBone> tracked = new ArrayList<>();   // the glow pass is a reRender too: keep the main pass's matrices
+            for (GeoBone bone : model.topLevelBones()) {
+                collectTracked(bone, tracked);
+            }
+            tracked.forEach(bone -> bone.setTrackingMatrices(false));
             try {
                 super.render(poseStack, animatable, model, renderType, bufferSource, buffer, partialTick, packedLight, packedOverlay);
             } finally {
+                tracked.forEach(bone -> bone.setTrackingMatrices(true));
                 if (filtered != null) {
                     filtered.cubeFilter(null);
                 }

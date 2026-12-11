@@ -7,7 +7,9 @@ Kits are source the project owns afterwards; nothing is rewritten unless --force
     springs   kit/SpringBones.java       data-driven secondary motion (adds bonemath and trace)
     layer     kit/SharedBoneLayer.java   a second geometry that follows the main bones
     passes    kit/CubePasses.java        glow and overlay passes that redraw only the cubes carrying their texels
-    geomob    a GeckoLib mob skeleton: entity, model, renderer, registration, spawn egg (adds all of the above)
+    actions   kit/ActionMachine.java     one-shot actions (clip + server effects at event ticks) ticked from tick(),
+              ended on death, with a 24-entry transition history for GameTest messages
+    geomob    a GeckoLib mob skeleton: entity, model, renderer, registration, spawn egg (adds all of the above but actions)
     home      a home for a geomob: a block whose block entity forms the mob and re-forms it, plus a structure
               type that anchors a template to a natural fluid surface (cave lava, the Nether lava sea, water)
     boss      a boss encounter for a geomob: boss bar, health phases, a data-driven attack table on clip contact
@@ -29,7 +31,7 @@ from .workbench import ROOT, guard_output, read_json
 
 COMMON = {"bonemath": ["BoneMath.java"], "trace": ["DevTrace.java"],
           "springs": ["BoneMath.java", "DevTrace.java", "SpringBones.java"], "layer": ["SharedBoneLayer.java"],
-          "passes": ["CubePasses.java"],
+          "passes": ["CubePasses.java"], "actions": ["ActionMachine.java"],
           "geomob": ["BoneMath.java", "DevTrace.java", "SpringBones.java", "SharedBoneLayer.java", "CubePasses.java"], "home": [],
           "boss": []}
 HOME = ("HomeBlock", "HomeBlockEntity", "HomeStructure", "HomePiece", "HomeContent")
@@ -96,7 +98,8 @@ def _boss_integration(cls: str) -> str:
         "3. constructor, after super(...): goalSelector.addGoal(2, new BossAttackGoal<>(this, machine, 1.1, () -> !fight.isTransitioning())); "
         "remove MeleeAttackGoal and the doHurtTarget/attackTick swing (the table's swipe row replaces it)",
         "4. defineSynchedData: super.defineSynchedData(builder); builder.define(ENGAGED, false);",
-        "5. tick(): super.tick(); if (!level().isClientSide()) fight.tick();  customServerAiStep(): super.customServerAiStep(); machine.tick();",
+        "5. tick(): super.tick(); if (!level().isClientSide()) { fight.tick(); if (!isDeadOrDying()) machine.tick(); } "
+        "(not in customServerAiStep: a NoAI subject never runs it)",
         "6. hurt(): first if (fight.blocks(source)) return false; trigger the HURT clip only when !machine.isBusy() && !fight.isTransitioning()",
         "7. remove(reason): super.remove(reason); fight.end();  startSeenByPlayer / stopSeenByPlayer: call super, then "
         "fight.startSeenByPlayer(player) / fight.stopSeenByPlayer(player);  setCustomName: super, then fight.syncName();",
@@ -380,4 +383,5 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
             "next": "devshots PROJECT --subject %s:%s, then verify PROJECT --client" % (mod_id, mob) if kit == "geomob"
                     else "guide worldgen" if kit == "home"
                     else "verify PROJECT (the boss GameTests), then verify PROJECT --client for shake and music" if kit == "boss"
+                    else "tick the machine from the entity's tick() on the server and start actions from goals (guide mobs); verify PROJECT" if kit == "actions"
                     else "call the kit from GeoModel.setCustomAnimations (guide entities); verify PROJECT"}

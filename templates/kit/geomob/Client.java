@@ -32,7 +32,8 @@ public final class @PASCAL@Client {
                 name = name.substring(0, hash);
             }
             if (name.startsWith("step")) {
-                SpringBones.kick(state, "", 0f, -6f, 0f);
+                // -3.5: with the walk loop really playing, -6 drove thighs and tails into their clamps whatever the gain
+                SpringBones.kick(state, "", 0f, -3.5f, 0f);
             }
         }
     }

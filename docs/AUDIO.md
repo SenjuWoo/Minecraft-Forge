@@ -43,6 +43,10 @@ Synthesis in Python (numpy/scipy) gives original, licence-clean effects that fit
 | Magic cast / heal | Choir-like pad (sawtooth stack through vowel formants), soft bells, rising shimmer grains, short reverb |
 | Fanfare | Brass voices: sawtooth with vibrato and a brightening low-pass envelope, chord stabs, room reverb |
 
+A mob pipeline renders a complete first set this way: `build_assets.py sfx` reads `mob/sfx.py` (`RECIPES` and `VARIANTS`, one function per event built from `lib/sfxsynth.py`: band-passed noise, wet grains, bubbles, modal hits for shell, bone, metal and wood, thumps, whooshes, growls) into `audio/export/sfx/<event>_<n>.wav`; `audio export` encodes and stages them; `sounds --validate` and `audio-check` pass the same day. No GPU, no network, deterministic per seed. Replace single events with generated or recorded takes later.
+
+The pipeline's `sounds` command also writes `gen/<Mob>Sounds.java` with the `RegisterEvent` registration for the events in `mob/sounds.py` (`EVENT: (subtitle, file glob, options)`): use `<Mob>Sounds.EVENT` instead of a hand-written `DeferredRegister`, and time a talking pose with the clip `LENGTH_TICKS`. Takes from a text-to-audio model: short one-clause prompts pass the prompt-match score that longer qualified prompts failed. When `audio-check` warns about a loudness spread, raise the quiet files with `volume=+NdB,alimiter=limit=0.89:level=disabled` in one pass.
+
 - Seed each variant differently; do not ship the same file under three names.
 - Keep reverb short (RT ~1 s, mix < 0.3) or the game's own distance mixing turns it to mush. Never add an echo/comb filter to voice: it reads as cheap.
 - Render a preview WAV of every clip and listen, or at least check peak, duration and spectral centroid, before encoding.

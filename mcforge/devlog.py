@@ -61,7 +61,7 @@ THROWABLE = re.compile(r"\s*[\w$]+(?:\.[\w$]+)+(?:Exception|Error|Throwable)\b")
 PICKS = ("last", "max", "min", "mean", "median", "p90")
 TOP_KEYS = {"prefixes", "ignore_errors", "gates"}
 CHECK_KEYS = {"kind", "name", "where", "skip", "group_by", "pick", "field", "divide_by", "min", "max", "count_min", "count_max",
-              "equals", "distinct_min", "compare", "severity"}
+              "equals", "distinct_min", "compare", "severity", "world"}
 COMPARE_KEYS = {"field", "a", "b", "pick", "min_ratio", "max_ratio"}
 TESTS = ("field", "equals", "distinct_min", "compare", "count_min", "count_max")
 
@@ -171,6 +171,8 @@ def rule_problems(config: dict, names: list[str]) -> list[str]:
                 continue      # run_check reports it
             label = f"[{name}] check {number} ({check.get('name') or check.get('kind')})"
             problems += [f"{label}: unknown key {key!r}" for key in check if key not in CHECK_KEYS]
+            if "world" in check and check["world"] not in ("flat", "normal"):
+                problems.append(f"{label}: world must be flat or normal, not {check['world']!r} (a typo would skip the check)")
             compare = check.get("compare")
             if isinstance(compare, dict):
                 problems += [f"{label}: unknown compare key {key!r}" for key in compare if key not in COMPARE_KEYS]
@@ -302,9 +304,29 @@ def summarize(records: dict) -> dict:
     return summary
 
 
-def check_devlog(project: Path, log: Path | None = None, rules: Path | None = None, gate: str | None = None) -> dict:
+def log_world(project: Path, log: Path) -> str | None:
+    """The world a client log was played in: from an archived log's name (<scenes>-<world>.log), else the run
+    directory's world.txt for its latest.log; None when unknown."""
+    match = re.fullmatch(r".+-(flat|normal)\.log", log.name)
+    if match:
+        return match[1]
+    marker = project / "run-devshots" / "world.txt"
+    if log.name == "latest.log" and marker.is_file():
+        return marker.read_text(encoding="utf-8").strip() or None
+    return None
+
+
+def check_devlog(project: Path, log: Path | None = None, rules: Path | None = None, gate: str | None = None,
+                 run: str | None = None) -> dict:
     project = Path(project).resolve()
     lock = read_json(project / "mcforge-project.json")
+    if run and not log:
+        # an archived run by its scenes and world (verify --client keeps build/mcforge/logs/<scenes>-<world>.log)
+        archived = sorted((project / "build/mcforge/logs").glob(f"{run}*.log")) if re.fullmatch(r"[a-z0-9_+-]+", run) else []
+        if not archived:
+            known = sorted(p.stem for p in (project / "build/mcforge/logs").glob("*.log"))
+            raise ValueError(f"No archived client log for {run!r}; known: {', '.join(known) or 'none (run verify PROJECT --client)'}")
+        log = archived[-1]
     log = Path(log).resolve() if log else find_log(project)
     if log is None or not log.is_file():
         raise ValueError("No dev client log found (run-devshots/logs/latest.log); run verify PROJECT --client first or pass --log FILE")
@@ -322,8 +344,9 @@ def check_devlog(project: Path, log: Path | None = None, rules: Path | None = No
         raise ValueError(f"Gate {gate!r} is not in the rules; known: {', '.join(sorted(gates)) or 'none (pass --rules FILE)'}")
     parsed = parse_log(log.read_text(encoding="utf-8", errors="replace"), lock["mod_id"], lock.get("package", ""),
                        tuple(config.get("prefixes") or ("MCFORGE-TRACE",)), tuple(config.get("ignore_errors") or ()))
-    problems, warnings = [], []
+    problems, warnings, skipped = [], [], []
     names = [gate] if gate else sorted(gates)
+    world = log_world(project, log)
     if parsed["failed"]:
         problems.append(f"the driver failed: {parsed['failed']}")
     elif parsed["done"] is None:
@@ -341,10 +364,15 @@ def check_devlog(project: Path, log: Path | None = None, rules: Path | None = No
         problems.extend(rule_problems(config, names))
     for name in names:
         for check in gates[name] if isinstance(gates[name], list) else []:
+            if isinstance(check, dict) and check.get("world") and world and check["world"] != world:
+                # a check for the other world is skipped, not failed: its records cannot be in this log
+                skipped.append(f"[{name}] {check.get('name') or check.get('kind')} needs the {check['world']} world; this log is {world}")
+                continue
             found = [f"[{name}] {text}" for text in run_check(parsed["records"], check)]
             (warnings if isinstance(check, dict) and check.get("severity") == "warn" else problems).extend(found)
     return {"project": str(project), "log": str(log), "rules": str(rules) if rules else None, "gates": names,
             "done": parsed["done"], "screenshots": parsed["done"], "traces": summarize(parsed["records"]),
             "errors": parsed["errors"][:20], "unknown_sounds": parsed["unknown_sounds"][:20],
             "missing_assets": parsed["missing_assets"][:20], "problems": problems, "warnings": warnings,
+            "world": world, "skipped": skipped,
             "status": "failed" if problems else "passed"}

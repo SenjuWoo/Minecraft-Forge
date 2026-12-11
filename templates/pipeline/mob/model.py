@@ -33,9 +33,12 @@ Oriented parts (frame=):
 - both() mirrors the frame with the shape. Two parts of different frames that touch flat-on fail `model --validate`
   (model-check cannot see that pair): move one by a fraction of a pixel or let one sink into the other.
 - Detail that is two texels wide is paint, not cubes: trims, plates, scales and markings live in mob/paint.py.
+
+This is a blockout skeleton, not a design: build the mob from the brief and the owner's references. A complete worked
+example (a small biped) is written by `pipeline PROJECT --mob NAME --example`; read it for API usage, not for looks.
 """
-from lib.modeltools import Frame, Part
-from lib.sdf import box, capsule, ellipsoid, mirror_x, smooth_union, superellipsoid  # noqa: F401  (box: a blob alternative)
+from lib.modeltools import Frame, Part, surface_plates  # noqa: F401  (surface_plates: cloth or armour over a form)
+from lib.sdf import box, capsule, ellipsoid, mirror_x, smooth_union, superellipsoid  # noqa: F401
 
 CELL = 1.0
 CELL_DETAIL = 0.5
@@ -46,9 +49,9 @@ TPP_DETAIL = 4
 # Cube budget: a warning above BUDGET, an error above CAP.
 BUDGET, CAP = 1500, 2600
 # Bones that must carry geometry (the validator fails when a build loses one).
-MUST_HAVE = ["hips", "torso", "head", "thigh_l", "thigh_r", "shin_l", "shin_r", "arm_l", "arm_r", "tail_phys", "eyes_open"]
+MUST_HAVE = ["body", "head"]
 # Geometry bounds for culling, in blocks: (width, height, y offset of the centre).
-VISIBLE_BOUNDS = (3, 3, 1.0)
+VISIBLE_BOUNDS = (2, 2, 0.6)
 # A face plate shows its front only.
 PLATE_BACK = ("south", "east", "west", "up", "down")
 
@@ -71,38 +74,9 @@ def limb(a, b, ra, rb, axis="-y", **squash):
 
 
 def parts() -> list[Part]:
-    p = [
-        Part("pelvis", "hips", "blob", "hide", superellipsoid((0, 10.5, 0), (4.2, 2.6, 2.8), 2.6)),
-        Part("torso", "torso", "blob", "hide", smooth_union(0.6, superellipsoid((0, 16, 0), (4.4, 4.4, 2.9), 2.8),
-                                                            ellipsoid((0, 19.5, 0), (5.0, 1.8, 2.6)))),
-        Part("belly_plate", "torso", "blob", "plate", superellipsoid((0, 15.5, -2.4), (2.8, 3.0, 0.9), 3.0), cell=CELL_DETAIL, tpp=TPP_DETAIL),
-        Part("head", "head", "blob", "hide", superellipsoid((0, 25, 0), (4.0, 3.8, 3.8), 3.2)),
-        Part("snout", "head", "blob", "plate", superellipsoid((0, 23.6, -4.0), (1.8, 1.2, 1.0), 2.6), cell=CELL_DETAIL, tpp=TPP_DETAIL),
-        # pixel-art plates: raw boxes just proud of the voxel surface, at a higher texel density, one per swap variant
-        Part("eyes_open", "eyes_open", "box", "eyes_open", lo=(-3.0, 24.4, -4.30), hi=(3.0, 26.4, -4.10), tpp=8, hide=PLATE_BACK),
-        Part("eyes_closed", "eyes_closed", "box", "eyes_closed", lo=(-3.0, 24.4, -4.33), hi=(3.0, 26.4, -4.13), tpp=8, hide=PLATE_BACK),
+    """Blockout placeholders sized like a one-block mob, so the pipeline and the client run end to end. Replace them
+    with the design's silhouette."""
+    return [
+        Part("body", "body", "blob", "base", superellipsoid((0, 6, 0), (4.0, 6.0, 3.0), 3.0)),
+        Part("head", "head", "blob", "base", superellipsoid((0, 16, 0), (3.5, 3.5, 3.5), 3.0)),
     ]
-    # tail: two segments angled down then up, each in its own frame (world-aligned they were stair-steps)
-    tail, f_tail = limb((0, 10.5, 2.5), (0, 9.5, 7.0), 1.5, 1.1, axis="+z")
-    tip, f_tip = limb((0, 9.5, 7.0), (0, 10.5, 10.5), 1.1, 0.5, axis="+z")
-    p += [Part("tail", "tail_phys", "blob", "hide", tail, frame=f_tail),
-          Part("tail_tip", "tail_tip_phys", "blob", "plate", tip, cell=CELL_DETAIL, frame=f_tip)]
-    # dorsal plates: crisp boxes laid along the spine like shingles, lower edge lifted (a rotation about x only)
-    for i, y in enumerate((18.6, 16.0, 13.4)):
-        z = 2.45 - 0.05 * i
-        p.append(Part(f"dorsal_{i}", "torso", "box", "plate", lo=(-1.3, y, z), hi=(1.3, y + 2.6, z + 0.7), tpp=TPP_DETAIL,
-                      frame=Frame((0, y + 2.6, z), (-16.0, 0, 0)), hide=("north",)))
-    # legs in a slight crouch: knee forward, shin back, feet turned out a little; pivots at the rig's joints
-    thigh, f_thigh = limb((-2.5, 11.2, 0.4), (-2.5, 6.0, -0.5), 1.9, 1.6)
-    shin, f_shin = limb((-2.5, 6.2, -0.5), (-2.5, 1.2, 0.2), 1.6, 1.3)
-    p += both("thigh", "thigh_L", "hide", thigh, frame=f_thigh)
-    p += both("shin", "shin_L", "hide", shin, frame=f_shin, cell=CELL_LIMB)
-    p += both("foot", "shin_L", "plate", kind="box", lo=(-3.9, 0.0, -2.6), hi=(-1.1, 1.4, 1.4), frame=Frame((-2.5, 0.7, 0), (0, 8, 0)))
-    # arms hang slightly out from the body
-    upper, f_upper = limb((-5.6, 19.0, 0), (-6.0, 14.6, 0), 1.5, 1.3)
-    fore, f_fore = limb((-6.0, 14.8, 0), (-6.1, 10.8, -0.6), 1.3, 1.5)
-    p += both("upper_arm", "arm_L", "hide", upper, frame=f_upper, cell=CELL_LIMB)
-    p += both("forearm", "forearm_L", "hide", fore, frame=f_fore, cell=CELL_LIMB)
-    ear, f_ear = limb((-3.0, 27.8, 0), (-3.6, 31.5, 0.3), 1.1, 0.5, axis="+y", squash=(1, 1, 0.6))
-    p += both("ear", "ear_L_phys", "plate", ear, frame=f_ear, cell=CELL_DETAIL)
-    return p

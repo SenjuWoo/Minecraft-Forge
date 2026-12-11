@@ -40,6 +40,8 @@ world  = entity position + Ry(180 - bodyYaw) * (p / 16 * renderScale)      (+ 0.
 - The loader stores pivots, rotations and cube corners Blockbench-true: it negates the JSON pivot x, rotation x and y, and converts `origin [-x1, y0, z0]` back to `x0`.
 - `AnimationProcessor.tickAnimation` runs before `GeoModel.setCustomAnimations`. Bones a clip keys are set every frame. Bones nobody keyed ease back to rest only when their changed-marker is clear, and a value written in `setCustomAnimations` keeps its marker: **write procedural bones absolutely from `getInitialSnapshot()`**; adding to the current value accumulates.
 - **Tracked matrices are a frame late and their rotation part is off.** `RenderUtil.translateMatrix` builds an identity-plus-translation matrix and adds it; `GeoEntityRenderer` uses it twice, so `getWorldSpaceMatrix()` has the right translation but its 3x3 is `R*S + 2*I` (local-space matrix: `+ 1*I`) and `m33 = 3`. `getWorldPosition()` is correct. The world matrix adds the un-interpolated entity position (it steps once per tick). For same-frame anchors multiply the bone chain yourself (`kit PROJECT bonemath`).
+- **The tracked world matrix's origin is the pivot.** `renderRecursively` captures the world matrix after `translateToPivotPoint` and before `translateAwayFromPivotPoint`, so `getWorldSpaceMatrix().transformPosition(0, 0, 0)` is the bone pivot in world space; transforming the pivot's own model coordinates counts it twice (a hand-off trace read 4 px off while the drawing was right).
+- An overlay pass that calls `reRender` with tracked bones overwrites their tracked matrices with the overlay's pose stack; the kit's `CubePasses` turns tracking off for the pass and restores it.
 
 ### Faces and UV (per-face UV, `"uv": {"north": {"uv": [u, v], "uv_size": [w, h]}}`)
 
@@ -88,6 +90,9 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 | Attributes | `EntityAttributeCreationEvent.put(type, builder.build())` (mod bus); `Mob.createMobAttributes()` |
 | Spawn egg | `DeferredSpawnEggItem(Supplier<EntityType<? extends Mob>>, int background, int foreground, Item.Properties)` |
 | Spawn placement | `RegisterSpawnPlacementsEvent.register(type, SpawnPlacementTypes.ON_GROUND, Heightmap.Types, predicate, Operation)` (mod bus) |
+| Owner, persistence | `OwnableEntity` (`getOwnerUUID()`, `level()`, default `getOwner()`); `Mob.removeWhenFarAway(double)` gets the distance **squared**; `requiresCustomPersistence()`, `setPersistenceRequired()` |
+| Damage sources | `damageSources().generic()` bypasses armour (`minecraft:bypasses_armor`); `mobAttack(attacker)` does not; `genericKill()` for a lethal test hit |
+| AI tick order | `Mob.serverAiStep`: navigation tick, then `customServerAiStep()`, then move control tick; `customServerAiStep` never runs with NoAI, `tick()` always does |
 | Natural spawns | data: `data/<ns>/neoforge/biome_modifier/*.json` with `"type": "neoforge:add_spawns"`, `biomes`, `spawners` (`type`, `weight`, `minCount`, `maxCount`); `#c:is_snowy` and the other `c:` biome tags cover modded biomes |
 | Taming | `TamableAnimal`: `tame(Player)`, `isTame()`, `setTame(boolean, boolean applySideEffects)`, `isOrderedToSit()`, `setInSittingPose(boolean)`, `getOwnerUUID()`; owner target goals need `OwnableEntity` and refuse while ordered to sit |
 | Anger | `NeutralMob`: `getRemainingPersistentAngerTime()`, `setPersistentAngerTarget(UUID)`, `startPersistentAngerTimer()`, `addPersistentAngerSaveData`, `readPersistentAngerSaveData(Level, CompoundTag)`, `updatePersistentAnger(ServerLevel, boolean)` |
@@ -115,6 +120,10 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 
 | Topic | Fact |
 |---|---|
+| Smelting lookup | `RecipeManager.getRecipeFor(RecipeType.SMELTING, new SingleRecipeInput(stack), level)` -> `Optional<RecipeHolder<T>>`; `AbstractCookingRecipe.getResultItem(registryAccess)` |
+| Crops, drops | `CropBlock.getMaxAge()/getAge(state)/isMaxAge(state)/getStateForAge(age)`; `Block.getDrops(state, level, pos, blockEntity, entity, tool)` |
+| Food | `FoodProperties.Builder` `nutrition`, `saturationModifier`, `fast`, `alwaysEdible`, `effect(Supplier, probability)`, `usingConvertsTo` |
+| Containers in NBT | `SimpleContainer.createTag(registryAccess)` / `fromTag(list, registryAccess)`; `ItemStack.save(registryAccess)` / `parseOptional(registryAccess, tag)` |
 | Data components | `DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, modid)`, `registerComponentType(name, builder -> builder.persistent(codec).networkSynchronized(streamCodec))`; `DataComponents.CUSTOM_MODEL_DATA`, `CONTAINER` (`ItemContainerContents.fromItems(List<ItemStack>)`), `MAX_DAMAGE`, `JUKEBOX_PLAYABLE` |
 | Item model overrides | `{"predicate": {"custom_model_data": n}}` works with the `CUSTOM_MODEL_DATA` component |
 | Attribute modifiers | `ItemAttributeModifierEvent`: `addModifier(Holder<Attribute>, AttributeModifier, EquipmentSlotGroup)`, `removeModifier(...)` (game bus) |

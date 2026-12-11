@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from . import paths, rigtools
 from .sdf import Shape
-from .voxel import FACES, Frame, Placer, assign_uv, box_part, dezfight, voxel_blob  # noqa: F401  (Frame re-exported for mob/model.py)
+from .voxel import FACES, Frame, Placer, assign_uv, box_part, dezfight, rest_chains, voxel_blob  # noqa: F401  (Frame re-exported for mob/model.py)
 
 
 @dataclass
@@ -38,6 +38,103 @@ class Part:
     geo: str = ""                   # "" = the main geometry; any other name builds <mob>_<geo>.geo.json with the same bones
     local: bool = False             # authored in its bone's unrotated frame (a bone with a rest rotation): no AO, not in the body union
     frame: Frame | None = None      # oriented part: authored in this local frame, cubes emitted with its pivot + rotation
+
+
+def quad_plate(name, bone, mat, tl, tr, bl, br, thick=0.4, tpp=4, hide=("south",)) -> Part:
+    """A box plate whose back face spans the quad tl-tr (top edge) / bl-br (bottom edge), four model-space points on
+    a surface: leaned about x by the quad's vertical drop along its facing, turned about y by its top edge. Front is
+    -Z (the plate's north face shows; its south face lies on the surface and is hidden)."""
+    import math
+    import numpy as np
+    tl, tr, bl, br = (np.asarray(v, float) for v in (tl, tr, bl, br))
+    tm, bm = (tl + tr) / 2, (bl + br) / 2
+    e = (tr - tl) + (br - bl)
+    yaw = math.atan2(-e[2], e[0])
+    d = bm - tm
+    fwd = np.array([-math.sin(yaw), 0.0, -math.cos(yaw)])
+    lean = math.atan2(float(d @ fwd), -float(d[1]))
+    length = math.hypot(float(d @ fwd), float(d[1]))
+    hw = max(np.linalg.norm(tr - tl), np.linalg.norm(br - bl)) / 2 + 0.06
+    px, py, pz = (float(v) for v in tm)
+    return Part(name, bone, "box", mat, lo=(px - hw, py - length, pz - thick), hi=(px + hw, py, pz), tpp=tpp,
+                frame=Frame((px, py, pz), (math.degrees(lean), math.degrees(yaw), 0.0)), hide=tuple(hide))
+
+
+def _surface_z(shape, x, y, z_front, z_back, gap):
+    """z where a ray from z_front toward z_back first reaches the level set shape = gap, or None."""
+    import numpy as np
+    zs = np.linspace(z_front, z_back, 600)
+    d = shape(np.full_like(zs, x), np.full_like(zs, y), zs) - gap
+    hit = np.nonzero(d <= 0)[0]
+    if not len(hit):
+        return None
+    i = hit[0]
+    if i == 0:
+        return float(zs[0])
+    return float(zs[i - 1] + (zs[i] - zs[i - 1]) * d[i - 1] / (d[i - 1] - d[i]))
+
+
+def _same_plane(tl, tr, ml, mr, bl, br, tol):
+    import numpy as np
+    tl, tr, ml, mr, bl, br = (np.asarray(v, float) for v in (tl, tr, ml, mr, bl, br))
+    n = np.cross(tr - tl, ml - tl)
+    if np.linalg.norm(n) < 1e-9:
+        return False
+    n /= np.linalg.norm(n)
+    return all(abs(float((q - tl) @ n)) < tol for q in (mr, bl, br))
+
+
+def surface_plates(name, bone, mat, shape, bands, half_width, cols=(-1.0, -0.5, 0.0, 0.5, 1.0), z_range=(-16.0, 2.0),
+                   gap=0.3, thick=0.4, tpp=4, merge_tol=0.06) -> list[Part]:
+    """Cloth or armour plates draped over the front of a shape: an apron over a round belly, a breastplate, tassets.
+
+    bands: y values from top to bottom; half_width(y) -> half width of the cover at that height; cols: column
+    fractions of that width (-1 left edge .. 1 right edge); z_range: (front, back) of the ray search (front is -Z).
+    Each grid point sits on the surface offset by `gap`, held at the outermost reachable x where a column hangs past
+    the shape's side and never tucked behind the cloth above it. One quad_plate per cell; consecutive rows that lie
+    in one plane (within merge_tol px) merge into one plate, so a flat hang has no coplanar seams; the interior
+    up/down faces of stacked rows are hidden. Plain plate() slabs over a round form read as stacked boxes in game.
+    Mirrors nothing: cols spans both sides."""
+    grid = {}
+    for i, y in enumerate(bands):
+        above = [b for b in bands if b > y]
+        w = half_width(y)
+        for c in cols:
+            x = c * w
+            xx = x
+            z = _surface_z(shape, xx, y, *z_range, gap)
+            while z is None and abs(xx) > 0:
+                xx = 0.0 if abs(xx) <= 0.2 else xx - 0.2 * (1 if xx > 0 else -1)
+                z = _surface_z(shape, xx, y, *z_range, gap)
+            if z is None:
+                raise ValueError(f"surface_plates {name}: no surface at y={y} along the ray {z_range} (widen z_range)")
+            for ya in above:                  # hang: never behind the cloth higher up the same column
+                za = _surface_z(shape, xx, ya, *z_range, gap)
+                if za is not None:
+                    z = min(z, za)
+            grid[i, c] = (x, y, z)
+    parts, rows = [], len(bands) - 1
+    for j in range(len(cols) - 1):
+        a, b = cols[j], cols[j + 1]
+        i = 0
+        while i < rows:
+            k = i + 1
+            while k < rows and _same_plane(grid[i, a], grid[i, b], grid[k, a], grid[k, b], grid[k + 1, a], grid[k + 1, b], merge_tol):
+                k += 1
+            hide = ("south", "up" if i else None, "down" if k < rows else None)
+            # the visible top and hem edges of neighbouring columns overlap sideways (0.06 px each) and turning about y
+            # keeps them level: stagger them 0.03 px per column so no two share a plane across frames
+            lift = 0.03 * j
+            tl, tr = grid[i, a], grid[i, b]
+            bl, br = grid[k, a], grid[k, b]
+            if i == 0:
+                tl, tr = (tl[0], tl[1] + lift, tl[2]), (tr[0], tr[1] + lift, tr[2])
+            if k == rows:
+                bl, br = (bl[0], bl[1] - lift, bl[2]), (br[0], br[1] - lift, br[2])
+            parts.append(quad_plate(f"{name}_r{i}_c{j}", bone, mat, tl, tr, bl, br,
+                                    thick=thick, tpp=tpp, hide=tuple(h for h in hide if h)))
+            i = k
+    return parts
 
 
 def load_parts() -> list[Part]:
@@ -103,7 +200,7 @@ def build(geo: str = ""):
         report.append(row)
     # Authored boxes can share a plane inside one frame (voxel blobs already avoid this by offset):
     # grow the smaller cube of each clashing pair by 0.03 px of inflate instead of failing model-check.
-    inflated = dezfight(cubes)
+    inflated = dezfight(cubes, bone_chains=rest_chains(rigtools.manifest()["bones"]))
     if inflated:
         report.append({"part": "(dezfight)", "bone": "", "cubes": inflated, "clashes": 0, "offset": 0.0})
     W, H = assign_uv(cubes)

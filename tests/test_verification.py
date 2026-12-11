@@ -72,7 +72,10 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(all(step["exit_code"] == 0 for step in saved["commands"]))
         self.assertIn("src/main/java/dev/example/garden/Garden.java", saved["inputs"])
         self.assertIn("src/generated/resources/data/garden/recipe/generated.json", saved["generated"])
-        self.assertIn("build/reports/gametest/results.xml", saved["outputs"])
+        # the receipt binds its own copy of the server tier's report (a later client run rewrites results.xml)
+        self.assertTrue(saved["tests"]["report"].endswith("/gametest-server.xml"))
+        self.assertIn(saved["tests"]["report"], saved["outputs"])
+        self.assertNotIn("build/reports/gametest/results.xml", saved["outputs"])
         self.assertIn("build/libs/garden-1.0.0.jar", saved["outputs"])
         self.assertTrue(Path(result["logs"][0]).is_file())
         self.assertEqual(verification.check_receipt(self.project)["run_id"], result["run_id"])
@@ -120,7 +123,7 @@ class VerificationTests(unittest.TestCase):
         self.run_verification()
         saved = self.receipt()
         names = ["src/generated/resources/data/garden/recipe/generated.json", "build/libs/garden-1.0.0.jar",
-                 "build/reports/gametest/results.xml", next(name for name in saved["outputs"] if name.endswith(".log"))]
+                 saved["tests"]["report"], next(name for name in saved["outputs"] if name.endswith(".log"))]
         for name in names:
             with self.subTest(name=name):
                 path = self.project / name

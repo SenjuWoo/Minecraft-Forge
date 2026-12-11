@@ -30,7 +30,8 @@ import software.bernie.geckolib.animatable.GeoEntity;
  * counter reaches a contact tick, so the server never waits for the client. Tick 0 is the tick the attack started on,
  * which matches the clip's frame 0; contact tick c fires c ticks later.
  *
- * <p>Tick the machine once per server tick from {@code customServerAiStep}; let {@link BossAttackGoal} start attacks.
+ * <p>Tick the machine once per server tick from the entity's {@code tick()} (server side, not while dying; a NoAI
+ * subject never runs {@code customServerAiStep}); let {@link BossAttackGoal} start attacks.
  */
 public final class AttackMachine<E extends Mob & GeoEntity> {
     /** The animation controller attack clips are triggered on (the geomob entity registers it). */

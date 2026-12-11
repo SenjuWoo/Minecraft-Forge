@@ -491,6 +491,9 @@ def parser() -> argparse.ArgumentParser:
     verify.add_argument("--scenes", help="with --client: run only these DevScenes scenes (comma-separated), e.g. turntable,night")
     verify.add_argument("--world", choices=("flat", "normal"), help="with --client: flat test world (default, structures off) or "
                         "normal terrain with structure generation on (proves worldgen: structures, locate)")
+    verify.add_argument("--repeat", type=int, default=1, metavar="N",
+                        help="run verify up to N times and stop at the first failing run (timing flakes in GameTests show "
+                             "in a fraction of runs): the standard close for a behaviour milestone, e.g. --repeat 20")
     instances = commands.add_parser("instances", help="list launcher instances read-only: ATLauncher, Prism/MultiMC, CurseForge, Modrinth, official")
     instances.add_argument("--atlauncher", type=Path, help="ATLauncher folder; lists only that launcher")
     instances.add_argument("--launcher", default="all", choices=("all", "atlauncher", "prism", "curseforge", "modrinth", "vanilla"))
@@ -575,6 +578,8 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("--no-examples", action="store_true", help="start without the template's example block, item and tab; "
                       "with --with-tests keep only the test mod, arena, report and load/arena tests")
     init.add_argument("--no-git", action="store_true", help="do not make the new project a Git repository with a first commit (also MCFORGE_GIT=0)")
+    init.add_argument("--description", help="the mod's description in its metadata (default: the name); replaces the template's example text")
+    init.add_argument("--author", help="author name(s) for the mod metadata")
     asset = commands.add_parser("asset", help="generate free procedural textures, models, blockstates, lang and loot tables")
     asset.add_argument("path", type=Path)
     asset.add_argument("--id", action="append", dest="ids", default=[], metavar="ID:KIND", help="asset id and kind, e.g. ruby_block:block; repeatable")
@@ -634,9 +639,11 @@ def parser() -> argparse.ArgumentParser:
     devlog.add_argument("--log", type=Path, help="log file (default: run-devshots/logs/latest.log or the newest receipt's client.log)")
     devlog.add_argument("--rules", type=Path, help="rules JSON (default: PROJECT/devlog-rules.json when present)")
     devlog.add_argument("--gate", help="run only this gate of the rules (default: all)")
-    kit = commands.add_parser("kit", help="copy a Java kit for GeckoLib mobs: bonemath, trace, springs, layer, passes, geomob, home, boss")
+    devlog.add_argument("--run", help="read an archived client run by its scenes and world (verify --client keeps "
+                        "build/mcforge/logs/<scenes>-<world>.log), e.g. lay-flat or all-normal; checks with \"world\" skip other worlds")
+    kit = commands.add_parser("kit", help="copy a Java kit for GeckoLib mobs: bonemath, trace, springs, layer, passes, actions, geomob, home, boss")
     kit.add_argument("path", type=Path, help="project directory")
-    kit.add_argument("kit", choices=("bonemath", "trace", "springs", "layer", "passes", "geomob", "home", "boss"))
+    kit.add_argument("kit", choices=("bonemath", "trace", "springs", "layer", "passes", "actions", "geomob", "home", "boss"))
     kit.add_argument("--mob", help="geomob, home, boss: the mob's id, e.g. cave_stalker")
     kit.add_argument("--hitbox", help="geomob: WIDTHxHEIGHT in blocks (default 0.7x1.9)")
     kit.add_argument("--force", action="store_true", help="replace kit classes that already exist (generated gen/ placeholders are kept)")
@@ -646,6 +653,8 @@ def parser() -> argparse.ArgumentParser:
     pipe.add_argument("--dir", type=Path, dest="directory", help="pipeline folder (default: asset-pipeline beside the project)")
     pipe.add_argument("--force", action="store_true", help="refresh lib/ and the entry script; mob/, palette.json and pipeline.json are kept")
     pipe.add_argument("--add", action="store_true", help="add another mob to an existing pipeline (mobs/NAME/, one shared lib)")
+    pipe.add_argument("--example", action="store_true", help="write the worked example creature into mob/ instead of the blockout "
+                      "skeleton (to read for API usage; a finished example anchors a new design to its body plan)")
     audio = commands.add_parser("audio-check", help="sounds.json vs registered SoundEvents vs OGG files: format, duration, loudness")
     audio.add_argument("path", type=Path, help="project directory")
     audio.add_argument("--no-loudness", action="store_true", help="skip FFmpeg loudness measurement")
@@ -665,6 +674,8 @@ def parser() -> argparse.ArgumentParser:
     quick.add_argument("--no-examples", action="store_true", help="no example block/item/tab or example tests (mob-only and other "
                        "projects that start from scratch); the test mod, arena and load/arena tests stay")
     quick.add_argument("--no-git", action="store_true", help="do not make the new project a Git repository with a first commit (also MCFORGE_GIT=0)")
+    quick.add_argument("--description", help="the mod's description in its metadata (default: the name); replaces the template's example text")
+    quick.add_argument("--author", help="author name(s) for the mod metadata")
     quick.add_argument("--style", choices=STYLES, default="auto")
     quick.add_argument("--size", type=int, choices=(16, 32), default=16)
     install = commands.add_parser("install", help="install or update this toolkit in a versionless local root")
@@ -786,6 +797,8 @@ def main(argv=None) -> int:
             if args.check and (args.load or args.client):
                 raise ValueError("--load and --client start a new run; they cannot be combined with --check")
             if args.check:
+                if args.repeat != 1:
+                    raise ValueError("--repeat reruns the build; --check only rechecks the last receipt")
                 emit(check_receipt(args.path))
             else:
                 extra = {key: True for key in ("load", "client") if getattr(args, key)}
@@ -798,13 +811,23 @@ def main(argv=None) -> int:
                 if args.world:
                     extra["world"] = args.world
                 from .verification import VerificationFailed
-                try:
-                    emit(verify_project(args.path, args.java_home, starter=args.starter, **extra))
-                except VerificationFailed as failure:
-                    # The run started and failed: its report (failures: check, file, cause) is the result on stdout.
-                    emit(failure.report)
-                    print(json.dumps({"error": failure.report["error"]}, ensure_ascii=False), file=sys.stderr)
-                    return 2
+                if not 1 <= args.repeat <= 200:
+                    raise ValueError("--repeat takes 1 to 200 runs")
+                runs = []
+                for number in range(1, args.repeat + 1):
+                    try:
+                        result = verify_project(args.path, args.java_home, starter=args.starter, **extra)
+                    except VerificationFailed as failure:
+                        # The run started and failed: its report (failures: check, file, cause) is the result on stdout.
+                        if args.repeat > 1:
+                            failure.report["repeat"] = {"run": number, "of": args.repeat, "passed_before": number - 1, "run_ids": runs}
+                        emit(failure.report)
+                        print(json.dumps({"error": failure.report["error"]}, ensure_ascii=False), file=sys.stderr)
+                        return 2
+                    runs.append(result.get("run_id"))
+                if args.repeat > 1:
+                    result["repeat"] = {"runs": args.repeat, "passed": args.repeat, "run_ids": runs}
+                emit(result)
         elif args.command == "instances":
             from .launchers import discover
             if args.atlauncher:
@@ -882,6 +905,7 @@ def main(argv=None) -> int:
         elif args.command == "init":
             version, options = target_arguments(args)
             options |= {"git": False} if args.no_git else {}
+            options |= {key: value for key, value in (("description", args.description), ("authors", args.author)) if value}
             emit(init_project(args.path, args.mod_id, args.package, args.name, version, with_tests=args.with_tests,
                               examples=not args.no_examples, **options))
         elif args.command == "asset":
@@ -918,7 +942,7 @@ def main(argv=None) -> int:
             emit(add_devshots(args.path, args.subject, force=args.force))
         elif args.command == "devlog":
             from .devlog import check_devlog
-            result = check_devlog(args.path, args.log, args.rules, args.gate)
+            result = check_devlog(args.path, args.log, args.rules, args.gate, args.run)
             emit(result)
             return 1 if result["problems"] else 0
         elif args.command == "kit":
@@ -932,7 +956,7 @@ def main(argv=None) -> int:
             emit(add_kit(args.path, args.kit, args.mob, force=args.force, hitbox=hitbox))
         elif args.command == "pipeline":
             from .pipeline import add_pipeline
-            emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add))
+            emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add, example=args.example))
         elif args.command == "audio-check":
             from .audiocheck import check_audio
             result = check_audio(args.path, measure=not args.no_loudness)
@@ -946,6 +970,7 @@ def main(argv=None) -> int:
         elif args.command == "quickstart":
             version, options = target_arguments(args)
             options |= {"git": False} if args.no_git else {}
+            options |= {key: value for key, value in (("description", args.description), ("authors", args.author)) if value}
             emit(quickstart_project(args.path, args.mod_id, args.package, args.name, version,
                                     with_tests=not args.no_tests, examples=not args.no_examples, style=args.style,
                                     size=args.size, **options))

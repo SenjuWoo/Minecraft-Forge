@@ -83,6 +83,8 @@ public final class DevShots {
     private static int total;
     private static int tick;
     private static int shots;
+    private static long perfSum;
+    private static int perfMin, perfSamples;
     private static int stepIndex;
     private static int waitLeft;
     private static int quitIn = -1;
@@ -266,7 +268,9 @@ public final class DevShots {
 
     /** A machine-readable line for {@code devlog PROJECT}: {@code MCFORGE-TRACE kind key=value key=value}. */
     static void trace(String kind, String fields) {
-        LOGGER.info("MCFORGE-TRACE {} {}", kind, fields);
+        // stamped with the running scene (s.tag) so devlog checks can scope to it: "where": {"scene": "lay"}
+        String scene = System.getProperty("mcforge.trace.tag", "none");
+        LOGGER.info("MCFORGE-TRACE {} {}", kind, fields.contains("scene=") ? fields : fields + " scene=" + scene);
     }
 
     static void cmd(Minecraft mc, String command) {
@@ -328,11 +332,20 @@ public final class DevShots {
         cmd(mc, String.format(Locale.ROOT, "tp @s %.3f %.3f %.3f %.2f %.2f", ex, ey - 1.62, ez, cameraYaw, cameraPitch));
     }
 
-    /** {@link #place} with the distance and aim height taken from the subject's hitbox (factor 1 frames all of it). */
+    /**
+     * {@link #place} with the distance and aim height taken from the subject's hitbox: factor 1 makes its larger
+     * side fill about 62 % of the picture height at the client's field of view (the old fixed 1.8 x size + 1 framed a
+     * two-block mob at about a quarter of the height). Smaller factors move closer.
+     */
     static void frame(Minecraft mc, float yawDeg, float pitchDeg, double factor) {
         Entity s = needSubject(mc);
+        place(mc, yawDeg, pitchDeg, framingDistance(mc, s) * factor, s.getBbHeight() / 2);
+    }
+
+    static double framingDistance(Minecraft mc, Entity s) {
         double size = Math.max(s.getBbHeight(), s.getBbWidth());
-        place(mc, yawDeg, pitchDeg, Math.max(2.2, size * 1.8 + 1.0) * factor, s.getBbHeight() / 2);
+        double halfFov = Math.toRadians(mc.options.fov().get() / 2.0);
+        return Math.max(1.5, size * 0.5 / (Math.tan(halfFov) * 0.62) + s.getBbWidth() / 2);
     }
 
     private static Entity cameraStand(Minecraft mc) {
@@ -370,8 +383,7 @@ public final class DevShots {
 
     /** {@link #placeOnPlayer} with the distance and aim height taken from the player's hitbox. */
     static void frameOnPlayer(Minecraft mc, float yawDeg, float pitchDeg, double factor) {
-        double size = Math.max(mc.player.getBbHeight(), mc.player.getBbWidth());
-        placeOnPlayer(mc, yawDeg, pitchDeg, Math.max(2.2, size * 1.8 + 1.0) * factor, mc.player.getBbHeight() / 2);
+        placeOnPlayer(mc, yawDeg, pitchDeg, framingDistance(mc, mc.player) * factor, mc.player.getBbHeight() / 2);
     }
 
     /** Hand the camera back to the player after {@link #placeOnPlayer} scenes. */
@@ -504,6 +516,67 @@ public final class DevShots {
                 int frame = frames[i];
                 int next = i + 1 < frames.length ? frames[i + 1] - frame - 1 : 10;
                 then(next, mc -> shot(mc, name + "_" + frame));
+            }
+            return this;
+        }
+
+        /**
+         * Frame-rate probe: {@code count} NoAI copies of the subject in a ring around (0.5, -60, 4.5) (0 measures the
+         * empty scene), then the client's frames per second sampled every tick for {@code ticks} ticks, traced as
+         * {@code MCFORGE-TRACE perf id=<id> count=<n> fps=<mean> min=<lowest> scene=<tag>}; the copies are removed
+         * after. Measure 0, 1 and 8 from the same camera, compare with devlog rules on fps, e.g.
+         * {@code {"kind": "perf", "where": {"id": "eight"}, "field": "fps", "min": 60}} and a compare of id=eight
+         * against id=empty ({@code min_ratio}). Uncap the frame rate first (options: maxFps 260) or the cap hides
+         * the cost.
+         */
+        Script perf(String id, int count, int ticks) {
+            for (int i = 0; i < count; i++) {
+                double angle = 2 * Math.PI * i / Math.max(1, count), radius = count > 1 ? 2.5 : 0;
+                cmd(String.format(Locale.ROOT, "summon %s %.2f -60 %.2f {NoAI:1b,PersistenceRequired:1b,Silent:1b,Tags:[\"mcforge_perf\"]}",
+                        SUBJECT, 0.5 + radius * Math.cos(angle), 4.5 + radius * Math.sin(angle)));
+            }
+            then(40, mc -> {
+                perfSum = 0;
+                perfMin = Integer.MAX_VALUE;
+                perfSamples = 0;
+            });
+            for (int i = 0; i < ticks; i++) {
+                then(1, mc -> {
+                    perfSum += mc.getFps();
+                    perfMin = Math.min(perfMin, mc.getFps());
+                    perfSamples++;
+                });
+            }
+            then(1, mc -> trace("perf", String.format(Locale.ROOT, "id=%s count=%d fps=%.1f min=%d", id, count,
+                    perfSum / (double) Math.max(1, perfSamples), perfSamples == 0 ? 0 : perfMin)));
+            return cmd("kill @e[tag=mcforge_perf]");
+        }
+
+        /**
+         * One burst per one-shot clip, timed from the generated clip table: shots 4 ticks before the first event,
+         * on it, and 6 ticks before the clip ends (a third and two thirds through a clip without events), named
+         * {@code clip_<name>_<tick>}. Pass the gen class's tables and how to start a clip on the subject, e.g.
+         * <pre>s.clips(MyMobClips.ACTIONS, MyMobClips.LENGTH_TICKS, MyMobClips.EVENT_TICKS,
+         *         (e, clip) -> ((GeoEntity) e).triggerAnim("action", clip));</pre>
+         * The camera stays where the scene put it: frame the subject first ({@code then(5, mc -> frame(...))}).
+         * Review them with the pipeline's {@code build_assets.py shots}: one contact sheet per scene.
+         */
+        Script clips(java.util.List<String> oneShot, java.util.Map<String, Integer> lengthTicks,
+                     java.util.Map<String, int[]> eventTicks, java.util.function.BiConsumer<Entity, String> start) {
+            for (String clip : oneShot) {
+                int length = lengthTicks.getOrDefault(clip, 20);
+                int[] events = eventTicks.getOrDefault(clip, new int[0]);
+                java.util.TreeSet<Integer> frames = new java.util.TreeSet<>();
+                if (events.length > 0) {
+                    frames.add(Math.max(1, events[0] - 4));
+                    frames.add(Math.max(1, events[0]));
+                } else {
+                    frames.add(Math.max(1, length / 3));
+                    frames.add(Math.max(1, 2 * length / 3));
+                }
+                frames.add(Math.max(1, length - 6));
+                burst("clip_" + clip, e -> start.accept(e, clip), frames.stream().mapToInt(Integer::intValue).toArray());
+                waitTicks(Math.max(10, length));
             }
             return this;
         }

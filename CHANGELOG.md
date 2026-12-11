@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.15.0 - 2026-12-11
+
+Lessons from four finished character-mob projects: receipts that keep every tier's evidence, a blank starting point for new mobs, and pipeline fixes found in real builds.
+
+- `pipeline` writes a blockout skeleton into `mob/` (a body and a head, placeholder clips, every convention in the docstrings) instead of a finished creature; `--example` writes the worked example. A finished design in the files a builder edits anchored new mobs to its body plan, part names and palette.
+- `verify`: each run keeps its own GameTest report copy (`gametest-server.xml`, `gametest-client.xml`) and the client game log; the output names the per-run `run_receipt` and, for a client run, a `client` summary (screenshot count, scenes, archived log). A headless run on unchanged inputs after a passing client run reports it as `client_evidence` instead of erasing it. `verify --repeat N` runs the whole check N times and stops at the first failure. The receipt carries `model_check` for the mod's own models and warnings for template metadata left in `mods.toml` / `fabric.mod.json`. `verify source` run from inside `source/` says to pass `.`.
+- `init` / `quickstart --description D --author A`; without them the template's example description and authors are replaced by the mod name and an empty authors field. New projects ignore `run-devshots/`.
+- `devlog --run SCENES-WORLD` gates an archived client log; rules can name a `world` and are skipped (listed) for logs of another world.
+- NeoForge content generators no longer emit the deprecated `bus = EventBusSubscriber.Bus.MOD` argument.
+- Kits: `kit PROJECT actions` (`ActionMachine`: one-shot actions timed from clip ticks, ended on death, with a 24-entry transition history for test messages). The geomob and boss entities tick their timers from `tick()`, so a NoAI subject finishes its action. `CubePasses` keeps GeckoLib's tracked bone matrices intact through overlay passes. The footfall kick is -3.5 (with the walk loop playing, -6 drove sprung parts into their clamps). `DevTrace` and `DevShots.trace` lines carry `scene=`.
+- Devshots: framing distance from the subject's size and the field of view (factor 1 fills about 60 % of the picture height); `Script.clips(...)` bursts every action clip around its event ticks; `Script.perf(id, count, ticks)` traces the frame rate with N copies.
+- Pipeline: `sfx` synthesises a full first sound set from `mob/sfx.py` recipes (`lib/sfxsynth.py`, numpy only); `stale` lists generators whose inputs changed since they ran; `shots` makes contact sheets of the last client run. `anim --validate` checks `REACH` and `JOINT_RANGES` pose rules; `@clip(keep=...)` keeps rest-valued channels; `gen/<Mob>Clips.java` gains `EVENT_TICKS` and `ACTIONS`. `springs` averages several logs, never writes under `--validate`, and reports kick-dominated bones instead of retuning them. `dezfight` groups by the bones' rest frames (swap-group variants no longer grow), `surface_plates` drapes plates over a round form, ambient occlusion samples the smooth surface, `specular` breaks highlights into chips, `ramp_from_image(method="bands")` reproduces cel-shaded bands.
+- The worked example's forearm keys bent the elbow backward; fixed, and the rig sign conventions are documented in its clips.
+- Guides: milestone gates and repeat runs, per-run receipts, proving a regression test red, mock-player and lethal-hit GameTest recipes, damage sources and armour, `FollowOwnerGoal` with amphibious navigation, tracked matrix origins, standing on an exact spot, synthesised sounds first, `quickstart --no-git` for mob projects, more verified NeoForge 21.1 signatures.
+
 ## 1.14.1 - 2026-12-09
 
 Character mobs: scripts build the model, Blockbench reviews and paints it, and the edit comes back as the source.

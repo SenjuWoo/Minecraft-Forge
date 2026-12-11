@@ -1,5 +1,12 @@
 # Decisions
 
+## 1.15.0
+
+- `pipeline` starts from a skeleton, not a finished creature. An agent that edits a worked example in place keeps its proportions, part list and palette and calls the result a new design; a skeleton with the rules in its docstrings carries the conventions without a look to imitate. The example stays available behind `--example` for reading API use, and `study` stays because it reports numbers only.
+- The per-run receipt is the evidence to cite. `verification.json` remains the latest run (scripts read it), but a client tier is no longer lost when a headless run follows: the client result is kept beside the build and reported while the inputs match.
+- Deferred to the backlog, lessons kept: a pet/companion kit (follow, sit, feed, owner filters), a locate/hand-off kit, and an auto-levelling `audio-check --level`. Each needs a design across loaders or an audio dependency beyond this release; the guides carry the verified recipes meanwhile.
+- `springs --validate` only reads. Validation that retunes gains made two runs of the same tree disagree; tuning is the plain command, now over the mean of several logs because one bone varied by 0.17 between identical runs.
+
 ## 1.14.1
 
 - Model making stays code-first; Blockbench is the review and finishing tool, not the builder. An agent writes shapes, rigs, mirrored limbs, UVs and clips exactly and reruns them in seconds; placing 1000+ voxel cubes through editor calls is slower, unrepeatable and harder to diff. What Blockbench does better (seeing the model from every side, painting by hand, matching a reference, owner touch-ups) is now a step in the route, and its result is kept: before 1.14.1 the generated `.bbmodel` was look-only and the next `texture` run threw edits away.

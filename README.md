@@ -85,7 +85,7 @@ The same steps on the default NeoForge 1.21.1 target, run for real. NeoForge bef
   <img src="docs/presentation/preview-oak-chair.png" width="256" height="256" alt="Preview render written by add furniture: a wooden oak chair with a slatted back, a seat and four legs, in procedural plank texture">
 </p>
 
-`pipeline` goes further for a character mob. The generated pipeline builds the example mob from code and checks each step:
+`pipeline` goes further for a character mob. It writes a blockout skeleton to build the design from (`--example` writes a complete worked creature instead); the generated pipeline builds the mob from code and checks each step. Here it builds the worked example:
 
 ![Terminal: minecraft-forge pipeline sets up the ember example mob; build_assets.py all --validate builds a rig of 20 bones, a model of 21 parts and 168 cubes with zero z-fighting, a 256 by 128 texture with glow, 5 animation clips and 7 look-sheet views, each step with 0 errors](docs/presentation/screenshot-pipeline.png)
 

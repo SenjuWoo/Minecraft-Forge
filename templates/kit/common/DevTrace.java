@@ -23,9 +23,14 @@ public final class DevTrace {
         return ENABLED ? System.getProperty(TAG_PROPERTY, "none") : "none";
     }
 
+    /**
+     * Every line carries the running scene ({@code scene=<tag>}, unless the fields already name one), so a devlog
+     * check scopes to it with {@code "where": {"scene": "lay"}} and records from scenes that show the same state on
+     * purpose (a clips scene, a covered nest) cannot fail it.
+     */
     public static void log(String kind, String fields) {
         if (ENABLED) {
-            LOGGER.info("MCFORGE-TRACE {} {}", kind, fields);
+            LOGGER.info("MCFORGE-TRACE {} {}", kind, fields.contains("scene=") ? fields : fields + " scene=" + tag());
         }
     }
 }

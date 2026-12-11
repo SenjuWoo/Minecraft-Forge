@@ -236,9 +236,16 @@ class Ctx:
         h = (q[..., 0] * 73856093) ^ (q[..., 1] * 19349663) ^ (q[..., 2] * 83492791) ^ (seed * 2654435761)
         return ((h % 1024) / 1023.0).astype(np.float32)
 
-    def specular(self, gloss=1.0):
-        """Mask of the hard highlight (key light reflected toward the viewer side)."""
-        return (self.N @ LIGHT_KEY) >= 0.985 - 0.03 * gloss
+    def specular(self, gloss=1.0, chips=0.45, seed=0, scatter=0.02):
+        """Mask of the hard highlight (key light reflected toward the viewer side), broken into one-texel chips: a
+        stable noise keeps `chips` of the contiguous highlight and sprinkles `scatter` of the other lit texels, so a
+        smooth, densely textured part shows wet glints instead of flat white blocks. chips=None gives the whole
+        contiguous highlight (hard plates, metal edges)."""
+        facing = self.N @ LIGHT_KEY
+        hot = facing >= 0.985 - 0.03 * gloss
+        if chips is None:
+            return hot
+        return (hot & (self.noise(2.0, seed=seed + 1) < chips)) | ((facing > 0.8) & (self.noise(2.0, seed=seed) < scatter))
 
 
 class Painter:
@@ -283,6 +290,10 @@ class Painter:
     def ao(self, P, N):
         if self.body is None:
             return np.ones(P.shape[:-1], np.float32)
+        # sample from the smooth surface, not the stepped voxel face: a terrace a step inside the surface read as
+        # occluded and striped large forms after ramp quantisation (the step is at most about one cell)
+        d = self.body(P[..., 0], P[..., 1], P[..., 2])
+        P = P - N * np.clip(d, -1.5, 1.5)[..., None]
         acc = np.zeros(P.shape[:-1], np.float32)
         for k, dk in enumerate((0.8, 1.8, 3.2)):
             Q = P + N * dk

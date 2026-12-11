@@ -79,6 +79,11 @@ final class DevScenes {
                     .forEach(id -> s.cmd("playsound " + id + " neutral @a ~ ~ ~ 0.6 1").waitTicks(6));
             s.cmd("gamerule sendCommandFeedback true");
         }
+        // One burst per one-shot clip, timed from the generated clip table (shots clip_<name>_<tick>); review them as
+        // one contact sheet with the pipeline's `build_assets.py shots`:
+        //   s.tag("clips").then(5, mc -> DevShots.frame(mc, 20f, 10f, 1.0))
+        //          .clips(MyMobClips.ACTIONS, MyMobClips.LENGTH_TICKS, MyMobClips.EVENT_TICKS,
+        //                 (e, clip) -> ((GeoEntity) e).triggerAnim("action", clip));
         // Shooting the local player's own body (a costume, a transformation, a render layer): orbiting with
         // tp would move the body being shot, so shotPlayer puts a client-only stand where the camera goes and
         // aims it at the player; restoreCamera ends the scene:

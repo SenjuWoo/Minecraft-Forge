@@ -176,12 +176,15 @@ class Cube:
 _FACE_PLANE = {"north": (2, -1), "south": (2, 1), "east": (0, 1), "west": (0, -1), "up": (1, 1), "down": (1, -1)}
 
 
-def dezfight(cubes, eps: float = 0.01) -> int:
+def dezfight(cubes, eps: float = 0.01, bone_chains: dict | None = None) -> int:
     """Separate same-facing coplanar overlapping faces by inflating the smaller cube.
 
     Procedural generators produce coplanar faces in one rigid frame (authored boxes
-    that share a plane), which model-check flags as z-fighting. Per (bone, frame)
-    group, every pair of same-facing faces within eps whose rectangles overlap gets
+    that share a plane), which model-check flags as z-fighting. Groups use model-check's
+    rigid-frame key: the rest rotations of the bone chain (bone_chains: bone -> key, from
+    the rig) plus the cube's own frame, so cubes of different unrotated bones (swap-group
+    variants in one place) are compared like model-check compares them. Without
+    bone_chains each bone is its own group (the old behaviour). Per group, every pair of same-facing faces within eps whose rectangles overlap gets
     resolved by growing the smaller cube's inflate to the bigger one's + 0.03 px,
     iterating until stable: no geometry or UV moves, and clean models are untouched
     (no cube gains inflate, so their geometry stays byte-identical). Returns how
@@ -189,7 +192,8 @@ def dezfight(cubes, eps: float = 0.01) -> int:
     """
     groups: dict = {}
     for cube in cubes:
-        key = (cube.bone, None if cube.frame is None else (cube.frame.pivot, cube.frame.rotation))
+        chain = bone_chains.get(cube.bone, cube.bone) if bone_chains is not None else cube.bone
+        key = (chain, None if cube.frame is None else (cube.frame.pivot, cube.frame.rotation))
         groups.setdefault(key, []).append(cube)
     inflated = set()
     for _ in range(10):
@@ -224,6 +228,25 @@ def dezfight(cubes, eps: float = 0.01) -> int:
         if not changed:
             break
     return len(inflated)
+
+
+def rest_chains(bones: list[dict]) -> dict:
+    """bone -> rigid-frame key of its rest pose (model-check's): the (pivot, rotation) of every rotated bone on the
+    path from the root; bones with no rotated ancestor share the model frame ()."""
+    by = {b["name"]: b for b in bones}
+    out: dict = {}
+
+    def key(name):
+        if name in out:
+            return out[name]
+        b = by[name]
+        base = key(b["parent"]) if b.get("parent") in by else ()
+        rot = tuple(round(float(v), 4) for v in (b.get("rotation") or (0, 0, 0)))
+        out[name] = base + (((tuple(round(float(v), 4) for v in b["pivot"]), rot),) if any(rot) else ())
+        return out[name]
+    for name in by:
+        key(name)
+    return out
 
 
 def voxelize(shape, cell: float, offset: float = 0.0):

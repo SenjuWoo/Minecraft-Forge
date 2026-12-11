@@ -185,7 +185,8 @@ def content_class(loader: str, era: str, package: str, mod_id: str, name: str, k
             lines.append(f"        FabricDefaultAttributeRegistry.register({attributes[0]}, {attributes[1]}.createAttributes());")
         lines += ["    }", "}"]
         return _finish(package, "\n".join(lines) + "\n", loader, extra)
-    annotation = ("@EventBusSubscriber(modid = {0}.MOD_ID, bus = EventBusSubscriber.Bus.MOD)" if loader == "neoforge"
+    # NeoForge (21.1 and 26.x) infers the bus from the event type; bus() is deprecated for removal there.
+    annotation = ("@EventBusSubscriber(modid = {0}.MOD_ID)" if loader == "neoforge"
                   else "@Mod.EventBusSubscriber(modid = {0}.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)").format(name)
     lines += [annotation, f"public final class {name} {{", f'    public static final String MOD_ID = "{mod_id}";']
     for row in registrations:
@@ -226,7 +227,7 @@ def client_class(loader: str, package: str, name: str, content: str, entity: str
                 f"        EntityRendererRegistry.register({content}.TYPE, {renderer}::new);\n"
                 f"        EntityModelLayerRegistry.registerModelLayer({model}.LAYER, {model}::createBodyLayer);\n    }}\n}}\n")
     else:
-        annotation = ("@EventBusSubscriber(modid = {0}.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)" if loader == "neoforge"
+        annotation = ("@EventBusSubscriber(modid = {0}.MOD_ID, value = Dist.CLIENT)" if loader == "neoforge"
                       else "@Mod.EventBusSubscriber(modid = {0}.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)").format(content)
         body = (f"{annotation}\npublic final class {name} {{\n    private {name}() {{\n    }}\n\n    @SubscribeEvent\n"
                 f"    public static void renderers(EntityRenderersEvent.RegisterRenderers event) {{\n"

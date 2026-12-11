@@ -108,7 +108,49 @@ def _set_property(text: str, key: str, value: str, *, add: bool = False) -> str:
     return text.rstrip("\n") + f"\n{key}={value}\n" if add else text
 
 
-def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: str, loader_version: str | None):
+# Quotes and backslashes break the TOML/JSON strings; $ and <% start Gradle `expand` templates in mods.toml and
+# fabric.mod.json, so the build fails on them.
+TEXT_FIELD = re.compile(r"(?!.*<%)[^\x00-\x1f\"'\\$]{1,300}")
+TEMPLATE_DESCRIPTIONS = ("Example mod description.", "This is an example description! Tell everyone what your mod is about!")
+TEMPLATE_AUTHORS = ("YourNameHere, OtherNameHere", "Me!")
+
+
+def _metadata(path: Path, text: str, name: str, description: str | None, authors: str | None) -> str:
+    """Replace the template's example description and authors (they shipped in release JARs otherwise)."""
+    description = description or f"{name}."
+    if path.name in {"mods.toml", "neoforge.mods.toml"}:
+        text = re.sub(r"(?s)description='''.*?'''", lambda _: f"description='''{description}'''", text, count=1)
+        if authors:
+            text = re.sub(r'(?m)^#?authors="[^"\n]*"', lambda _: f'authors="{authors}"', text, count=1)
+        else:
+            text = re.sub(r'(?m)^authors="YourNameHere, OtherNameHere"', '#authors=""', text, count=1)
+    elif path.name == "fabric.mod.json":
+        text = text.replace(f'"description": "{TEMPLATE_DESCRIPTIONS[1]}"', f'"description": {json.dumps(description)}')
+        text = re.sub(r'(?s)"authors": \[.*?\]', lambda _: '"authors": [' + (json.dumps(authors) if authors else "") + "]", text, count=1)
+    elif path.name == "gradle.properties":
+        text = _set_property(text, "mod_description", description)
+        text = _set_property(text, "mod_authors", authors or "")
+    return text
+
+
+def metadata_warnings(project: Path) -> list[str]:
+    """Template text left in the mod's metadata: an example description or authors ship in the release JAR."""
+    found = []
+    for rel in ("src/main/resources/META-INF/neoforge.mods.toml", "src/main/resources/META-INF/mods.toml",
+                "src/main/templates/META-INF/neoforge.mods.toml", "src/main/resources/fabric.mod.json", "gradle.properties"):
+        path = project / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if any(t in text for t in TEMPLATE_DESCRIPTIONS):
+            found.append(f"{rel}: the template's example description is still there (it ships in the JAR)")
+        if any(t in text for t in TEMPLATE_AUTHORS):
+            found.append(f"{rel}: the template's example authors are still there")
+    return found
+
+
+def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: str, loader_version: str | None,
+                   description: str | None = None, authors: str | None = None):
     """Extract the pinned template, renaming only its known example namespace."""
     from .targets import archive_path
     family = target["family"]
@@ -144,6 +186,8 @@ def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: s
                     text = text.replace(f"com.example.{mod_id}", package)
                 if path.name in {"mods.toml", "neoforge.mods.toml", "fabric.mod.json"}:
                     text = text.replace("Example Mod", name)
+                if path.name in {"mods.toml", "neoforge.mods.toml", "fabric.mod.json", "gradle.properties"}:
+                    text = _metadata(path, text, name, description, authors)
                 if path.name == "fabric.mod.json":
                     # The template's CC0 notice covers the template, not the mod written from it.
                     text = text.replace('"license": "CC0-1.0"', '"license": "All-Rights-Reserved"')
@@ -179,6 +223,12 @@ def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: s
             path.write_bytes(data)
     if family == "fabric-loom":
         add_fabric_tests(stage, mod_id, package, name, target["minecraft"])
+    ignore = stage / ".gitignore"
+    # devshots (verify --client) plays in run-devshots/: a whole game directory that must never be committed.
+    existing = ignore.read_text(encoding="utf-8") if ignore.is_file() else ""
+    if "run-devshots" not in existing:
+        ignore.write_text(existing.rstrip("\n") + ("\n\n" if existing else "") + "# minecraft-forge devshots game directory\nrun-devshots/\n",
+                          encoding="utf-8", newline="\n")
     if (stage / "gradlew").is_file():
         (stage / "gradlew").chmod(0o755)
 
@@ -552,7 +602,8 @@ def loader_version_ok(target: dict, version: str) -> bool:
 
 def init_project(destination: Path, mod_id: str, package: str, name: str, neo_version: str | None = None, *,
                  with_tests: bool = False, examples: bool = True, loader: str | None = None, minecraft: str | None = None,
-                 loader_version: str | None = None, target_id: str | None = None, fetch: bool = False, git: bool = True) -> dict:
+                 loader_version: str | None = None, target_id: str | None = None, fetch: bool = False, git: bool = True,
+                 description: str | None = None, authors: str | None = None) -> dict:
     """Create a project; without examples the template's example code goes and its main class is named after the mod.
 
     git: make the published project a Git repository with one commit (also skipped by MCFORGE_GIT=0). A caller that
@@ -582,6 +633,9 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
         suggestion = suggestion if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}", suggestion) else "My Mod"
         raise ValueError(f"name {name!r} must be 1-80 plain letters, numbers, spaces, underscores, dots or hyphens, "
                          f"starting with a letter or digit, e.g. {suggestion!r}")
+    for label, value in (("description", description), ("authors", authors)):
+        if value is not None and not TEXT_FIELD.fullmatch(value):
+            raise ValueError(f"--{label} must be 1-300 characters without quotes, backslashes, line breaks, $ or <% (Gradle expands those)")
     from .targets import resolve_remote, select_target
     if fetch:
         target = resolve_remote(loader or "neoforge", minecraft or "", loader_version or neo_version)
@@ -600,7 +654,7 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
     with tempfile.TemporaryDirectory(prefix=".mcforge-", dir=destination.parent) as scratch:
         stage = Path(scratch) / "project"
         stage.mkdir()
-        stage_template(target, stage, mod_id, package, name, version)
+        stage_template(target, stage, mod_id, package, name, version, description, authors)
         if digest(stage / "gradle/wrapper/gradle-wrapper.jar") != target["gradle_wrapper_sha256"]:
             raise ValueError("Template wrapper differs from its recorded hash")
         warnings = [] if examples else strip_examples(stage, mod_id, package)
