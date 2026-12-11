@@ -55,7 +55,7 @@ def main() -> int:
         # and constants of the pipeline example, and the kit classes that read them.
         resolved = run("libs", "--add", "geckolib", "--project", str(project), "--version", "4.9.3")
         assert resolved["loader"] == "neoforge" and resolved["version"] == "4.9.3", resolved
-        pipe = run("pipeline", str(project), "--mob", "ci_sentinel", "--dir", str((work / f"{target}-pipeline").resolve()))
+        pipe = run("pipeline", str(project), "--mob", "ci_sentinel", "--dir", str((work / f"{target}-pipeline").resolve()), "--example")
         run("kit", str(project), "geomob", "--mob", "ci_sentinel")
         # A home for it: the home block, the anchored structure type and their GameTests (the test mod exists by now).
         run("kit", str(project), "home", "--mob", "ci_sentinel")
