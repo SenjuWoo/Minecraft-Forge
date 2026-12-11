@@ -38,6 +38,8 @@ class Templates(unittest.TestCase):
         self.assertIn("for (List<String> group : @PASCAL@Rig.SWAP_GROUPS)", model)
         self.assertIn("bone.setHidden(i != shown);", model)
         self.assertIn("protected int variant(@PASCAL@Entity entity, List<String> group)", model)
+        placeholder = (ROOT / "templates/kit/geomob/Rig.java").read_text(encoding="utf-8")
+        self.assertIn("public static final List<List<String>> SWAP_GROUPS = List.of();", placeholder)
 
     def test_arena_template_names_batch_cross_talk(self):
         arena = (ROOT / "templates/testing/src/gameTest/java/ArenaTests.java").read_text(encoding="utf-8")

@@ -105,7 +105,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("command", choices=[*commands, "all"])
     ap.add_argument("--validate", action="store_true", help="run the generator's validators and fail on findings")
     ap.add_argument("rest", nargs="*", help="command-specific arguments")
-    args = ap.parse_args(argv)
+    args = ap.parse_intermixed_args(argv)    # 3.11 argparse binds rest early: `springs --validate log=X` failed
     targets = all_order if args.command == "all" else [args.command]
     for name in targets:
         mod = importlib.import_module(commands[name])

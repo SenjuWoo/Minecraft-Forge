@@ -12,5 +12,8 @@ public final class @PASCAL@Rig {
     /** The bone the head look is added to; no clip keys it. */
     public static final String LOOK = "head_look";
 
+    /** Swap groups (alternative bones in one place); the model shows one member of each. */
+    public static final List<List<String>> SWAP_GROUPS = List.of();
+
     public static final List<SpringBones.Def> SPRINGS = List.of();
 }

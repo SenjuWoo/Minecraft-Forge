@@ -4,7 +4,8 @@
 
 Fixes found building and reviewing the next character mob, two of them reported by the owner from game screenshots.
 
-- Kit geomob: the model now hides every swap-group variant but one each frame (`<Mob>Rig.SWAP_GROUPS`, pick the shown member in `variant(entity, group)`). Before, all variants drew at once: closed eyelids showed across open eyes in game, while the offline sheets (which hide variants) looked right. Projects made with earlier kits keep their own model class: add the loop from the template.
+- Kit geomob: the model now hides every swap-group variant but one each frame (`<Mob>Rig.SWAP_GROUPS`, pick the shown member in `variant(entity, group)`). Before, all variants drew at once: closed eyelids showed across open eyes in game, while the offline sheets (which hide variants) looked right. Projects made with earlier kits keep their own model class: add the loop from the template (and `SWAP_GROUPS` to a placeholder Rig the pipeline has not regenerated).
+- `build_assets.py` parses options anywhere on the line (`springs --validate log=FILE` failed with "unrecognized arguments" on Python 3.11).
 - `model --validate` fails a plate (a cube 0.5 px thin or less) that another bone's cube passes through; model-check sees coplanar faces only. The worked example's snout no longer reaches into its eye plate.
 - Devshots world cleanup: slimes and magma cubes are shrunk to the smallest size before the kill (a killed slime split into smaller ones that stayed in the scene), and a second kill pass follows a few ticks later.
 - `texture --validate` compares mirrored parts (`NAME_l` / `NAME_r`): more than 3 % of mirrored texels in another palette ramp fails with the part and region; `mob/look.py` `ASYMMETRIC` lists deliberate exceptions. The skeleton's `mob/paint.py` documents the paint order (line decals last).
