@@ -28,7 +28,14 @@ final class DevScenes {
         }
         // difficulty normal: peaceful deletes hostile subjects and actors. Clear what world generation spawned
         // (slimes, animals), or wild copies of the subject hijack @e[type=...,limit=1] lookups in later scenes.
+        // A killed slime or magma cube splits into smaller ones: shrink them to the smallest size first (it does not
+        // split), then kill everything, and kill again a few ticks later for children of modded splitting mobs and
+        // the loot the first pass dropped.
         s.cmd("difficulty normal").cmd("gamerule doDaylightCycle false").cmd("gamerule doWeatherCycle false").cmd("gamerule doMobSpawning false")
+                .cmd("execute as @e[type=minecraft:slime] run data merge entity @s {Size:0}")
+                .cmd("execute as @e[type=minecraft:magma_cube] run data merge entity @s {Size:0}")
+                .cmd("kill @e[type=!minecraft:player]")
+                .waitTicks(3)
                 .cmd("kill @e[type=!minecraft:player]")
                 .cmd("weather clear").cmd("time set 6000")
                 .cmd("summon " + DevShots.SUBJECT + " 0.5 -60 0.5 {NoAI:1b,PersistenceRequired:1b,Silent:1b,Rotation:[180f,0f]}")
@@ -67,6 +74,26 @@ final class DevScenes {
             s.shotFramed("night_back", 200f, 10f, 1.0);
             s.cmd("time set 6000").waitTicks(40);
         }
+        if (DevShots.named("springs")) {
+            // Spring measurement (opt-in: --scenes springs): the subject glides along x on a sine path, 2 blocks each
+            // way, 60 ticks a cycle (peak 0.21 block/tick), with its motion set so the walk loop plays. The pipeline's
+            // `build_assets.py springs` measures this scene by default. A standing subject under-reads and per-tick
+            // teleports with instant reversals over-read; this path converges in one or two retunes.
+            s.tag("springs").then(5, mc -> DevShots.frame(mc, 60f, 8f, 1.6));
+            for (int t = 0; t < 240; t++) {
+                double phase = 2 * Math.PI * t / 60.0;
+                double x = 0.5 + 2.0 * Math.sin(phase);
+                double vx = 2.0 * Math.cos(phase) * 2 * Math.PI / 60.0;
+                s.server(0, e -> {
+                    e.setPos(x, -60, 0.5);
+                    e.setDeltaMovement(vx, 0, 0);
+                });
+            }
+            s.snap("springs_end").server(10, e -> {
+                e.setPos(0.5, -60, 0.5);
+                e.setDeltaMovement(0, 0, 0);
+            });
+        }
         if (DevShots.named("audio")) {
             // Plays every sound event of this mod once (opt-in: --scenes audio). devlog then fails on a
             // missing file or an unknown event, which a sound that only plays deep in a sequence would otherwise hide
@@ -79,6 +106,11 @@ final class DevScenes {
                     .forEach(id -> s.cmd("playsound " + id + " neutral @a ~ ~ ~ 0.6 1").waitTicks(6));
             s.cmd("gamerule sendCommandFeedback true");
         }
+        // Faces of tall subjects: shotFramedAt aims at a fraction of the hitbox height (0.9 for a face; shotFramed aims
+        // at the middle, which frames the chest). A mood or expression scene loops the mob's synced states:
+        //   for (byte mood = 0; mood < MyMob.MOODS; mood++) { byte m = mood;
+        //       s.server(10, e -> ((MyMob) e).setMood(m)).shotFramed("mood_" + m, 0f, 8f, 1.0)
+        //        .shotFramedAt("mood_" + m + "_face", 0f, 4f, 0.45, 0.9); }
         // One burst per one-shot clip, timed from the generated clip table (shots clip_<name>_<tick>); review them as
         // one contact sheet with the pipeline's `build_assets.py shots`:
         //   s.tag("clips").then(5, mc -> DevShots.frame(mc, 20f, 10f, 1.0))

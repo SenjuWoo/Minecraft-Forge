@@ -23,6 +23,19 @@ public final class ArenaTests {
     /** The floor block under {@link #STAND}. */
     public static final BlockPos FLOOR = STAND.below();
 
+    // Tests of one batch run at the same time on neighbouring plots: a mob with a 16-24 block target or follow range
+    // picks targets and players from the next plot. Give target-choice tests their own batch and clear leftover mock
+    // players before it (NeoForge 1.21.1):
+    //   @GameTest(template = "arena", batch = "targeting") ... on each target-choice test, and
+    //   @BeforeBatch(batch = "targeting")
+    //   public static void clearPlayers(ServerLevel level) {
+    //       for (ServerPlayer p : List.copyOf(level.players())) level.removePlayerImmediately(p, Entity.RemovalReason.DISCARDED);
+    //   }
+    // makeMockServerPlayerInLevel() answers isCreative() == true in every game mode; a rule that exempts creative
+    // players never fires against it. Hurt-by-player tests: makeMockPlayer(GameType.SURVIVAL). spawnWithNoFreeWill
+    // removes goals but not target goals and does not set NoAI: a "passive" mob can still pick a target.
+    // Put the state in every assertion message (targets, distances, rule results) so a flake explains itself.
+
     // Regression guard for the stand height: a 1.4-block-wide mob must stay on the floor, alive and unhurt.
     @GameTest(template = "arena", timeoutTicks = 200)
     public static void largeMobStandsUnhurtOnTheArenaFloor(GameTestHelper helper) {

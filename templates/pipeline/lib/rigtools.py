@@ -81,6 +81,8 @@ def java(m: dict) -> str:
                   "    public static final String LOOK = null;", ""]
     for g, members in m["swap_groups"].items():
         lines.append(f"    public static final List<String> SWAP_{g.upper()} = List.of({', '.join(x.upper() for x in members)});")
+    lines += ["    /** Every swap group: the model shows one member of each (the first by default) and hides the rest. */",
+              f"    public static final List<List<String>> SWAP_GROUPS = List.of({', '.join('SWAP_' + g.upper() for g in m['swap_groups'])});"]
     lines += ["", "    /** Bones code writes every frame; no clip keys them. */",
               f"    public static final Set<String> PROCEDURAL = Set.of({', '.join(x.upper() for x in m['procedural'])});", "",
               "    public static final List<SpringBones.Def> SPRINGS = List.of("]

@@ -1,5 +1,11 @@
 # Decisions
 
+## 1.15.1
+
+- The kit model hides swap variants itself rather than leaving it to each mob: every rig with a swap group drew all variants until someone noticed, and the offline sheets could not show it because the renderer hides variants. Projects keep their copied model class (kits are owned source); the changelog names the loop to add.
+- Plate piercing is a model gate, not a paint rule: the offending cube belongs to another part, and the fix is geometry. Plates are recognised by thickness (0.5 px or less), so no naming convention is needed; swap siblings are exempt because they share their space by design.
+- Mirrored-part paint is compared by palette ramp, not exact colour: lighting differs between sides by design, a different material does not.
+
 ## 1.15.0
 
 - `pipeline` starts from a skeleton, not a finished creature. An agent that edits a worked example in place keeps its proportions, part list and palette and calls the result a new design; a skeleton with the rules in its docstrings carries the conventions without a look to imitate. The example stays available behind `--example` for reading API use, and `study` stays because it reports numbers only.

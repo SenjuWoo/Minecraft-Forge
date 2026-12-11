@@ -17,6 +17,14 @@ VIEWS = [
 ]
 
 # id: (what to look for, in the owner's words, [views that show it]). One row per feature of the brief.
+# Line features (straps, seams, trims, markings) are rows of topology, not prose: where each line starts, where it
+# ends, and what does NOT exist ("strap: plate top corner -> neck", "NO line from the plate's outer edge"). A prose row
+# ("straps") let an invented line survive two reviews. Reference crops in pipeline.json "references"
+# ([{"view": "front", "ref": "reference/front.png", "box": [x0, y0, x1, y1]}]) make `sheets` write
+# media/look/compare_<view>.png, the reference left and the render right: review compares, not renders alone.
 CHECKLIST = {
     "silhouette": ("reads as the brief's creature at a glance from the side and three-quarter views", ["side", "front34"]),
 }
+
+# Parts whose left and right paint differ on purpose (a scar, one eye plate); texture --validate compares the rest.
+ASYMMETRIC: set = set()

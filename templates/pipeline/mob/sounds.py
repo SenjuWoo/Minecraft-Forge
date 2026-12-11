@@ -31,3 +31,13 @@ EVENTS = {
     # "death": ("Sentinel falls", "death", {}),
     # "step": ("Footsteps", "step_*", {"volume": 0.6}),
 }
+
+# `audio export` cuts per sound, keyed by the stem without its _N suffix: onset (start at the hit, not the take's
+# head), max_s (length cap with a fade), split (every onset of a multi-hit take becomes <stem>_1.._n).
+CUTS = {
+    # "step": {"onset": True, "max_s": 0.4, "split": True},
+    # "hurt": {"onset": True, "max_s": 0.8},
+}
+
+# Sounds meant to be much quieter than the set (`audio --validate` fails a file 10 dB under the median otherwise).
+QUIET: set = set()

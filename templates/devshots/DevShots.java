@@ -462,6 +462,18 @@ public final class DevShots {
             return then(3, mc -> shot(mc, name));
         }
 
+        /**
+         * As {@link #shotFramed}, aimed at {@code aimFrac} of the subject's hitbox height instead of its middle
+         * (0.9 for a face: shotFramed frames the chest of a tall mob).
+         */
+        Script shotFramedAt(String name, float yaw, float pitch, double factor, double aimFrac) {
+            then(5, mc -> {
+                Entity e = needSubject(mc);
+                place(mc, yaw, pitch, framingDistance(mc, e) * factor, e.getBbHeight() * aimFrac);
+            });
+            return then(3, mc -> shot(mc, name));
+        }
+
         /** Shoot the local player's own body from a camera stand (see placeOnPlayer); end the scene with {@link #restoreCamera}. */
         Script shotPlayer(String name, float yaw, float pitch, double factor) {
             then(5, mc -> frameOnPlayer(mc, yaw, pitch, factor));

@@ -77,7 +77,7 @@ def parts() -> list[Part]:
                                                             ellipsoid((0, 19.5, 0), (5.0, 1.8, 2.6)))),
         Part("belly_plate", "torso", "blob", "plate", superellipsoid((0, 15.5, -2.4), (2.8, 3.0, 0.9), 3.0), cell=CELL_DETAIL, tpp=TPP_DETAIL),
         Part("head", "head", "blob", "hide", superellipsoid((0, 25, 0), (4.0, 3.8, 3.8), 3.2)),
-        Part("snout", "head", "blob", "plate", superellipsoid((0, 23.6, -4.0), (1.8, 1.2, 1.0), 2.6), cell=CELL_DETAIL, tpp=TPP_DETAIL),
+        Part("snout", "head", "blob", "plate", superellipsoid((0, 23.1, -4.0), (1.8, 1.15, 1.0), 2.6), cell=CELL_DETAIL, tpp=TPP_DETAIL),
         # pixel-art plates: raw boxes just proud of the voxel surface, at a higher texel density, one per swap variant
         Part("eyes_open", "eyes_open", "box", "eyes_open", lo=(-3.0, 24.4, -4.30), hi=(3.0, 26.4, -4.10), tpp=8, hide=PLATE_BACK),
         Part("eyes_closed", "eyes_closed", "box", "eyes_closed", lo=(-3.0, 24.4, -4.33), hi=(3.0, 26.4, -4.13), tpp=8, hide=PLATE_BACK),

@@ -531,6 +531,65 @@ def run(args) -> int:
     return 0
 
 
+SYMMETRY_TOLERANCE = 0.03      # share of a left part's texels whose mirror partner may be another ramp family
+
+
+def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
+    """Mirrored parts (NAME_l / NAME_r) must carry the same paint: for every texel of the left part, the nearest texel
+    of the right part at the mirrored rest position (-x, y, z) must be in the same palette ramp. One-sided paint bugs
+    (a highlight painted over a strap on one side only, because the light comes from one side) fail here instead of
+    in the owner's review. Parts named in mob/look.py ASYMMETRIC (scars, eye plates) are skipped."""
+    family = {palette.rgb(h): name for name, ramp in pal["ramps"].items() for h in ramp}
+    texels: dict = {}
+    for c in fj["cubes"]:
+        cube = modeltools.cube_from_json(c)
+        for face, (u, v, w, h) in c["uv"].items():
+            patch = img[v:v + h, u:u + w]
+            if patch.shape[:2] != (h, w):
+                continue
+            P = face_points(cube, face, w, h).reshape(-1, 3)
+            rgba = patch.reshape(-1, 4)
+            keep = rgba[:, 3] > 0
+            fam = [family.get(tuple(int(x) for x in px[:3]), "#%02x%02x%02x" % tuple(int(x) for x in px[:3])) for px in rgba[keep]]
+            entry = texels.setdefault(c["blob"], ([], []))
+            entry[0].append(P[keep])
+            entry[1].extend(fam)
+    problems = []
+    for left in sorted(n for n in texels if n.endswith("_l")):
+        right = left[:-2] + "_r"
+        if right not in texels or left[:-2] in asymmetric or left in asymmetric:
+            continue
+        PL, FL = np.concatenate(texels[left][0]), np.asarray(texels[left][1])
+        PR, FR = np.concatenate(texels[right][0]), np.asarray(texels[right][1])
+        if not len(PL) or not len(PR):
+            continue
+        mirrored = PL * np.array([-1.0, 1.0, 1.0])
+        nearest = np.empty(len(PL), np.int64)
+        dist = np.empty(len(PL))
+        for start in range(0, len(PL), 1024):             # blocks on both sides keep memory bounded on large parts
+            block = mirrored[start:start + 1024]
+            best = np.full(len(block), np.inf)
+            arg = np.zeros(len(block), np.int64)
+            for r0 in range(0, len(PR), 4096):
+                d = ((block[:, None, :] - PR[None, r0:r0 + 4096, :]) ** 2).sum(-1)
+                i = d.argmin(1)
+                v = d[np.arange(len(block)), i]
+                better = v < best
+                best[better], arg[better] = v[better], i[better] + r0
+            nearest[start:start + 1024] = arg
+            dist[start:start + 1024] = np.sqrt(best)
+        close = dist <= 1.0                       # different geometry is the model check's business, not paint
+        differs = close & (FL != FR[nearest])
+        if close.sum() and differs.sum() > SYMMETRY_TOLERANCE * close.sum():
+            box = PL[differs]
+            lo, hi = box.min(0).round(1).tolist(), box.max(0).round(1).tolist()
+            pairs = sorted({f"{a} vs {b}" for a, b in zip(FL[differs], FR[nearest][differs])})[:3]
+            problems.append(f"{left}/{right}: {int(differs.sum())} of {int(close.sum())} mirrored texels differ in ramp "
+                            f"({', '.join(pairs)}) in {lo}..{hi} (paint line decals last; list a deliberate asymmetry "
+                            "in mob/look.py ASYMMETRIC)")
+    return problems
+
+
 def validate(args) -> int:
     errs = []
     pal = palette.load()
@@ -563,6 +622,13 @@ def validate(args) -> int:
             print(f"{name}: hand-painted colours outside palette.json are allowed for a Blockbench edit")
         elif stray and pal.get("strict", True):
             errs.append(f"{name}: {len(stray)} colours outside palette.json, e.g. {stray[:4]} (add a ramp or set \"strict\": false)")
+        if not edited:
+            try:
+                from mob import look as ML
+                asymmetric = set(getattr(ML, "ASYMMETRIC", ()))
+            except ImportError:
+                asymmetric = set()
+            errs += [f"{name}: {e}" for e in symmetry_problems(fj, img, pal, asymmetric)]
         mask = paths.TEX / f"{name}_glowmask.png"
         if mask.exists():
             g = np.asarray(Image.open(mask).convert("RGBA"))

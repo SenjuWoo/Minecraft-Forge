@@ -30,13 +30,13 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `mob/paint.py` one function per material, `palette.json` | `texture` | `textures/entity/<mob>.png`, `_glowmask.png`, `_uvtest.png`, `media/<mob>.bbmodel` |
 | `media/<mob>.bbmodel` edited and saved in Blockbench | `bbimport [FILE]` (`bbimport drop` undoes it) | `mob/edited/<mob>.bbmodel`: from then on `model` and `texture` build from it instead of `mob/model.py` and `mob/paint.py` |
 | `mob/clips.py` one function per clip | `anim` (`anim sheet` for contact sheets) | `animations/entity/<mob>.animation.json`, `gen/<Mob>Clips.java` |
-| `mob/look.py` views and the look checklist | `sheets` | `media/look/*.png`, `media/look/CHECKLIST.md` |
+| `mob/look.py` views, the look checklist, `REFERENCES` crops | `sheets` | `media/look/*.png`, `media/look/CHECKLIST.md`, `compare_<view>.png` (reference left, render right) |
 | `mob/sprites.py` item, particle, block and GUI art drawn with `lib/pixel.py` | `sprites` | `textures/<path>.png`, item models |
 | `mob/sounds.py` events; OGG files in `assets/<mod>/sounds/<mob>/` | `sounds` | `sounds.json`, subtitles, `gen/<Mob>Sounds.java` |
 | `mob/world.py` structure templates, worldgen data, natural spawns (not part of `all`: opt in) | `world` | `data/<mod>/structure/*.nbt`, `worldgen/structure*`, biome and structure tags, biome modifier |
 | layer textures (`<mob>_glowmask.png`, overlays) | `cubes` (in `all`) | `gen/<Mob>Cubes.java`: the cubes each selective pass redraws (kit `CubePasses`) |
 | `mob/sfx.py` recipes from `lib/sfxsynth.py` | `sfx` | synthesised takes in `audio/export/sfx/` (then `audio export`) |
-| `audio/export/<voice\|sfx\|music>/` staged takes | `audio export [DIR]`, `audio --validate` | levelled mono OGGs in `assets/<mod>/sounds/<mob>/`; silent, clipping and copied variants fail |
+| `audio/export/<voice\|sfx\|music>/` staged takes, `mob/sounds.py` `CUTS` | `audio export [DIR]`, `audio --validate` | levelled mono OGGs in `assets/<mod>/sounds/<mob>/` (onset cut, length cap, split per `CUTS`); silent, clipping, copied and 10 dB-too-quiet files fail |
 | `mob/commands.py` (optional) | your own commands | `COMMANDS` adds modules from `mob/`; `ALL_ORDER` puts them into `all` |
 | - | `springs [scene] [log=FILE ...]` | `spring_gains.json` from the client trace, mean of several logs (then `rig`); `--validate` only reads |
 | - | `shots [RUN]` | `<run>/sheets/<scene>.png` and a centre crop from the client run's screenshots |

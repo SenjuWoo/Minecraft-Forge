@@ -6,12 +6,16 @@ left out). Ordinary motion should peak at 65-85 %: lower looks stiff, higher rid
 
 `build_assets.py springs [scene] [log=FILE ...]` reads the dev client log (several log= files: the mean of each
 bone's peak over those runs, since one bone moves up to 0.17 between identical runs), takes each bone's last peak
-in that scene (default: any) and writes spring_gains.json so the peak lands on 75 %. The springs are linear below
+in that scene (default: the `springs` scene when the log has one, else any) and writes spring_gains.json so the peak lands on 75 %. The springs are linear below
 the clamp, so one step lands close: rerun `rig`, the client scene and this command until `springs --validate`
 passes. `--validate` only reads: it never rewrites spring_gains.json (a validate after an aborted run would retune
 from a stale log). A bone still above the band at the gain floor is kick-dominated (footfall or hit impulses, not
 gain): it is reported, not retuned; lower the kick in the client code instead.
-Record peaks from scripted stations (a NoAI subject moved by the scene); AI wandering differs from run to run.
+Record peaks from the template's opt-in `springs` scene (`--scenes springs`): the subject glides on a sine path
+(peak 0.21 block/tick), the one measurement that converged (one retune; two when a bone starts far above its
+clamp). A standing subject under-reads
+(gains 3-30x too high) and per-tick teleports with instant reversals over-read 10-80x; AI wandering differs from run
+to run.
 """
 from __future__ import annotations
 
@@ -54,6 +58,9 @@ def _one(log: Path, scene) -> dict:
 def peaks(args) -> dict:
     """Each bone's peak: the last in the scene, averaged over every log given."""
     scene, logs = options(args)
+    if scene is None and any(_one(log, "springs") for log in logs):
+        scene = "springs"
+        print("springs: measuring the springs scene (pass another scene id to override)")
     runs = [_one(log, scene) for log in logs]
     names = set().union(*runs)
     return {n: sum(r[n] for r in runs if n in r) / sum(1 for r in runs if n in r) for n in names}

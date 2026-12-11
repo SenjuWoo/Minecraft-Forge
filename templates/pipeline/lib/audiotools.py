@@ -12,9 +12,18 @@ eats the level), silence trimmed at both ends, RMS levelling (short sounds canno
 limiter under -1 dBFS, mono OGG Vorbis (stereo plays without distance attenuation; a jukebox disc too). Files land
 flat in sounds/<mob>/ under their own stem; only files whose bytes changed are written.
 
+Per sound (mob/sounds.py CUTS, keyed by the stem without its _N variant suffix): `onset` starts the file 10 ms before
+the first 10 ms window within 30 dB of the peak (generated takes run 2 s with the hit anywhere: a head trim kept the
+silence and the level landed at -41 dB), `max_s` cuts it there with a 100 ms fade, `split` cuts every onset of a
+multi-hit take into <stem>_1.._n, always numbered (three clean step variants from two takes). A staged variant
+(step_2) is cut by its family's rule without split; two takes that would write one name fail the export. Example:
+CUTS = {"step": {"onset": True, "max_s": 0.4, "split": True}, "hurt": {"onset": True, "max_s": 0.8}}
+
 The validator fails on a file that is silent, clips, is shorter than 50 ms or is not mono Vorbis, and on variants
 of one sound (step_1, step_2 ...) that are copies (correlation above 0.98). Generators have returned the same take
-for every variant of a batch; one run per variant index with its own seed avoids it.
+for every variant of a batch; one run per variant index with its own seed avoids it. It also fails a file whose
+loudness (the louder half of its 10 ms windows) sits more than 10 dB under the set's median (QUIET in mob/sounds.py
+lists deliberate exceptions, e.g. a whisper).
 
 Needs ffmpeg on PATH (decode, filters, Vorbis). Machine checks only: report the set as unheard until a person has
 listened.
@@ -96,11 +105,71 @@ def level(x: np.ndarray, rms_db: float | None, gain_db=(-14.0, 15.0), ceiling_db
     return np.sign(y) * a
 
 
-def process(path, options: dict) -> bytes:
+WINDOW = int(0.01 * SR)
+
+
+def _windows_db(x: np.ndarray) -> np.ndarray:
+    n = len(x) // WINDOW
+    if not n:
+        return np.array([20 * np.log10(float(np.sqrt(np.mean(x ** 2))) or 1e-9)]) if len(x) else np.array([-120.0])
+    w = x[:n * WINDOW].reshape(n, WINDOW)
+    return 20 * np.log10(np.sqrt((w ** 2).mean(1)) + 1e-9)
+
+
+def onsets(x: np.ndarray, below_peak_db: float = 30.0, min_gap_s: float = 0.15) -> list[int]:
+    """Sample index of each onset: a 10 ms window within below_peak_db of the loudest window that follows a quieter
+    one, at least min_gap_s after the previous onset."""
+    db = _windows_db(x)
+    gate = db.max() - below_peak_db
+    out, last = [], -10 ** 9
+    for i, value in enumerate(db):
+        if value >= gate and (i == 0 or db[i - 1] < gate) and (i - last) * WINDOW >= min_gap_s * SR:
+            out.append(i * WINDOW)
+            last = i
+    return out
+
+
+def cut(x: np.ndarray, start: int, max_s: float | None) -> np.ndarray:
+    """From 10 ms before start; at most max_s long with a 100 ms fade at the cut."""
+    y = x[max(0, start - WINDOW):]
+    if max_s and len(y) > int(max_s * SR):
+        y = y[:int(max_s * SR)].copy()
+        fade = min(len(y), int(0.1 * SR))
+        y[-fade:] *= np.linspace(1.0, 0.0, fade)
+    return y
+
+
+def cuts_for(stem: str) -> dict:
+    """The CUTS rule of a staged take: its own stem's, else its base stem's (step_2 -> step) without split, so a staged
+    variant is cut like its family but never split into names its siblings already use."""
+    from mob import sounds as MS
+    table = getattr(MS, "CUTS", {})
+    if stem in table:
+        return dict(table[stem])
+    m = VARIANT.match(stem)
+    rule = dict(table.get(m.group(1), {})) if m else {}
+    rule.pop("split", None)
+    return rule
+
+
+def pieces(x: np.ndarray, rule: dict) -> list[np.ndarray]:
+    """The take after its CUTS rule: one array, or one per onset with split."""
+    if not rule:
+        return [x]
+    found = onsets(x) if (rule.get("onset") or rule.get("split")) and len(x) else []
+    if rule.get("split") and found:
+        return [cut(x[:found[i + 1]] if i + 1 < len(found) else x, at, rule.get("max_s")) for i, at in enumerate(found)]
+    return [cut(x, found[0] if found else WINDOW, rule.get("max_s"))]
+
+
+def process(path, options: dict, rule: dict | None = None) -> list[bytes]:
     x = decode(path, options.get("highpass") or 0)
-    if options.get("trim_db") is not None:
+    if options.get("trim_db") is not None and not (rule or {}).get("onset") and not (rule or {}).get("split"):
         x = trim(x, options["trim_db"])
-    return encode(level(x, options.get("rms_db"), tuple(options.get("gain_db", (0.0, 0.0))), options.get("ceiling_db", -1.0)))
+    gain = tuple(options.get("gain_db", (0.0, 0.0)))
+    return [encode(level(trim(y, options["trim_db"]) if options.get("trim_db") is not None else y, options.get("rms_db"), gain,
+                         options.get("ceiling_db", -1.0)))
+            for y in pieces(x, rule or {})]
 
 
 def export(staging) -> int:
@@ -113,15 +182,25 @@ def export(staging) -> int:
         return 2
     opts = classes()
     sources = [p for p in sorted(staging.rglob("*")) if p.suffix.lower() in EXTENSIONS]
-    seen, written = {}, 0
+    seen, written, outputs, pending = {}, 0, {}, []
     for src in sources:
         kind = src.relative_to(staging).parts[0] if len(src.relative_to(staging).parts) > 1 else "sfx"
         if src.stem in seen:
             print(f"audio: {src.stem} is staged twice ({seen[src.stem]} and {src}); stems must be unique")
             return 1
         seen[src.stem] = src
-        data = process(src, opts.get(kind, opts["sfx"]))
-        out = FOLDER / f"{src.stem}.ogg"
+        rule = cuts_for(src.stem)
+        datas = process(src, opts.get(kind, opts["sfx"]), rule)
+        # a split take is always numbered (<stem>_1.._n), however many hits this take has
+        names = [f"{src.stem}_{i}" for i in range(1, len(datas) + 1)] if rule.get("split") else [src.stem]
+        clash = [n for n in names if n in outputs]
+        if clash:
+            print(f"audio: {src} would write {clash[0]}.ogg, which {outputs[clash[0]]} also writes; rename one take (nothing was written)")
+            return 1
+        outputs.update({n: src for n in names})
+        pending += list(zip(names, datas))
+    for name, data in pending:                   # nothing is written until every name is known to be unique
+        out = FOLDER / f"{name}.ogg"
         if not out.exists() or out.read_bytes() != data:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(data)
@@ -164,6 +243,7 @@ def copies(files) -> list[str]:
 def validate(args) -> int:
     files = sorted(FOLDER.glob("*.ogg")) if FOLDER.is_dir() else []
     errs = []
+    loudness = {}
     for f in files:
         if channels(f) != 1:
             errs.append(f"{f.name}: not mono Vorbis (channels {channels(f)})")
@@ -175,6 +255,18 @@ def validate(args) -> int:
             errs.append(f"{f.name}: silent (peak {np.max(np.abs(x)):.3f})")
         elif np.mean(np.abs(x) > 0.999) > 0.001:
             errs.append(f"{f.name}: clips")
+        else:
+            db = np.sort(_windows_db(x))
+            loudness[f] = float(db[len(db) // 2:].mean())
+    if len(loudness) >= 3:
+        from mob import sounds as MS
+        quiet_ok = set(getattr(MS, "QUIET", ()))
+        median = float(np.median(list(loudness.values())))
+        for f, value in sorted(loudness.items()):
+            base = VARIANT.match(f.stem)
+            if value < median - 10 and f.stem not in quiet_ok and not (base and base.group(1) in quiet_ok):
+                errs.append(f"{f.name}: {value:.1f} dB, more than 10 dB under the set's median {median:.1f} dB "
+                            "(onset-trim it with CUTS, or list it in mob/sounds.py QUIET if it is meant to be quiet)")
     errs += copies(files)
     for e in errs[:60]:
         print("AUDIO ERROR:", e)

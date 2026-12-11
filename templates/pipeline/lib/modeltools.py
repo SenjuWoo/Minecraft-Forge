@@ -309,6 +309,34 @@ def run(args) -> int:
     return 0
 
 
+PLATE_THICKNESS = 0.5     # a cube thinner than this on one axis is a plate (eyes, mouths, decals); 0.5 px detail voxels are not
+
+
+def pierced_plates(bones: list, swap_groups: dict) -> list[str]:
+    """Plates (unrotated cubes under 0.5 px thick) that another bone's cube passes through: an eye plate with the snout's top
+    cube inside it shows the snout through the eyes in game, and model-check (coplanar faces only) cannot see it.
+    Swap-group siblings (eyes_open / eyes_closed) share their space on purpose and are skipped."""
+    sibling = {m: set(group) for group in swap_groups.values() for m in group}
+    flat = [(b["name"], c) for b in bones for c in b.get("cubes", []) if not any(c.get("rotation") or ())]
+    out, seen = [], set()
+    for plate_bone, plate in flat:
+        if min(plate["size"]) >= PLATE_THICKNESS:
+            continue
+        plo = [o for o in plate["origin"]]
+        phi = [o + s for o, s in zip(plate["origin"], plate["size"])]
+        for bone, cube in flat:
+            if bone == plate_bone or bone in sibling.get(plate_bone, ()):
+                continue
+            lo, hi = cube["origin"], [o + s for o, s in zip(cube["origin"], cube["size"])]
+            depth = [min(phi[i], hi[i]) - max(plo[i], lo[i]) for i in range(3)]
+            key = frozenset((id(plate), id(cube)))
+            if min(depth) > 0.02 and key not in seen:
+                seen.add(key)
+                out.append(f"plate on {plate_bone} at {[round(v, 2) for v in plate['origin']]} is pierced by a cube of {bone} "
+                           f"at {[round(v, 2) for v in cube['origin']]} (move the plate in front of it or shrink the part)")
+    return out
+
+
 def validate(args) -> int:
     from mob import model as M
     errs = []
@@ -334,6 +362,8 @@ def validate(args) -> int:
                 if r.get("frame_clashes"):
                     errs.append(f"{name} part {r['part']}: {r['frame_clashes']} coplanar face overlap(s) with a part of another "
                                 "rotation frame (move or resize one; model-check cannot see these)")
+        swaps = rigtools.manifest().get("swap_groups", {})
+        errs += [f"{name}: {e}" for e in pierced_plates(data["bones"], swaps)]
         rotated = sum(1 for b in data["bones"] for c in b.get("cubes", []) if any(c.get("rotation") or ()))
         W, H = data["description"]["texture_width"], data["description"]["texture_height"]
         for b in data["bones"]:

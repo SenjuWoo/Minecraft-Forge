@@ -18,6 +18,11 @@ Detail is paint, not cubes (a two-texel feature as geometry costs cubes and stil
   aligned face, two texels survive curved voxel surfaces. A stamp costs no cubes; a raw `box` plate (the eyes) is
   only worth a cube when the feature swaps (expressions) or needs its own texel density.
 - P and N are model space on every part, oriented ones included; ctx.positions("local") is the part's own frame.
+
+Order inside a material: base ramp -> cavity / hatching -> sheen and specular chips -> line decals (straps, seams,
+trims, web lines) LAST. A highlight painted after a strap hides it on the lit side only; `texture --validate`
+compares mirrored parts (NAME_l / NAME_r) and fails one-sided paint like that (deliberate asymmetry: mob/look.py
+ASYMMETRIC).
 """
 
 

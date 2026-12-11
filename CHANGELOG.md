@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.15.1 - 2026-12-11
+
+Fixes found building and reviewing the next character mob, two of them reported by the owner from game screenshots.
+
+- Kit geomob: the model now hides every swap-group variant but one each frame (`<Mob>Rig.SWAP_GROUPS`, pick the shown member in `variant(entity, group)`). Before, all variants drew at once: closed eyelids showed across open eyes in game, while the offline sheets (which hide variants) looked right. Projects made with earlier kits keep their own model class: add the loop from the template.
+- `model --validate` fails a plate (a cube 0.5 px thin or less) that another bone's cube passes through; model-check sees coplanar faces only. The worked example's snout no longer reaches into its eye plate.
+- Devshots world cleanup: slimes and magma cubes are shrunk to the smallest size before the kill (a killed slime split into smaller ones that stayed in the scene), and a second kill pass follows a few ticks later.
+- `texture --validate` compares mirrored parts (`NAME_l` / `NAME_r`): more than 3 % of mirrored texels in another palette ramp fails with the part and region; `mob/look.py` `ASYMMETRIC` lists deliberate exceptions. The skeleton's `mob/paint.py` documents the paint order (line decals last).
+- `sheets` writes `media/look/compare_<view>.png` (reference crop left, render right) for `REFERENCES` in `mob/look.py` or `"references"` in `pipeline.json`; `sheets --validate` fails a missing reference or a stale compare sheet.
+- Devshots: an opt-in `springs` scene (the subject glides on a sine path with its motion set) and `shotFramedAt(name, yaw, pitch, factor, aimFrac)` for face shots of tall subjects; `build_assets.py springs` measures the `springs` scene by default when the log has it.
+- `audio export`: per-sound `CUTS` in `mob/sounds.py` (`onset` cut at the hit, `max_s` length cap with a fade, `split` of a multi-hit take into variants); `audio --validate` fails a file more than 10 dB under the set's median (`QUIET` lists exceptions).
+- Guides: protector target goals outrank `HurtByTargetGoal`, GameTest batch cross-talk, the mock server player that is always creative, `spawnWithNoFreeWill` keeping target goals (arena template carries the batch snippet), checklist rows as line topology, a quality bar an owner accepted.
+
 ## 1.15.0 - 2026-12-11
 
 Lessons from four finished character-mob projects: receipts that keep every tier's evidence, a blank starting point for new mobs, and pipeline fixes found in real builds.
