@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.2 - 2026-12-11
+
+AI-first contract: --json accepted on every command, capabilities and plan on every forge, an opt-in stdio MCP bridge (python forge_mcp.py: plan, capabilities, doctor, run), and an agent-contract test in the suite.
+
 ## 1.15.1 - 2026-12-11
 
 Fixes found building and reviewing the next character mob, two of them reported by the owner from game screenshots.

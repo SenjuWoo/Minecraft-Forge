@@ -1474,7 +1474,7 @@
     "recipe_ingredient": "object"
    }
   },
-  "1.15.1": {
+  "1.15.2": {
    "released": "2019-12-16",
    "java_major": 8,
    "client_sha1": "8b11614bea9293592a947ea8f4fd72981ea66677",

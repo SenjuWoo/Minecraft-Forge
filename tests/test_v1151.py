@@ -1,4 +1,4 @@
-"""1.15.1: lessons of the next character mob - mirrored-part paint symmetry, reference compare sheets, the springs scene
+"""1.15.2: lessons of the next character mob - mirrored-part paint symmetry, reference compare sheets, the springs scene
 and its tuner default, audio onset cuts and quiet-file check, face framing, GameTest batch and mock-player notes."""
 from __future__ import annotations
 
