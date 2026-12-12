@@ -51,3 +51,10 @@ Guides, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mo
 Output contract: JSON on stdout (`links`, `preflight`, `lag` and `study` print a text summary unless `--json`), exit 0 ok / 1 findings / 2 could not run; a usage error names the right call (`example`, `did_you_mean`); a failed `verify` ends with `failures` (`check`, `file`, `cause`): read that before any log.
 
 Toolkit check: `self-test --quick` while editing, `self-test` as the gate. Package: `python scripts/package.py` then `python scripts/verify_package.py`. Template refresh: `scripts/vendor_templates.py`; facts: `scripts/build_facts.py`; library catalog: `scripts/build_libraries.py` (maintainer actions, network).
+
+## Agent contract (all forges)
+
+- Every command accepts `--json` (JSON on stdout; errors are one JSON envelope on stdout, stderr stays empty, exit 2 = usage). `--version` exits 0.
+- ``python -m mcforge <cmd>`` — `capabilities` is brief by default (full dump behind its flag); `doctor` and `plan "<task>"` exist on every forge.
+- MCP: opt-in MCP bridge `forge_mcp.py`: tools `plan` / `capabilities` / `doctor` / `run`, stdio, never auto-started.
+- Conformance: this repo's `test_agent_contract.py` runs in its suite/CI.
