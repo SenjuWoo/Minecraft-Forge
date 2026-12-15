@@ -488,7 +488,26 @@ class PipelineLook(unittest.TestCase):
             media.write_text(json.dumps(bb), encoding="utf-8")
             out = self.build("texture")
             self.assertIn("was changed in Blockbench and is kept", out)
+            self.assertNotIn("moved on", out)                   # same cubes: the kept save is the current model
             self.assertEqual(json.loads(media.read_text(encoding="utf-8"))["groups"], groups)
+            # the generators change the cubes after the Blockbench save: the kept file is behind and the message says so
+            model = self.pipe / "mob/model.py"
+            source = model.read_text(encoding="utf-8")
+            marker = "    return p\n"
+            self.assertIn(marker, source)
+            model.write_text(source.replace(marker, '    p.append(Part("probe_block", "hips", "box", "plate", lo=(5.0, 0.0, 6.0), '
+                                                    'hi=(7.0, 2.0, 8.0)))\n' + marker), encoding="utf-8")
+            try:
+                out = self.build("all")
+            finally:
+                model.write_text(source, encoding="utf-8")
+            count = len(bb["elements"])
+            self.assertIn(f"moved on since ({count + 1} cubes now, {count} in the kept file)", out)
+            self.assertIn("delete media/critter.bbmodel and build/critter_bbmodel.sha256", out)
+            self.assertEqual(json.loads(media.read_text(encoding="utf-8"))["groups"], groups)   # still kept, never overwritten
+            out = self.build("all")
+            self.assertIn("was changed in Blockbench and is kept", out)
+            self.assertNotIn("moved on", out)
             self.build("bbimport")
             self.assertTrue(edited.is_file())
             out = self.build("all", "--validate")

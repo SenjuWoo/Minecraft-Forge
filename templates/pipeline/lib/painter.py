@@ -26,12 +26,14 @@ writes more textures on the same UVs (overlays, PBR maps, tone variants), valida
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import itertools
 import shutil
 import json
 import uuid
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -462,14 +464,40 @@ def _png(arr) -> bytes:
     return buf.getvalue()
 
 
+def geometry_signature(project: dict) -> tuple[int, str]:
+    """(cube count, digest of every cube's from/to/origin/rotation) of a Blockbench project. Names, groups, paint and
+    float spelling (1 vs 1.0) do not count: two projects with the same signature hold the same cubes."""
+    rows = []
+    for e in project.get("elements", []):
+        if e.get("type", "cube") != "cube":
+            continue
+        rows.append(tuple(tuple(round(float(x), 3) + 0.0 for x in e.get(key) or (0, 0, 0))
+                          for key in ("from", "to", "origin", "rotation")))
+    return len(rows), hashlib.sha256(repr(sorted(rows)).encode()).hexdigest()
+
+
+def moved_on_note(name, kept: Path, project: dict) -> str:
+    """'' when the kept Blockbench save holds the generated cubes; else the clause that says the model moved on."""
+    try:
+        old = geometry_signature(json.loads(kept.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+    new = geometry_signature(project)
+    if old == new:
+        return ""
+    return (f"; but the model has moved on since ({new[0]} cubes now, {old[0]} in the kept file): verify against a fresh "
+            f"export (delete media/{name}.bbmodel and build/{name}_bbmodel.sha256), not the kept one")
+
+
 def _write_media(name, project: dict) -> None:
     """media/<name>.bbmodel for Blockbench, unless someone saved changes into it since the last write: those are
-    kept (bbimport makes them the source) instead of being overwritten by the generators."""
+    kept (bbimport makes them the source) instead of being overwritten by the generators. When the generators changed
+    the cubes after that save, the message says so: the kept file is then not the current model."""
     from . import bbedit
     media = bbedit.media_path(name)
     if bbedit.media_was_edited(name):
         print(f"texture {name}: {media.name} was changed in Blockbench and is kept; run bbimport to make it the source, "
-              "or delete it to get the generated one back")
+              f"or delete it to get the generated one back{moved_on_note(name, media, project)}")
         return
     paths.write_json(media, project)
     paths.write_text(bbedit.stamp_path(name), bbedit.digest(media.read_bytes()) + "\n")
