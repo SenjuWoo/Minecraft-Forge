@@ -143,6 +143,34 @@ def prune_backups(target: Path, keep: int, newest: Path | None = None) -> list[s
     return removed
 
 
+def sync_guides(source: Path, target: Path, stamp: str | None = None) -> list[str]:
+    """Copy the source tree's private guides (local/guides/*.md, never packaged) into the install when their bytes
+    differ; the replaced installed copy is kept beside it as <name>.md.bak-<stamp> (not read as a guide).
+
+    An install from a checkout used to keep the previous install's local/ and never refresh these guides, so the
+    installed `guide NAME` served an older copy than the one the owner edits. A release ZIP has no local/guides:
+    nothing changes then. Returns the guide file names written.
+    """
+    folder = source / "local" / "guides"
+    if not folder.is_dir():
+        return []
+    stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
+    written = []
+    for guide in sorted(folder.glob("*.md")):
+        if not guide.is_file():
+            continue
+        destination = target / "local" / "guides" / guide.name
+        data = guide.read_bytes()
+        if destination.is_file():
+            if destination.read_bytes() == data:
+                continue
+            destination.replace(destination.with_name(f"{guide.name}.bak-{stamp}"))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
+        written.append(guide.name)
+    return written
+
+
 def install_toolkit(root: Path | None = None, force: bool = False, keep_backups: int = 1) -> dict:
     """Copy the product to ``root``; replace an existing install only with force."""
     source = ROOT
@@ -162,6 +190,7 @@ def install_toolkit(root: Path | None = None, force: bool = False, keep_backups:
     made = ensure_real_dir(target.parent)
     stage = Path(tempfile.mkdtemp(prefix=f".{target.name}-", dir=target.parent))
     backup = None
+    kept_local = False
     try:
         files = product_files(source)
         for path in files:
@@ -177,11 +206,13 @@ def install_toolkit(root: Path | None = None, force: bool = False, keep_backups:
         # The previous install's local/ holds the Gradle cache, fetched templates and test scratch: keep it.
         if backup is not None and (backup / "local").is_dir():
             (backup / "local").rename(target / "local")
+            kept_local = True
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         if backup is not None and not target.exists():
             backup.rename(target)
         raise
+    guides = sync_guides(source, target)
     removed = prune_backups(target, keep_backups, backup)
     launcher = launcher_path(target)
     prefix = target.name + ".bak-"
@@ -195,6 +226,7 @@ def install_toolkit(root: Path | None = None, force: bool = False, keep_backups:
         "backups": sorted(str(path) for path in target.parent.iterdir() if path.is_dir() and path.name.startswith(prefix)),
         "removed_backups": removed,
         "parent_created": made["method"],
-        "kept": ["local"] if (target / "local").is_dir() else [],
+        "kept": ["local"] if kept_local else [],
+        "guides_synced": guides,
         "next": f"{launcher} doctor",
     }
