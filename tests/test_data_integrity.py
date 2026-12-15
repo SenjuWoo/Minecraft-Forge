@@ -41,7 +41,7 @@ class DataIntegrity(unittest.TestCase):
 class PublicIdentity(unittest.TestCase):
     def test_identity_guard_flags_hashed_names_only(self):
         self.assertEqual(check_hygiene.identity_leaks("Made by SenjuWoo for NeoForge."), [])
-        leaked = check_hygiene.identity_leaks("see the " + "Ai " + "Documentation folder")
+        leaked = check_hygiene.identity_leaks("see the Ai " + "Docu" + "mentation folder")   # split: this file is scanned too
         self.assertEqual(len(leaked), 1)
 
 
