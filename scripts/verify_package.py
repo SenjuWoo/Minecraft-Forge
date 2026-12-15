@@ -10,6 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from mcforge import __version__
+from mcforge.product import documented_files
 
 
 def main():
@@ -23,6 +24,11 @@ def main():
         assert checksum_file.split()[0].decode() == hashlib.sha256(package.read_bytes()).hexdigest(), 'checksum file does not match the ZIP'
         manifest = json.loads(archive.read('PACKAGE-MANIFEST.json'))
         assert set(manifest['files']) == set(archive.namelist()) - {'PACKAGE-MANIFEST.json'}
+        # Every toolkit file the agent docs name (the MCP bridge, CLAUDE.md, the skill, scripts) is in the archive.
+        absent = sorted(set(documented_files(ROOT)) - set(archive.namelist()))
+        assert not absent, f'documented files missing from the archive: {absent}'
+        for name in ('forge_mcp.py', 'CLAUDE.md', 'AGENTS.md', 'skills/minecraft-forge/SKILL.md'):
+            assert name in archive.namelist(), name
         for name, checksum in manifest['files'].items():
             assert not name.startswith(('/', '../', 'local/', 'dist/')) and '..' not in Path(name).parts
             assert hashlib.sha256(archive.read(name)).hexdigest() == checksum, name
