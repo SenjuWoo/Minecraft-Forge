@@ -7,6 +7,8 @@ caches are not part of the public tree. Binary files are checked by path only.
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 import subprocess
 import sys
@@ -50,6 +52,52 @@ def blocked_words(text: str, blocked=BLOCKED_WORD_HASHES) -> int:
     """Number of distinct whole words in text whose hash is on the blocked list."""
     return sum(1 for word in set(WORD.findall(text.lower()))
                if hashlib.sha256(word.encode()).hexdigest()[:16] in blocked)
+
+
+# Public text names only the SenjuWoo account: the owner's machine user name and private folder layout never
+# appear. Stored as SHA-256 prefixes of lowercase whole words / phrases, like the vocabulary above; the user name
+# of the machine running the scan is checked as well.
+IDENTITY_HASHES = frozenset({"97ab98874db123d8"})
+IDENTITY_PHRASES = frozenset({"e4b952cf38a36228"})
+
+
+def identity_leaks(text: str) -> list[str]:
+    """Owner identity found in text: hashed user names, hashed folder phrases, this machine's user name."""
+    tokens = WORD.findall(text.lower())
+    words = set(tokens)
+    found = [f"user name ({hashlib.sha256(word.encode()).hexdigest()[:8]})" for word in sorted(words)
+             if hashlib.sha256(word.encode()).hexdigest()[:16] in IDENTITY_HASHES]
+    phrases = {" ".join(pair) for pair in zip(tokens, tokens[1:])}
+    found += [f"private folder name ({hashlib.sha256(p.encode()).hexdigest()[:8]})" for p in sorted(phrases)
+              if hashlib.sha256(p.encode()).hexdigest()[:16] in IDENTITY_PHRASES]
+    user = (os.environ.get("USERNAME") or os.environ.get("USER") or "").lower()
+    if len(user) >= 4 and user.isalpha() and user not in {"runner", "user", "admin", "root", "build"} and user in words:
+        found.append("this machine's user name")
+    return found
+
+
+class DuplicateKey(ValueError):
+    """A JSON object names the same key twice: the parser keeps the last one and silently drops the other."""
+
+
+def _no_duplicates(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise DuplicateKey(f"duplicate key {key!r}")
+        seen[key] = value
+    return seen
+
+
+def duplicate_json_key(text: str) -> str | None:
+    """The first duplicate key in a JSON document, or None (also None for text that is not JSON)."""
+    try:
+        json.loads(text, object_pairs_hook=_no_duplicates)
+    except DuplicateKey as error:
+        return str(error)
+    except ValueError:
+        return None
+    return None
 
 
 # Built mods, compiled classes, logs, environment files and stray archives are
@@ -96,6 +144,11 @@ def scan(paths: list[Path], root: Path = ROOT, blocked=BLOCKED_WORD_HASHES) -> l
         count = blocked_words(text, blocked)
         if count:
             problems.append(f"{relative}: {count} word(s) not allowed in public text (blocked vocabulary)")
+        problems += [f"{relative}: {leak} in public text; public text names only SenjuWoo" for leak in identity_leaks(text)]
+        if path.suffix.lower() == ".json":
+            duplicate = duplicate_json_key(text)
+            if duplicate:
+                problems.append(f"{relative}: {duplicate} (the first value is silently lost)")
     return problems
 
 
