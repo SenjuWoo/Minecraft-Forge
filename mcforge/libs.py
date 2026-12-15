@@ -34,7 +34,9 @@ def _key(value: str):
 
 
 def list_libraries(loader: str | None = None, minecraft: str | None = None, category: str | None = None,
-                   query: str | None = None) -> dict:
+                   query: str | None = None, full: bool = False) -> dict:
+    """The catalog rows that match. Brief by default (slug, loaders, version span: under 8 KB; --category filters);
+    `full` adds title, category, purpose, licence and project page."""
     rows = []
     for slug, entry in sorted(catalog()["libraries"].items()):
         if loader and loader not in entry["loaders"] and not (loader == "quilt" and "fabric" in entry["loaders"]):
@@ -45,10 +47,18 @@ def list_libraries(loader: str | None = None, minecraft: str | None = None, cate
             continue
         if minecraft and entry["minecraft"] and not (_key(entry["minecraft"]["oldest"]) <= _key(minecraft) <= _key(entry["minecraft"]["newest"])):
             continue
-        rows.append({"slug": slug} | {key: entry[key] for key in ("title", "category", "purpose", "loaders", "license", "minecraft", "page")})
-    return {"generated": catalog()["generated"], "count": len(rows), "libraries": rows,
-            "categories": sorted({entry["category"] for entry in catalog()["libraries"].values()}),
-            "note": "Catalog ranges say a release exists somewhere in that span, not for every version; resolve one with libs --resolve SLUG --project PATH"}
+        if full:
+            rows.append({"slug": slug} | {key: entry[key] for key in ("title", "category", "purpose", "loaders", "license", "minecraft", "page")})
+        else:
+            span = entry["minecraft"]
+            rows.append({"slug": slug, "loaders": ",".join(entry["loaders"]),
+                         "minecraft": f"{span['oldest']}..{span['newest']}" if span else None})
+    result = {"generated": catalog()["generated"], "count": len(rows), "libraries": rows,
+              "categories": sorted({entry["category"] for entry in catalog()["libraries"].values()}),
+              "note": "Catalog ranges say a release exists somewhere in that span, not for every version; resolve one with libs --resolve SLUG --project PATH"}
+    if not full:
+        result["next"] = "libs --query TEXT or --category C to narrow; libs --full adds title, category, purpose, licence and page"
+    return result
 
 
 def _get(url: str):

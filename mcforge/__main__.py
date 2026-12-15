@@ -75,15 +75,24 @@ def _ai_installed() -> dict:
                 "blockbench_app": None}
 
 
+def _stdout_is_terminal() -> bool:
+    try:
+        return sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def emit(value, output: Path | None = None):
-    text = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+    """JSON on stdout: indented for a person at a terminal, compact for a caller that captures it."""
     if output:
         guard_output(output)
         with output.open("x", encoding="utf-8") as stream:
-            stream.write(text)
+            stream.write(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
         print(json.dumps({"report": str(output)}))
+    elif _stdout_is_terminal():
+        print(json.dumps(value, indent=2, ensure_ascii=False))
     else:
-        print(text, end="")
+        print(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
 def error_text(error: BaseException) -> str:
@@ -224,12 +233,66 @@ def doctor_checks(result: dict, jdk_ready: bool, required_java: int, info: dict 
                              + ("" if count else "; pass a launcher folder with: instances --root DIR")))
     except (OSError, ValueError, KeyError) as error:
         discovery.append(row("discovery.instances", True, f"launcher scan failed: {error}"))
+    discovery.append(skill_copies_row(row))
+    discovery.append(configured_paths_row(row))
     if info is not None:
         problems = list(info.get("errors") or []) + list(info.get("drift") or [])
         discovery.append(row("discovery.project", not problems, "project pins match its lock" if not problems
                              else "; ".join(str(item) for item in problems),
                              "compare build files with mcforge-project.json; updates PATH lists candidates"))
     return {"toolchain": toolchain, "payload": payload, "discovery": discovery}
+
+
+SKILL = Path("skills/minecraft-forge")
+# Folders where agent hosts keep installed skills; MCFORGE_SKILL_DIRS (path list) names more skill roots.
+SKILL_HOMES = (".claude/skills", ".codex/skills", ".agents/skills")
+# Settings that name a file or folder the toolkit reads (roots that are created on demand are not listed).
+PATH_SETTINGS = ("MCFORGE_JAVA_HOME", "MCFORGE_WORLDPAINTER_HOME", "MCFORGE_BLOCKBENCH_EXE", "UABS_PYTHON")
+
+
+def _tree_digest(folder: Path) -> str | None:
+    """sha256 over a folder's files (relative name + bytes): content, never a version stamp."""
+    import hashlib
+    if not folder.is_dir():
+        return None
+    digest = hashlib.sha256()
+    for path in sorted(item for item in folder.rglob("*") if item.is_file() and "__pycache__" not in item.parts):
+        digest.update(path.relative_to(folder).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def skill_copy_dirs() -> list[Path]:
+    """Installed copies of this toolkit's skill: the installed runtime's and those in agent skill folders."""
+    from .install import default_root
+    homes = [Path.home() / home for home in SKILL_HOMES]
+    homes += [Path(part) for part in os.environ.get("MCFORGE_SKILL_DIRS", "").split(os.pathsep) if part]
+    copies = [home / SKILL.name for home in homes]
+    installed = default_root()
+    if installed.resolve() != ROOT.resolve():
+        copies.insert(0, installed / SKILL)
+    return [folder for folder in copies if folder.is_dir()]
+
+
+def skill_copies_row(row) -> dict:
+    """Doctor row: every installed skill copy matches this toolkit's skill byte for byte (a warning, never unready)."""
+    source = _tree_digest(ROOT / SKILL)
+    copies = skill_copy_dirs()
+    drifted = [str(folder) for folder in copies if _tree_digest(folder) != source]
+    detail = (f"{len(copies)} installed skill cop{'y' if len(copies) == 1 else 'ies'} match this toolkit by content hash"
+              if not drifted else "skill copies differ from this toolkit by content hash: " + ", ".join(drifted))
+    return row("discovery.skill_copies", not drifted, detail,
+               "run install --force from the source tree (installed runtime), or copy skills/minecraft-forge over the agent copy")
+
+
+def configured_paths_row(row) -> dict:
+    """Doctor row: settings that name a file or folder still point at something (a warning, never unready)."""
+    gone = [f"{name}={os.environ[name]}" for name in PATH_SETTINGS if os.environ.get(name) and not Path(os.environ[name]).exists()]
+    gone += [f"MCFORGE_GUIDES entry {part}" for part in os.environ.get("MCFORGE_GUIDES", "").split(os.pathsep)
+             if part and not Path(part).is_dir()]
+    gone += [f"MCFORGE_SKILL_DIRS entry {part}" for part in os.environ.get("MCFORGE_SKILL_DIRS", "").split(os.pathsep)
+             if part and not Path(part).is_dir()]
+    return row("discovery.configured_paths", not gone, "configured paths exist" if not gone else "missing: " + "; ".join(gone),
+               "point the setting at an existing file or folder, or unset it")
 
 
 def search_mods(query: str, minecraft: str, loader: str = "neoforge") -> dict:
@@ -254,25 +317,38 @@ def search_mods(query: str, minecraft: str, loader: str = "neoforge") -> dict:
         raise
 
 
-def search_sources(path: Path, query: str) -> int:
+def search_sources(path: Path, query: str, collect: list | None = None) -> int:
+    """Print up to 50 matches (text lines for a folder, JSON for an archive); with `collect`, append one JSON-ready
+    result per source to it instead of printing."""
     if path.is_dir():
         command = shutil.which("rg")
         if not command:
             raise ValueError("ripgrep is required for directory source search; install it with your package manager, or supply a source JAR")
         process = subprocess.Popen([command, "-n", "-F", "--glob", "*.java", "--max-count", "5", "--max-filesize", "2M", "--", query, str(path)], stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        found = []
         try:
             for number, line in enumerate(process.stdout, 1):
-                print(line.rstrip()[:1000])
+                if collect is None:
+                    print(line.rstrip()[:1000])
+                else:
+                    import re
+                    hit = re.match(r"(.*?):(\d+):(.*)", line.rstrip())
+                    found.append({"file": hit[1], "line": int(hit[2]), "text": hit[3][:500]} if hit else {"text": line.rstrip()[:500]})
                 if number == 50:
                     process.terminate()
                     process.wait()
-                    return 0
-            return process.wait()
+                    code = 0
+                    break
+            else:
+                code = process.wait()
         finally:
             if process.poll() is None:
                 process.terminate()
                 process.wait()
             process.stdout.close()
+        if collect is not None:
+            collect.append({"source": str(path), "query": query, "matches": found, "limit": 50})
+        return code
     import zipfile
     from .inventory import MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_METADATA_BYTES
     if path.stat().st_size > MAX_ARCHIVE_BYTES:
@@ -299,7 +375,11 @@ def search_sources(path: Path, query: str) -> int:
                         break
             if len(matches) >= 50:
                 break
-    emit({"archive": str(path), "query": query, "matches": matches, "limit": 50})
+    result = {"archive": str(path), "query": query, "matches": matches, "limit": 50}
+    if collect is None:
+        emit(result)
+    else:
+        collect.append(result)
     return 0 if matches else 1
 
 
@@ -345,25 +425,48 @@ def preview_file(project: Path, source: Path, output: Path | None, size: int, *,
     return preview.preview_block_model(project, lock["mod_id"], source, output, size)
 
 
-def capabilities() -> dict:
-    """Generated from the argument parser, so it always matches this version."""
+CAPABILITIES_BRIEF_HELP = 90  # characters of each command's help line in the brief listing
+
+
+def _brief_help(text: str | None) -> str:
+    text = (text or "").split("; ")[0].split(" (")[0].strip()
+    return text if len(text) <= CAPABILITIES_BRIEF_HELP else text[:CAPABILITIES_BRIEF_HELP - 3].rstrip() + "..."
+
+
+def capabilities(command: str | None = None, full: bool = False) -> dict:
+    """Generated from the argument parser, so it always matches this version.
+
+    Brief by default (each command with a short help line, a few KB); `command` gives that command's options;
+    `full` gives every command with every option (tens of KB).
+    """
     cli = parser()
     sub = next(action for action in cli._actions if isinstance(action, argparse._SubParsersAction))
     helps = {choice.dest: choice.help for choice in sub._choices_actions}
-    commands = {}
-    for name, command in sub.choices.items():
+
+    def arguments(parsed):
         options = []
-        for action in command._actions:
+        for action in parsed._actions:
             if isinstance(action, argparse._HelpAction):
                 continue
             options.append({"name": action.option_strings[0] if action.option_strings else action.dest, "help": action.help,
                             "choices": list(action.choices) if action.choices else None, "required": bool(action.required)})
-        commands[name] = {"help": helps.get(name), "arguments": options}
+        return options
+
+    if command:
+        return {"version": __version__, "command": command, "help": helps.get(command), "arguments": arguments(sub.choices[command]),
+                "example": EXAMPLES.get(command), "next": EXAMPLES.get(command) or f"minecraft-forge {command} --help"}
     from .targets import list_targets
     from .kit import KITS
-    return {"version": __version__, "commands": commands, "guides": sorted(GUIDES), "local_guides": sorted(local_guides()),
-            "targets": [row["id"] for row in list_targets()], "content_kinds": list(CONTENT_KINDS), "kits": list(KITS),
-            "mcp": "none; every command is a foreground CLI call"}
+    if full:
+        commands = {name: {"help": helps.get(name), "arguments": arguments(parsed)} for name, parsed in sub.choices.items()}
+    else:
+        commands = {name: _brief_help(helps.get(name)) for name in sub.choices}
+    result = {"version": __version__, "commands": commands, "guides": sorted(GUIDES), "local_guides": sorted(local_guides()),
+              "targets": [row["id"] for row in list_targets()], "content_kinds": list(CONTENT_KINDS), "kits": list(KITS),
+              "mcp": "opt-in stdio bridge forge_mcp.py (plan, capabilities, doctor, run); never started automatically"}
+    if not full:
+        result["next"] = "minecraft-forge capabilities COMMAND (that command's options); capabilities --full (everything)"
+    return result
 
 
 def target_options(command):
@@ -441,12 +544,11 @@ EXAMPLES = {
     "pack": 'minecraft-forge pack PATH --kind resource --name "Stone Age" --retexture block/stone',
     "packcompat": "minecraft-forge packcompat PACK.zip --minecraft 1.21.1 --out OUT_DIR",
     "plan": 'minecraft-forge plan "a hostile cave mob with a custom model"',
-    "capabilities": "minecraft-forge capabilities",
+    "capabilities": "minecraft-forge capabilities verify",
     "targets": "minecraft-forge targets",
     "self-test": "minecraft-forge self-test --quick",
 }
-# Commands whose stdout is text by nature (a build log line, a guide, source lines): no --json there.
-TEXT_COMMANDS = ("gradle", "guide", "sources")
+PLAN_NEXT = 'minecraft-forge plan "<what you want to do>"'
 
 
 def usage_error(error: UsageError) -> dict:
@@ -466,8 +568,25 @@ def usage_error(error: UsageError) -> dict:
             result["choices"] = choices
     command = error.command if error.command in EXAMPLES else None
     result["example"] = EXAMPLES[command] if command else EXAMPLES["plan"]
-    result["help"] = f"minecraft-forge {command} --help" if command else "minecraft-forge capabilities (every command and option as JSON)"
+    result["help"] = f"minecraft-forge {command} --help" if command else "minecraft-forge capabilities (the commands as JSON)"
+    if command:
+        result["fix"] = f"call {command} as its usage line shows; `example` is a call that works"
+        result["next"] = f"minecraft-forge capabilities {command}"
+    elif result.get("did_you_mean") and result["did_you_mean"][0] in EXAMPLES:
+        result["fix"] = f"use an existing command; the nearest is {result['did_you_mean'][0]}"
+        result["next"] = f"minecraft-forge capabilities {result['did_you_mean'][0]}"
+    else:
+        result["fix"] = "name one of the commands first; plan routes a plain-language request to the right one"
+        result["next"] = PLAN_NEXT
     return result
+
+
+def run_error(error: BaseException, command: str | None) -> dict:
+    """The JSON for a command that could not run: the cause, what to change, the call to make next."""
+    text = error_text(error)
+    return {"error": text, "fix": "correct the input the error names (--debug adds the traceback on stderr)",
+            "next": "minecraft-forge guide list" if command == "guide"
+            else f"minecraft-forge capabilities {command}" if command in EXAMPLES else PLAN_NEXT}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -691,8 +810,10 @@ def parser() -> argparse.ArgumentParser:
     for option in ("--stacktrace", "--offline", "--info", "--all", "--rerun-tasks"):
         gradle.add_argument(option, action="append_const", const=option, dest="gradle_options", default=[])
     gradle.add_argument("--log", type=Path, help="write to a new log file; default is a unique file in PROJECT/build/mcforge/logs")
+    gradle.add_argument("--json", action="store_true", help="one JSON result (exit_code, log, failure tail) instead of progress lines")
     guide = commands.add_parser("guide", help="load just one focused agent reference (guide list shows bundled and local ones)")
     guide.add_argument("topic", help="one of: " + ", ".join(sorted(GUIDES)) + ", list, or a local guide name")
+    guide.add_argument("--json", action="store_true", help="the guide as JSON {topic, path, text} instead of plain text")
     search = commands.add_parser("search", help="query Modrinth, filtered to one loader and an exact Minecraft version")
     search.add_argument("query")
     search.add_argument("--minecraft", default="1.21.1")
@@ -702,6 +823,7 @@ def parser() -> argparse.ArgumentParser:
     sources.add_argument("path", nargs="?", help="source path, or query when --project is used")
     sources.add_argument("query", nargs="?")
     sources.add_argument("--project", type=Path, help="resolve exact prepared project sources; omit query to print their location")
+    sources.add_argument("--json", action="store_true", help="matches as one JSON object (a folder search prints text lines otherwise)")
     setup = commands.add_parser("setup-java", help="explicitly provision a verified local JDK (8, 17, 21 or 25)")
     setup.add_argument("--plan", action="store_true", help="resolve official package identity without downloading it")
     setup.add_argument("--major", type=int, choices=(8, 17, 21, 25), default=21, help="17: Forge 1.20.1; 21: NeoForge 1.21.x; 25: 26.x and Fabric Loom; 8: ForgeGradle 7 run tasks")
@@ -721,6 +843,7 @@ def parser() -> argparse.ArgumentParser:
     libs_mode.add_argument("--add", metavar="SLUG", help="write the resolved release into build.gradle")
     libs.add_argument("--project", type=Path, help="project for --resolve/--add")
     libs.add_argument("--version", dest="library_version", help="exact release for --add instead of the newest")
+    libs.add_argument("--full", action="store_true", help="catalog rows with title, category, purpose, licence and page (large)")
     pack = commands.add_parser("pack", help="create a resource, data or shader pack (no compiled mod)")
     pack.add_argument("path", type=Path)
     pack.add_argument("--kind", required=True, choices=("resource", "data", "shader"))
@@ -742,33 +865,42 @@ def parser() -> argparse.ArgumentParser:
     compat.add_argument("--apply", action="store_true", help="with --instance: write the overlay pack into the instance")
     route = commands.add_parser("plan", help="route a plain-language request to commands, guides and pitfalls; writes nothing")
     route.add_argument("request")
-    commands.add_parser("capabilities", help="list every command and option of this version as JSON")
+    caps = commands.add_parser("capabilities", help="list the commands of this version as JSON: brief by default, one command's "
+                               "options with COMMAND, everything with --full")
+    caps_command = caps.add_argument("name", nargs="?", metavar="COMMAND", help="show this command's options")
+    caps.add_argument("--full", action="store_true", help="every command with every option (large)")
     commands.add_parser("targets", help="list the bundled loader/Minecraft targets and their pins")
     selftest = commands.add_parser("self-test", help="run the bundled offline tests in parallel; ends with a JSON verdict and a failures list")
     selftest.add_argument("--quick", action="store_true", help="skip the slow modules (asset pipeline builds, install copies); for iterating")
     selftest.add_argument("--jobs", type=int, default=0, metavar="N", help="parallel test processes (default: CPU count, at most 8)")
     selftest.add_argument("--serial", action="store_true", help="one unittest process with verbose output, as before 1.10")
     selftest.add_argument("--only", action="append", default=[], metavar="MODULE", help="run only this test module, e.g. test_links; repeatable")
+    caps_command.choices = list(commands.choices)
     for name, command in commands.choices.items():
-        # Every command here prints JSON already; a habitual --json must not be a usage error.
-        if name not in TEXT_COMMANDS and not any("--json" in action.option_strings for action in command._actions):
-            command.add_argument("--json", action="store_true", help="accepted for consistency: this command always prints JSON")
+        # Every other command prints JSON already; a habitual --json must not be a usage error. Under --json an error
+        # is one JSON envelope on stdout and stderr stays empty.
+        if not any("--json" in action.option_strings for action in command._actions):
+            command.add_argument("--json", action="store_true", help="JSON on stdout (the default here); errors as one JSON envelope on stdout")
     return cli
 
 
 def main(argv=None) -> int:
     cli = parser()
+    words = [str(word) for word in (sys.argv[1:] if argv is None else argv)]
+    # Under --json a failure is one JSON envelope on stdout and stderr stays empty; without it the envelope goes to
+    # stderr, apart from the command's own stdout.
+    error_stream = sys.stdout if "--json" in words else sys.stderr
     try:
         args = cli.parse_args(argv)
     except UsageError as error:
         if error.command is None:
             # An unknown option is rejected by the root parser: name the command it was given to all the same.
-            given = next((word for word in (sys.argv[1:] if argv is None else argv) if not str(word).startswith("-")), None)
+            given = next((word for word in words if not word.startswith("-")), None)
             commands = next(action.choices for action in cli._actions if isinstance(action, argparse._SubParsersAction))
             if given in commands:
                 error.command = given
                 error.usage = " ".join(commands[given].format_usage().split()).removeprefix("usage: ")
-        print(json.dumps(usage_error(error), ensure_ascii=False), file=sys.stderr)
+        print(json.dumps(usage_error(error), ensure_ascii=False), file=error_stream)
         return 2
     # A mod file name outside the console's code page (a piped cp1252 stdout) must not end the command.
     for stream in (sys.stdout, sys.stderr):
@@ -822,7 +954,8 @@ def main(argv=None) -> int:
                         if args.repeat > 1:
                             failure.report["repeat"] = {"run": number, "of": args.repeat, "passed_before": number - 1, "run_ids": runs}
                         emit(failure.report)
-                        print(json.dumps({"error": failure.report["error"]}, ensure_ascii=False), file=sys.stderr)
+                        if error_stream is sys.stderr:  # under --json the report on stdout is the whole answer
+                            print(json.dumps({"error": failure.report["error"]}, ensure_ascii=False), file=sys.stderr)
                         return 2
                     runs.append(result.get("run_id"))
                 if args.repeat > 1:
@@ -978,12 +1111,26 @@ def main(argv=None) -> int:
             from .install import install_toolkit
             emit(install_toolkit(args.root, args.force, args.keep_backups))
         elif args.command == "gradle":
-            # stdout carries nothing else for this command, so its progress lines go there.
-            return run_gradle(args.path, args.tasks, args.java_home, options=args.gradle_options, log_path=args.log, out=sys.stdout)
+            if not args.json:
+                # stdout carries nothing else for this command, so its progress lines go there.
+                return run_gradle(args.path, args.tasks, args.java_home, options=args.gradle_options, log_path=args.log, out=sys.stdout)
+            import contextlib
+            import io
+            import uuid
+            log = args.log or args.path / "build/mcforge/logs" / f"gradle-{uuid.uuid4().hex}.log"
+            tail = io.StringIO()
+            with contextlib.redirect_stderr(tail):
+                code = run_gradle(args.path, args.tasks, args.java_home, options=args.gradle_options, log_path=log, out=io.StringIO())
+            emit({"project": str(args.path), "tasks": args.tasks, "exit_code": code, "log": str(log),
+                  "failure_tail": tail.getvalue().splitlines()[-40:] if code else []})
+            return code
         elif args.command == "guide":
             if args.topic == "list":
                 emit({"bundled": sorted(GUIDES), "local": {name: str(path) for name, path in sorted(local_guides().items())},
                       "local_folders": [str(folder) for folder in local_guide_dirs()]})
+            elif args.json:
+                path = ROOT / "docs" / GUIDES[args.topic] if args.topic in GUIDES else local_guides().get(args.topic)
+                emit({"topic": args.topic, "path": str(path) if path else None, "text": guide_text(args.topic)})
             else:
                 print(guide_text(args.topic))
         elif args.command == "search":
@@ -997,13 +1144,22 @@ def main(argv=None) -> int:
                 if args.path is None:
                     emit(source)
                     return 0
-                codes = []
+                codes, collected = [], ([] if args.json else None)
                 for archive in source.get("sources", [source["source"]]):
-                    print(f"Source: {archive}", flush=True)
-                    codes.append(search_sources(Path(archive), args.path))
+                    if collected is None:
+                        print(f"Source: {archive}", flush=True)
+                    codes.append(search_sources(Path(archive), args.path) if collected is None
+                                 else search_sources(Path(archive), args.path, collected))
+                if collected is not None:
+                    emit({"query": args.path, "results": collected})
                 return 0 if 0 in codes else max(codes)
             if args.path is None or args.query is None:
                 raise ValueError("Use sources SOURCE_PATH QUERY or sources --project PROJECT [QUERY]")
+            if args.json:
+                collected = []
+                code = search_sources(Path(args.path), args.query, collected)
+                emit(collected[0])
+                return code
             return search_sources(Path(args.path), args.query)
         elif args.command == "self-test":
             if args.serial:
@@ -1037,7 +1193,7 @@ def main(argv=None) -> int:
                     loader, minecraft, _ = libs._project_target(args.project)
                     emit(libs.resolve(args.resolve, loader, minecraft, args.library_version))
             else:
-                emit(libs.list_libraries(args.loader, args.minecraft, args.category, args.query))
+                emit(libs.list_libraries(args.loader, args.minecraft, args.category, args.query, full=args.full))
         elif args.command == "pack":
             from .packs import create_pack
             emit(create_pack(args.path, args.kind, args.name, args.minecraft, retexture=args.retexture, style=args.style,
@@ -1049,7 +1205,7 @@ def main(argv=None) -> int:
             from .plan import plan
             emit(plan(args.request))
         elif args.command == "capabilities":
-            emit(capabilities())
+            emit(capabilities(args.name, full=args.full))
         elif args.command == "targets":
             from .targets import list_targets
             emit(list_targets())
@@ -1070,7 +1226,7 @@ def main(argv=None) -> int:
         if args.debug:
             import traceback
             traceback.print_exception(error, file=sys.stderr)
-        print(json.dumps({"error": error_text(error)}, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps(run_error(error, args.command), ensure_ascii=False), file=error_stream)
         return 2
 
 

@@ -81,11 +81,22 @@ class UsageErrors(unittest.TestCase):
                 self.assertEqual(words[:2], ["minecraft-forge", name])
                 self.assertEqual(parser.parse_args(words[1:]).command, name)
 
-    def test_json_flag_is_accepted_wherever_json_is_printed(self):
-        capabilities = json.loads(run(["capabilities", "--json"])[1])
+    def test_every_command_accepts_json(self):
+        capabilities = json.loads(run(["capabilities", "--full", "--json"])[1])
         for name, command in capabilities["commands"].items():
             flags = {argument["name"] for argument in command["arguments"]}
-            self.assertEqual("--json" in flags, name not in cli.TEXT_COMMANDS, name)
+            self.assertIn("--json", flags, name)
+
+    def test_capabilities_brief_one_command_and_full(self):
+        brief = json.loads(run(["capabilities"])[1])
+        self.assertTrue(all(isinstance(text, str) for text in brief["commands"].values()))
+        self.assertIn("capabilities COMMAND", brief["next"])
+        one = json.loads(run(["capabilities", "verify"])[1])
+        self.assertEqual(one["command"], "verify")
+        self.assertIn("--load", {argument["name"] for argument in one["arguments"]})
+        full = json.loads(run(["capabilities", "--full"])[1])
+        self.assertEqual(set(full["commands"]), set(brief["commands"]))
+        self.assertNotIn("next", full)
 
 
 class Truthful(unittest.TestCase):
@@ -94,7 +105,7 @@ class Truthful(unittest.TestCase):
         self.assertEqual(heading[1], __version__)
 
     def test_documented_options_exist(self):
-        commands = json.loads(run(["capabilities"])[1])["commands"]
+        commands = json.loads(run(["capabilities", "--full"])[1])["commands"]
         files = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "skills/minecraft-forge/SKILL.md", *sorted((ROOT / "docs").glob("*.md"))]
         wrong = []
         for path in files:
@@ -162,6 +173,33 @@ class Doctor(unittest.TestCase):
             calls.append(home)
             return {"home": home, "error": "Command 'java -version' timed out after 15 seconds"} if calls.count(home) == 1 else {"home": home}
         self.assertEqual(workbench.check_javas(["a", "b"], probe), [{"home": "a"}, {"home": "b"}])
+
+    def test_skill_copies_compare_by_content_and_never_make_it_unready(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "local") as folder:
+            same, other = Path(folder) / "same", Path(folder) / "other"
+            for home in (same, other):
+                (home / "minecraft-forge").mkdir(parents=True)
+                (home / "minecraft-forge" / "SKILL.md").write_bytes((ROOT / "skills/minecraft-forge/SKILL.md").read_bytes())
+            # Same version text, one changed byte: drift is found by content, not by a version stamp.
+            (other / "minecraft-forge" / "SKILL.md").write_bytes((ROOT / "skills/minecraft-forge/SKILL.md").read_bytes() + b" ")
+            with patch.dict(os.environ, {"MCFORGE_SKILL_DIRS": os.pathsep.join([str(same), str(other)])}), \
+                    patch.object(cli, "SKILL_HOMES", ()), patch("mcforge.install.default_root", return_value=ROOT):
+                row = cli.skill_copies_row(lambda name, ok, detail, fix=None: {"id": name, "ok": ok, "detail": detail, "fix": fix})
+            self.assertFalse(row["ok"])
+            self.assertIn(str(other / "minecraft-forge"), row["detail"])
+            self.assertNotIn(str(same / "minecraft-forge"), row["detail"])
+            self.assertIn("install --force", row["fix"])
+
+    def test_configured_paths_that_are_gone_are_named(self):
+        with patch.dict(os.environ, {"MCFORGE_WORLDPAINTER_HOME": str(ROOT / "local" / "no-such-folder"), "MCFORGE_GUIDES": ""}):
+            row = cli.configured_paths_row(lambda name, ok, detail, fix=None: {"id": name, "ok": ok, "detail": detail, "fix": fix})
+            self.assertFalse(row["ok"])
+            self.assertIn("MCFORGE_WORLDPAINTER_HOME", row["detail"])
+            with patch.object(cli, "java_candidates", return_value=[]), patch("mcforge.__main__.verify_vendor") as vendor:
+                vendor.return_value = {"neo_version": "x", "commit": "c", "sha256": "s"}
+                result = cli.doctor()
+            self.assertIn("discovery.configured_paths", {row["check"] for row in result["failures"]})
+            self.assertTrue(all(row["ok"] for row in result["checks"]["payload"]))
 
     def test_a_damaged_template_is_a_payload_failure(self):
         with patch("mcforge.targets.verify_all_templates", side_effect=ValueError("Template hash mismatch: x.zip")):

@@ -42,6 +42,55 @@ class AgentContract(unittest.TestCase):
         r = cli("no-such-command-xyz")
         self.assertNotEqual(r.returncode, 0)
 
+    def test_json_usage_error_is_one_envelope_on_stdout(self):
+        # AGENTS.md: under --json a usage error is one JSON envelope on stdout, stderr empty, exit 2, with the next call.
+        for args, names in ((("no-such-command-xyz", "--json"), "plan"), (("add", "x", "widget", "y", "--json"), "add"),
+                            (("verify", ".", "--bogus", "--json"), "verify")):
+            with self.subTest(args=args):
+                r = cli(*args)
+                self.assertEqual((r.returncode, r.stderr), (2, ""), r.stdout)
+                envelope = json.loads(r.stdout)
+                self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+                for key in ("error", "fix", "next"):
+                    self.assertTrue(envelope[key], key)
+                self.assertIn(names, envelope["next"])
+                self.assertNotEqual(envelope["next"].strip(), "minecraft-forge capabilities")
+
+    def test_json_run_error_is_on_stdout_too(self):
+        r = cli("guide", "no-such-guide", "--json")
+        self.assertEqual((r.returncode, r.stderr), (2, ""))
+        self.assertEqual(json.loads(r.stdout)["next"], "minecraft-forge guide list")
+
+    def test_every_command_accepts_json(self):
+        commands = json.loads(cli("capabilities", "--full").stdout)["commands"]
+        missing = [name for name, command in commands.items() if "--json" not in {a["name"] for a in command["arguments"]}]
+        self.assertEqual(missing, [])
+        guide = json.loads(cli("guide", "workflow", "--json").stdout)
+        self.assertEqual(guide["topic"], "workflow")
+        self.assertIn("#", guide["text"])
+
+    def test_listings_stay_under_8_kb(self):
+        # AGENTS.md: listing commands are bounded by default; --full (or a narrower call) gives the rest.
+        for args in (("capabilities",), ("doctor",), ("guide", "list"), ("libs",), ("targets",), ("ai-tools",),
+                     ("plan", "a hostile cave mob with a custom model")):
+            with self.subTest(args=args):
+                r = cli(*args)
+                self.assertIn(r.returncode, (0, 1), r.stdout + r.stderr)
+                json.loads(r.stdout)
+                self.assertLess(len(r.stdout.encode("utf-8")), 8192, f"{args}: {len(r.stdout.encode('utf-8'))} bytes")
+        self.assertGreater(len(cli("capabilities", "--full").stdout), 8192)
+
+    def test_captured_json_is_compact(self):
+        r = cli("targets")
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+        json.loads(r.stdout)
+
+    def test_help_and_version_start_nothing(self):
+        for args in (("--help",), ("doctor", "--help"), ("self-test", "--help"), ("--version",)):
+            r = cli(*args, timeout=30)
+            self.assertEqual(r.returncode, 0, args)
+            self.assertEqual(r.stderr, "", args)
+
     @unittest.skipUnless(BRIDGE.is_file(), "this forge ships its own MCP server")
     def test_mcp_bridge_stdio_handshake(self):
         msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",

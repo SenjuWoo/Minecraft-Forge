@@ -135,7 +135,8 @@ class BossKit(Temp):
         self.assertIn("boss", kit.KITS)
         caps = json.loads(self.invoke(["capabilities"])[1])
         self.assertIn("boss", caps["kits"])
-        choices = next(arg["choices"] for arg in caps["commands"]["kit"]["arguments"] if arg["name"] == "kit")
+        kit_options = json.loads(self.invoke(["capabilities", "kit"])[1])
+        choices = next(arg["choices"] for arg in kit_options["arguments"] if arg["name"] == "kit")
         self.assertIn("boss", choices)
 
     def test_every_boss_template_is_listed_shipped_and_present(self):

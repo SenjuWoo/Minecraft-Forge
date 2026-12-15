@@ -19,13 +19,6 @@ Bundled targets (official templates pinned by hash, built in CI): neoforge-1.21.
 8. `verify PATH` (NeoForge before 1.21.5, including 1.21.1: `tests PATH` first; NeoForge 26.3/Forge: `--load`). Client proof on NeoForge 1.21.1: `devshots PATH`, then `verify PATH --client`. Sounds: `audio-check PATH`; glow masks: `texture-check PATH`. Receipt tiers: compile, package, server_load, client_load, gameplay. `verify PATH --check` rehashes offline. A failed `verify` prints `failures` (`check`, `file`, `cause`): fix from that list.
 9. On request only: `deploy PATH --instance DIR`, then `--apply` (backs up replaced JARs). A published mod such as WorldEdit: `mod-add SLUG --instance DIR`, then `--apply` (Modrinth, sha512, dependencies), then `preflight`.
 
-Guides: `guide workflow|neoforge|fabric|forge|content|entities|mobs|worldgen|api|backport|assets|audio|libraries|launchers|packs|performance|tools|testing` - load one at a time; `guide list` also shows private guides kept on this machine. `capabilities` lists every command and option as JSON.
+Guides: `guide workflow|neoforge|fabric|forge|content|entities|mobs|worldgen|api|backport|assets|audio|libraries|launchers|packs|performance|tools|testing` - load one at a time; `guide list` also shows private guides kept on this machine. `capabilities` lists the commands as JSON (`capabilities COMMAND` for one command's options); the agent contract (JSON, exit codes, error envelope) is in the toolkit's `AGENTS.md`.
 
 Verify exact APIs in prepared sources (`sources --project PATH "Symbol"`) or version-specific docs before writing Java. Preserve IDs, user edits, save formats and personal settings. Launcher instances, installed mods and saves are read-only apart from an explicit `deploy --apply`, `mod-add --apply` or `worldpainter --instance --apply`. Report only evidence tiers that ran; keep `STATE.md` current; publish only on explicit authorization.
-
-## Agent contract (all forges)
-
-- Every command accepts `--json` (JSON on stdout; errors are one JSON envelope on stdout, stderr stays empty, exit 2 = usage). `--version` exits 0.
-- ``python -m mcforge <cmd>`` — `capabilities` is brief by default (full dump behind its flag); `doctor` and `plan "<task>"` exist on every forge.
-- MCP: opt-in MCP bridge `forge_mcp.py`: tools `plan` / `capabilities` / `doctor` / `run`, stdio, never auto-started.
-- Conformance: this repo's `test_agent_contract.py` runs in its suite/CI.
