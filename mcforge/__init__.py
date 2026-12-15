@@ -1,3 +1,3 @@
 """Minecraft Forge: a local CLI workbench for NeoForge, Fabric and Forge mod authors."""
 
-__version__ = "1.15.2"
+__version__ = "1.16.0"

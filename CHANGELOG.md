@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.16.0 - 2026-12-15
+
+The agent contract made true and tested, the MCP bridge shipped, the 1.15.2 version-bump damage repaired, and an audio level check.
+
+- Agent contract: every command accepts `--json` (`guide TOPIC --json` gives `{topic, path, text}`, `gradle --json` one result with the log and failure tail, `sources --json` the matches). Under `--json` an error is one JSON envelope on stdout with `error`, `fix` and `next` (the exact call to make next) and stderr stays empty; without `--json` it stays on stderr. JSON is indented at a terminal and compact when captured.
+- `capabilities` is brief by default (one line per command, under 8 KB); `capabilities COMMAND` gives one command's options, `capabilities --full` the previous full listing. `libs` lists slug, loaders and version span by default; `libs --full` adds title, category, purpose, licence and page.
+- `doctor` reports installed skill copies that differ from this toolkit by content hash (installed runtime and agent skill folders; `MCFORGE_SKILL_DIRS` names more) and settings that point at missing paths, as warnings with a fix.
+- `forge_mcp.py` (the opt-in stdio MCP bridge) and `CLAUDE.md` are now in the package and the install; the package check fails when a file the agent docs name is missing from the archive.
+- `install` from a checkout refreshes changed private guides in the install (`local/guides/*.md`, the replaced copy kept as `.bak-<time>`) and reports `guides_synced`.
+- `audio-check --level [--target-lufs -16] [--tolerance 3]`: one EBU R128 pass per file (integrated loudness against the target, true peak); without FFmpeg a named skip, never a failure. `plan` routes loudness requests to it.
+- Pipeline `texture`: a kept Blockbench save whose cubes the generators have since changed is reported as behind the model (`N cubes now, M in the kept file`) with how to get a fresh export.
+- Fixed: the 1.15.2 version bump had renamed the Minecraft 1.15.1 facts key to 1.15.2 (two `1.15.2` objects; 1.15.1 lost). The hygiene check now rejects duplicate JSON keys and the owner's machine identity in public text.
+- `docs/RELEASE.md` is the one release path (it ends with the install on this PC); the stale `docs/ROADMAP.md` is gone. CI runs the documented install under Windows PowerShell 5.1.
+
 ## 1.15.2 - 2026-12-11
 
 AI-first contract: --json accepted on every command, capabilities and plan on every forge, an opt-in stdio MCP bridge (python forge_mcp.py: plan, capabilities, doctor, run), and an agent-contract test in the suite.
