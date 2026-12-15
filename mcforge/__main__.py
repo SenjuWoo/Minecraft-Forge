@@ -777,6 +777,10 @@ def parser() -> argparse.ArgumentParser:
     audio = commands.add_parser("audio-check", help="sounds.json vs registered SoundEvents vs OGG files: format, duration, loudness")
     audio.add_argument("path", type=Path, help="project directory")
     audio.add_argument("--no-loudness", action="store_true", help="skip FFmpeg loudness measurement")
+    audio.add_argument("--level", action="store_true", help="EBU R128 pass per file: integrated loudness against --target-lufs "
+                       "(problem beyond --tolerance) and true peak; skipped with a hint when FFmpeg is absent")
+    audio.add_argument("--target-lufs", type=float, default=-16.0, help="loudness target for --level (default -16 LUFS)")
+    audio.add_argument("--tolerance", type=float, default=3.0, help="allowed deviation for --level in LU (default 3)")
     textures = commands.add_parser("texture-check", help="entity textures before the build: every glow mask has its base texture, "
                                    "the same size and a lit texel; a glow layer in the code has a mask")
     textures.add_argument("path", type=Path, help="project directory")
@@ -1092,7 +1096,8 @@ def main(argv=None) -> int:
             emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add, example=args.example))
         elif args.command == "audio-check":
             from .audiocheck import check_audio
-            result = check_audio(args.path, measure=not args.no_loudness)
+            result = check_audio(args.path, measure=not args.no_loudness, levels=args.level, target_lufs=args.target_lufs,
+                                 tolerance=args.tolerance)
             emit(result)
             return 1 if result["problems"] else 0
         elif args.command == "model-check":

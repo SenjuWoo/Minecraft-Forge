@@ -3,6 +3,8 @@
 Reads OGG headers with the standard library (channels, sample rate, duration from
 the last page's granule position). Loudness (mean/peak dB) comes from FFmpeg's
 volumedetect when `ffmpeg` is on PATH; without it that column is "not measured".
+`--level` adds one EBU R128 pass per file (integrated LUFS against a target, true
+peak); without FFmpeg it is reported as skipped with the install hint, never failed.
 Registered ids are found by scanning Java sources for SoundEvent registrations:
 a heuristic, reported as such.
 """
@@ -62,6 +64,68 @@ def loudness(path: Path) -> dict | None:
     return {"mean_db": float(mean.group(1)), "peak_db": float(peak.group(1))}
 
 
+LEVEL_TARGET_LUFS = -16.0
+LEVEL_TOLERANCE_LU = 3.0
+LEVEL_MIN_SECONDS = 0.4          # EBU R128 gates in 400 ms blocks: a shorter file has no integrated loudness
+TRUE_PEAK_LIMIT_DB = -1.0
+FFMPEG_HINT = "install FFmpeg (Windows: winget install Gyan.FFmpeg; Linux: the distribution's ffmpeg package) and rerun"
+
+
+def level(path: Path, ffmpeg: str) -> dict:
+    """Integrated loudness (LUFS) and true peak (dBTP) from one FFmpeg ebur128 pass."""
+    try:
+        done = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"error": f"ffmpeg did not run: {error}"}
+    summary = done.stderr.rpartition("Summary:")[2]
+    integrated = re.search(r"\bI:\s*(-?[\d.]+|-inf)\s*LUFS", summary)
+    peak = re.search(r"True peak:\s*Peak:\s*(-?[\d.]+|-inf)\s*dBFS", summary, re.S)
+    if done.returncode != 0 or not integrated:
+        lines = [line for line in done.stderr.strip().splitlines() if line.strip()]
+        return {"error": "ffmpeg could not measure loudness" + (f": {lines[-1][:200]}" if lines else "")}
+    as_float = lambda text: float("-inf") if text == "-inf" else float(text)  # noqa: E731
+    return {"lufs": as_float(integrated.group(1)), "true_peak_db": as_float(peak.group(1)) if peak else None}
+
+
+def check_levels(files: list[dict], paths: dict, target: float, tolerance: float) -> tuple[dict, list[str], list[str]]:
+    """Per file: integrated loudness against the target and the true peak. Without FFmpeg the check is a named skip,
+    never a failure (it needs a tool the PC may not have)."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return {"status": "skipped", "reason": "ffmpeg not on PATH", "fix": FFMPEG_HINT}, [], []
+    problems, warnings, measured, beyond = [], [], 0, 0
+    for row in files:
+        if "error" in row or not row.get("sample_rate"):
+            continue
+        if row.get("duration") is not None and row["duration"] < LEVEL_MIN_SECONDS:
+            row["level"] = {"skipped": f"shorter than {LEVEL_MIN_SECONDS} s: no integrated loudness (judge it by peak)"}
+            continue
+        result = level(paths[row["file"]], ffmpeg)
+        row["level"] = result
+        if "error" in result:
+            warnings.append(f"{row['file']}: {result['error']}")
+            continue
+        measured += 1
+        if result["lufs"] == float("-inf"):
+            problems.append(f"{row['file']}: silent (integrated loudness -inf LUFS)")
+            beyond += 1
+            continue
+        result["deviation_lu"] = round(result["lufs"] - target, 1)
+        if abs(result["deviation_lu"]) > tolerance:
+            beyond += 1
+            # One static gain per file, then a peak limit (loudnorm overshoots on short effects: guide audio).
+            gain = -result["deviation_lu"]
+            problems.append(f"{row['file']}: integrated loudness {result['lufs']:.1f} LUFS is {result['deviation_lu']:+.1f} LU "
+                            f"from the {target:g} LUFS target (tolerance {tolerance:g}); apply {gain:+.1f} dB of static gain and "
+                            f"limit peaks near -1.5 dBTP: ffmpeg -i IN.ogg -af volume={gain:+.1f}dB,alimiter=limit=0.84 -ac 1 -c:a libvorbis OUT.ogg")
+        if result.get("true_peak_db") is not None and result["true_peak_db"] > TRUE_PEAK_LIMIT_DB:
+            warnings.append(f"{row['file']}: true peak {result['true_peak_db']:.1f} dBTP is above {TRUE_PEAK_LIMIT_DB:g} dBTP "
+                            "and can clip after Vorbis encoding; limit it")
+    return ({"status": "measured", "ffmpeg": ffmpeg, "target_lufs": target, "tolerance_lu": tolerance, "measured": measured,
+             "beyond_tolerance": beyond}, problems, warnings)
+
+
 def _sound_entries(entry) -> list[dict]:
     result = []
     for sound in entry.get("sounds", []) if isinstance(entry, dict) else []:
@@ -103,7 +167,8 @@ def _copies(events: dict, files_on_disk: dict, mod_id: str, decode: bool) -> lis
     return out
 
 
-def check_audio(project: Path, *, measure: bool = True) -> dict:
+def check_audio(project: Path, *, measure: bool = True, levels: bool = False, target_lufs: float = LEVEL_TARGET_LUFS,
+                tolerance: float = LEVEL_TOLERANCE_LU) -> dict:
     project = Path(project).resolve()
     lock = json.loads((project / "mcforge-project.json").read_text(encoding="utf-8-sig"))
     mod_id = lock["mod_id"]
@@ -170,10 +235,21 @@ def check_audio(project: Path, *, measure: bool = True) -> dict:
             warnings.append(f"{row['file']} is not referenced by sounds.json")
         files.append(row)
     problems.extend(_copies(events, files_on_disk, mod_id, measure))
-    levels = [row["loudness"]["mean_db"] for row in files if isinstance(row.get("loudness"), dict) and "mean_db" in row["loudness"]]
-    if len(levels) > 1 and max(levels) - min(levels) > 9:
-        warnings.append(f"mean loudness spans {min(levels):.1f} to {max(levels):.1f} dB; match the set (RMS plus a limiter)")
-    return {"project": str(project), "sounds_json": str(sounds_json) if sounds_json else None, "events": len(events),
-            "registered_ids": sorted(registered), "files": files, "problems": problems, "warnings": warnings,
-            "status": "problems" if problems else "ok",
-            "note": "Registered ids come from a source scan; heard-in-game is still unverified until someone listens."}
+    means = [row["loudness"]["mean_db"] for row in files if isinstance(row.get("loudness"), dict) and "mean_db" in row["loudness"]]
+    if len(means) > 1 and max(means) - min(means) > 9:
+        warnings.append(f"mean loudness spans {min(means):.1f} to {max(means):.1f} dB; match the set (RMS plus a limiter)")
+    level_report = None
+    if levels:
+        if not -40 <= target_lufs <= 0 or not 0 < tolerance <= 20:
+            raise ValueError("--target-lufs takes -40 to 0 and --tolerance more than 0 and at most 20 LU")
+        on_disk = {f"assets/{mod_id}/sounds/{path}.ogg": file for path, file in files_on_disk.items()}
+        level_report, level_problems, level_warnings = check_levels(files, on_disk, target_lufs, tolerance)
+        problems.extend(level_problems)
+        warnings.extend(level_warnings)
+    result = {"project": str(project), "sounds_json": str(sounds_json) if sounds_json else None, "events": len(events),
+              "registered_ids": sorted(registered), "files": files, "problems": problems, "warnings": warnings,
+              "status": "problems" if problems else "ok",
+              "note": "Registered ids come from a source scan; heard-in-game is still unverified until someone listens."}
+    if level_report is not None:
+        result["level"] = level_report
+    return result
