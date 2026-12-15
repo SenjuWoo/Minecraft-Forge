@@ -36,6 +36,17 @@ jobs:
       - run: python -m mcforge self-test
       - run: python scripts/package.py
       - run: python scripts/verify_package.py
+      # The documented install (docs/RELEASE.md step 7) under Windows PowerShell 5.1 into a throwaway root, then its doctor.
+      - name: Documented install (Windows PowerShell 5.1)
+        if: matrix.os == 'windows-latest'
+        shell: powershell
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'mcforge-install'
+          .\Minecraft-Forge.ps1 install --root $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $root 'Minecraft-Forge.cmd') doctor --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path (Join-Path $root 'forge_mcp.py'))) { throw 'forge_mcp.py missing from the install' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.os == 'windows-latest' && matrix.python == '3.14'
         with:
