@@ -278,7 +278,7 @@ def skill_copies_row(row) -> dict:
     source = _tree_digest(ROOT / SKILL)
     copies = skill_copy_dirs()
     drifted = [str(folder) for folder in copies if _tree_digest(folder) != source]
-    detail = (f"{len(copies)} installed skill cop{'y' if len(copies) == 1 else 'ies'} match this toolkit by content hash"
+    detail = (f"{len(copies)} installed skill cop{'y matches' if len(copies) == 1 else 'ies match'} this toolkit by content hash"
               if not drifted else "skill copies differ from this toolkit by content hash: " + ", ".join(drifted))
     return row("discovery.skill_copies", not drifted, detail,
                "run install --force from the source tree (installed runtime), or copy skills/minecraft-forge over the agent copy")
