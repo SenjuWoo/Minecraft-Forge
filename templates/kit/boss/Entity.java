@@ -219,7 +219,8 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
         controllers.add(new AnimationController<>(this, "base", 4, this::baseState)
                 .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, event.getKeyframeData().getInstructions())));
-        AnimationController<@PASCAL@Entity> action = new AnimationController<>(this, AttackMachine.CONTROLLER, 2, state -> PlayState.STOP);
+        AnimationController<@PASCAL@Entity> action = new AnimationController<>(this, AttackMachine.CONTROLLER, 2, state -> PlayState.STOP)
+                .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, event.getKeyframeData().getInstructions()));
         // Every clip of the attack table is triggerable: adding a row to @PASCAL@Attacks is enough.
         Set<String> clips = new LinkedHashSet<>();
         clips.add(@PASCAL@Clips.HURT);

@@ -155,6 +155,30 @@ class BossKit(Temp):
             if line.strip().startswith("public static final"):
                 self.assertIn(line, boss)
 
+    def test_every_controller_handles_custom_instructions(self):
+        """Lesson 2026-12-18: an action clip with timeline events on a controller without a custom-instruction handler
+        makes GeckoLib log a warning per keyframe; every kit controller routes them to instructionSink."""
+        import re
+        for name in ("geomob", "boss"):
+            text = (ROOT / f"templates/kit/{name}/Entity.java").read_text(encoding="utf-8")
+            body = text[text.index("void registerControllers"):]
+            body = body[:body.index("\n    }\n")]
+            made = re.findall(r"new AnimationController<>\(this, [^;]*;", body, re.S)
+            self.assertEqual(len(made), 2, name)
+            for controller in made:
+                self.assertIn(".setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, ", controller, name)
+
+    def test_entity_from_the_kit_before_the_action_handler_is_untouched(self):
+        project = self.project()
+        entity = project / f"{BASE}/{MOB}/StoneTitanEntity.java"
+        older = entity.read_text(encoding="utf-8").replace(kit.ACTION_HANDLER_LINE, "", 1)
+        self.assertNotEqual(older, entity.read_text(encoding="utf-8"))
+        entity.write_text(older, encoding="utf-8", newline="\n")
+        result = kit.add_kit(project, "boss", MOB)
+        self.assertIn(f"{BASE}/{MOB}/StoneTitanEntity.java", result["created"])
+        self.assertEqual(entity.read_text(encoding="utf-8"),
+                         kit._fill((ROOT / "templates/kit/boss/Entity.java").read_text(encoding="utf-8"), self.values()))
+
 
 if __name__ == "__main__":
     import unittest

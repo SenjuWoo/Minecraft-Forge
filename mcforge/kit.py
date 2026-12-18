@@ -105,7 +105,8 @@ def _boss_integration(cls: str) -> str:
         "fight.startSeenByPlayer(player) / fight.stopSeenByPlayer(player);  setCustomName: super, then fight.syncName();",
         "8. addAdditionalSaveData: fight.save(tag);  readAdditionalSaveData: fight.load(tag); machine.setPhase(fight.phase());",
         "9. handleEntityEvent(byte id): if (!BossShake.handle(this, id)) super.handleEntityEvent(id);",
-        f"10. registerControllers: on the \"action\" controller add triggerableAnim(clip, RawAnimation.begin().thenPlay(clip)) for "
+        "10. registerControllers: on the \"action\" controller add the base controller's setCustomInstructionKeyframeHandler(...) "
+        "when it has none, and triggerableAnim(clip, RawAnimation.begin().thenPlay(clip)) for "
         f"{cls}Clips.HURT, {cls}Clips.PHASE and every attack.clip() of {cls}Attacks.table()",
         f"11. public AttackMachine<{cls}Entity> machine(), public BossFight fight() (the attack table and the GameTests call them), "
         f"protected void onPhase(int phase) {{ machine.interrupt(); machine.setPhase(phase); machine.pause({cls}Clips.PHASE_TICKS); "
@@ -114,6 +115,19 @@ def _boss_integration(cls: str) -> str:
         "removeWhenFarAway returning false",
     )
     return "\n".join(steps)
+
+
+# Kit geomob before 1.16.4 gave the "action" controller no custom-instruction handler; an entity left as that version
+# wrote it is untouched too.
+ACTION_HANDLER_LINE = ("                .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, "
+                       "event.getKeyframeData().getInstructions()))\n")
+
+
+def _untouched_geomob_entities(geomob: Path, values: dict[str, str]) -> set[str]:
+    """The geomob entity exactly as this and earlier kit versions wrote it."""
+    current = _fill((geomob / "Entity.java").read_text(encoding="utf-8"), values)
+    head, action, tail = current.partition('"action", 2, state -> PlayState.STOP)\n' + ACTION_HANDLER_LINE)
+    return {current, head + action.removesuffix(ACTION_HANDLER_LINE) + tail} if action else {current}
 
 
 def _boss_files(project: Path, java: Path, mob: str, values: dict[str, str], force: bool,
@@ -135,7 +149,7 @@ def _boss_files(project: Path, java: Path, mob: str, values: dict[str, str], for
     entity = java / mob / f"{cls}Entity.java"
     boss_entity = _fill((boss / "Entity.java").read_text(encoding="utf-8"), values)
     current = entity.read_text(encoding="utf-8") if entity.is_file() else None
-    if current is None or force or current == _fill((geomob / "Entity.java").read_text(encoding="utf-8"), values):
+    if current is None or force or current in _untouched_geomob_entities(geomob, values):
         write(entity, boss_entity)
     else:
         kept.append(entity.relative_to(project).as_posix())

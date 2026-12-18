@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.4 - 2026-12-18
+
+Kit fix: action clips with timeline events no longer make GeckoLib warn.
+
+- `kit geomob` and `kit boss`: the `action` controller now has the same custom-instruction handler as `base`, so an action clip with timeline events (contact, cast, a spell scene) reaches `instructionSink` instead of GeckoLib logging an unhandled-keyframe warning on every event. Seen on a client run with NeoForge 21.1.268 and GeckoLib 4.9.6.
+- `kit boss` still replaces a geomob entity written by an earlier kit version without the new handler; the hand-wiring steps for a changed entity name the handler.
+
 ## 1.16.3 - 2026-12-18
 
 Agent docs only; no command or option changed.

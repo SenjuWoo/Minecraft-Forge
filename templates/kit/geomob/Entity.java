@@ -133,6 +133,7 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity {
         controllers.add(new AnimationController<>(this, "base", 4, this::baseState)
                 .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, event.getKeyframeData().getInstructions())));
         controllers.add(new AnimationController<>(this, "action", 2, state -> PlayState.STOP)
+                .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, event.getKeyframeData().getInstructions()))
                 .triggerableAnim(@PASCAL@Clips.ATTACK, RawAnimation.begin().thenPlay(@PASCAL@Clips.ATTACK))
                 .triggerableAnim(@PASCAL@Clips.HURT, RawAnimation.begin().thenPlay(@PASCAL@Clips.HURT)));
     }
