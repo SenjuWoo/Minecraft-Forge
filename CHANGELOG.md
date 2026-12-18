@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.3 - 2026-12-18
+
+Agent docs only; no command or option changed.
+
+- `AGENTS.md`: the learning loop. Before toolkit work, read `lesson-inbox/` and take each lesson on its merits; anything learned about a tool, forge or skill an agent is not there to change (this toolkit too, during mod work) goes to its owner through the bundle's lesson tool instead of an edit to its tree.
+
 ## 1.16.2 - 2026-12-17
 
 Record fixes after the 1.16.1 pin refresh; the bundled template archives are byte-identical.
