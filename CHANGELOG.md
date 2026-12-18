@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.2 - 2026-12-17
+
+Record fixes after the 1.16.1 pin refresh; the bundled template archives are byte-identical.
+
+- `vendor/targets.json` and `vendor/manifest.json` carry the date the archives were re-verified (2026-12-17); `scripts/vendor_templates.py` now writes the date of the run instead of a fixed one.
+- `docs/TOOLS.md`: the `CI=true` sources note names ModDevGradle 2.0.136 and later (checked against the 2.0.150 source the templates ship) instead of the old 2.0.148 pin.
+
 ## 1.16.1 - 2026-12-17
 
 Pin refresh: the bundled templates move to their current upstream commits and the Minecraft modding MCP to 9.0.0-rc.5.

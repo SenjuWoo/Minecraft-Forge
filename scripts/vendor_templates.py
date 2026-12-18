@@ -8,6 +8,7 @@ result is written to vendor/targets.json (all targets) and vendor/manifest.json
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 import hashlib
 import io
 import json
@@ -92,6 +93,7 @@ def members(raw: bytes) -> dict[str, bytes]:
 def main() -> int:
     VENDOR.mkdir(exist_ok=True)
     wrappers = wrapper_checksums()
+    verified = date.today().isoformat()  # the day these archives and wrappers were checked
     targets = {}
     for spec in SPECS:
         url = (GITHUB.format(repo=spec["repo"], commit=spec["commit"]) if "repo" in spec
@@ -110,7 +112,7 @@ def main() -> int:
             raise ValueError(f"{spec['id']}: upstream template license missing")
         (VENDOR / spec["archive"]).write_bytes(raw)
         record = {key: spec[key] for key in ("loader", "family", "minecraft", "java_major", "gradle_java_major", "archive")}
-        record.update(sha256=hashlib.sha256(raw).hexdigest(), url=url, verified_date="2026-12-08",
+        record.update(sha256=hashlib.sha256(raw).hexdigest(), url=url, verified_date=verified,
                       gradle=gradle, gradle_distribution_sha256=dist_hash,
                       gradle_wrapper_version=wrappers[wrapper_hash], gradle_wrapper_sha256=wrapper_hash,
                       licenses=licenses, overrides=spec.get("overrides", {}))
@@ -126,7 +128,7 @@ def main() -> int:
     (VENDOR / "targets.json").write_text(json.dumps({"schema": 1, "default": DEFAULT, "targets": targets}, indent=2) + "\n", encoding="utf-8", newline="\n")
     default = targets[DEFAULT]
     legacy = {"repository": default["repository"], "commit": default["commit"], "url": default["url"],
-              "archive": default["archive"], "sha256": default["sha256"], "verified_date": "2026-10-27",
+              "archive": default["archive"], "sha256": default["sha256"], "verified_date": verified,
               "minecraft": default["minecraft"], "neo_version": default["loader_version"], "java_major": default["java_major"],
               "gradle": default["gradle"], "gradle_distribution_sha256": default["gradle_distribution_sha256"],
               "gradle_wrapper_version": default["gradle_wrapper_version"], "gradle_wrapper_sha256": default["gradle_wrapper_sha256"],
