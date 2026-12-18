@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "owner": "minecraft-forge",
+  "upstreams": [
+    {
+      "id": "blockbench-headless-mcp",
+      "kind": "github-commit",
+      "source": "jasonjgardner/blockbench-mcp-plugin",
+      "tested": "97a8a80d3a37bf95c5e136d93d2c7da399fff753",
+      "adopt": "mcforge/aitools.py",
+      "note": "Cloned at the pinned commit by ai-tools (post-v1.10.1 main)."
+    },
+    {
+      "id": "minecraft-modding-mcp",
+      "kind": "github-commit",
+      "source": "adhi-jp/minecraft-modding-mcp",
+      "tested": "072d099fbf0babe0f2a01e06fb12968e80ad58cc",
+      "adopt": "mcforge/aitools.py",
+      "note": "Pinned at an RC commit (9.0.0-rc.3); recheck before bumping."
+    },
+    {
+      "id": "blockbench-live-mcp",
+      "kind": "github-release",
+      "source": "RenasDemirbas/BlockBenchMCP",
+      "tested": "v1.11.2",
+      "adopt": "mcforge/aitools.py",
+      "note": "Release assets are sha256-pinned in aitools.py."
+    },
+    {
+      "id": "blockbench-desktop",
+      "kind": "github-release",
+      "source": "JannisX11/blockbench",
+      "tested": "v5.2.4",
+      "adopt": "mcforge/aitools.py",
+      "note": "Installer URL and sha256 pinned in aitools.py."
+    },
+    {
+      "id": "spyglass-language-server",
+      "kind": "npm",
+      "source": "@spyglassmc/language-server",
+      "tested": "0.4.74",
+      "adopt": "mcforge/aitools.py",
+      "note": "Installed at exact versions with core, java-edition, mcdoc and locales."
+    },
+    {
+      "id": "pillow",
+      "kind": "pypi",
+      "source": "pillow",
+      "tested": "10",
+      "adopt": "templates/pipeline/requirements.txt",
+      "note": "Range pin (>=10)."
+    },
+    {
+      "id": "numpy",
+      "kind": "pypi",
+      "source": "numpy",
+      "tested": "1.26",
+      "adopt": "templates/pipeline/requirements.txt",
+      "note": "Range pin (>=1.26)."
+    },
+    {
+      "id": "template-neoforge-1.21.1",
+      "kind": "github-commit",
+      "source": "NeoForgeMDKs/MDK-1.21.1-ModDevGradle",
+      "tested": "f7002b1b6011723c7b12fde95147689491a6ddab",
+      "adopt": "vendor/targets.json",
+      "note": "Vendored template archive pinned by commit and sha256; refresh with scripts/vendor_templates.py."
+    },
+    {
+      "id": "template-neoforge-26.3",
+      "kind": "github-commit",
+      "source": "NeoForgeMDKs/MDK-26.3-ModDevGradle",
+      "tested": "3ed230cf177d44b4be4a69034d4a3259fd9c2b49",
+      "adopt": "vendor/targets.json",
+      "note": "Vendored template archive pinned by commit and sha256; refresh with scripts/vendor_templates.py."
+    },
+    {
+      "id": "template-fabric-1.20.1",
+      "kind": "manual",
+      "source": "https://github.com/FabricMC/fabric-example-mod/tree/1.20.1",
+      "tested": "cbac69685181b0104c2d1c94c4fb69bb51c8e685",
+      "adopt": "vendor/targets.json",
+      "note": "Commit on the 1.20.1 branch of fabric-example-mod, pinned with sha256; refresh with scripts/vendor_templates.py."
+    },
+    {
+      "id": "template-fabric-1.21.1",
+      "kind": "manual",
+      "source": "https://github.com/FabricMC/fabric-example-mod/tree/1.21.1",
+      "tested": "4c47210589a9ff72a6075c8dd1d73315dcc3e010",
+      "adopt": "vendor/targets.json",
+      "note": "Commit on the 1.21.1 branch of fabric-example-mod, pinned with sha256; refresh with scripts/vendor_templates.py."
+    },
+    {
+      "id": "template-fabric-26.3",
+      "kind": "manual",
+      "source": "https://github.com/FabricMC/fabric-example-mod/tree/26.3",
+      "tested": "bb432bac6559cf5f57a2d02f300fa6fa4b870d66",
+      "adopt": "vendor/targets.json",
+      "note": "Commit on the 26.3 branch of fabric-example-mod, pinned with sha256; refresh with scripts/vendor_templates.py. Fabric API 0.165.2+26.3 pinned in its gradle.properties."
+    },
+    {
+      "id": "forge-mdk-1.20.1",
+      "kind": "manual",
+      "source": "https://maven.minecraftforge.net/net/minecraftforge/forge/",
+      "tested": "1.20.1-47.4.28",
+      "adopt": "vendor/targets.json",
+      "note": "Official Forge MDK archive; newest version shows on the Maven index."
+    },
+    {
+      "id": "forge-mdk-26.3",
+      "kind": "manual",
+      "source": "https://maven.minecraftforge.net/net/minecraftforge/forge/",
+      "tested": "26.3-66.1.11",
+      "adopt": "vendor/targets.json",
+      "note": "Official Forge MDK archive; newest version shows on the Maven index."
+    },
+    {
+      "id": "fabric-loom",
+      "kind": "manual",
+      "source": "https://github.com/FabricMC/fabric-loom",
+      "tested": "1.19.7",
+      "adopt": "vendor/targets.json",
+      "note": "Loom override applied to the Fabric templates; version shows in vendor/targets.json overrides."
+    },
+    {
+      "id": "gradle-9.2.1",
+      "kind": "github-release",
+      "source": "gradle/gradle",
+      "tested": "9.2.1",
+      "adopt": "vendor/targets.json",
+      "note": "Sha256-checked distribution for the NeoForge targets; tags are v-prefixed (v8.8 is v8.8.0)."
+    },
+    {
+      "id": "gradle-9.8.2",
+      "kind": "github-release",
+      "source": "gradle/gradle",
+      "tested": "9.8.2",
+      "adopt": "vendor/targets.json",
+      "note": "Sha256-checked distribution for the Fabric targets; tags are v-prefixed."
+    },
+    {
+      "id": "gradle-9.7.1",
+      "kind": "github-release",
+      "source": "gradle/gradle",
+      "tested": "9.7.1",
+      "adopt": "vendor/targets.json",
+      "note": "Sha256-checked distribution for forge-26.3; tags are v-prefixed."
+    },
+    {
+      "id": "gradle-8.8",
+      "kind": "github-release",
+      "source": "gradle/gradle",
+      "tested": "8.8",
+      "adopt": "vendor/targets.json",
+      "note": "Sha256-checked distribution for forge-1.20.1; the GitHub tag is v8.8.0."
+    },
+    {
+      "id": "forgegradle-6",
+      "kind": "manual",
+      "source": "https://maven.minecraftforge.net/net/minecraftforge/gradle/ForgeGradle/",
+      "tested": "6.0.54",
+      "adopt": "vendor/targets.json",
+      "note": "Exact override pin in vendor/targets.json; newest version shows on the Forge Maven index."
+    },
+    {
+      "id": "forgegradle-7",
+      "kind": "manual",
+      "source": "https://maven.minecraftforge.net/net/minecraftforge/gradle/net.minecraftforge.gradle.gradle.plugin/",
+      "tested": "7.0.41",
+      "adopt": "vendor/targets.json",
+      "note": "Exact override pin in vendor/targets.json; newest version shows on the Forge Maven index."
+    },
+    {
+      "id": "neoforge-21.1",
+      "kind": "manual",
+      "source": "https://maven.neoforged.net/releases/net/neoforged/neoforge/",
+      "tested": "21.1.265",
+      "adopt": "vendor/targets.json",
+      "note": "Loader pin per target in vendor/targets.json."
+    },
+    {
+      "id": "neoforge-26.3",
+      "kind": "manual",
+      "source": "https://maven.neoforged.net/releases/net/neoforged/neoforge/",
+      "tested": "26.3.0.119",
+      "adopt": "vendor/targets.json",
+      "note": "Loader pin per target in vendor/targets.json."
+    },
+    {
+      "id": "fabric-loader",
+      "kind": "github-release",
+      "source": "FabricMC/fabric-loader",
+      "tested": "0.20.1",
+      "adopt": "vendor/targets.json",
+      "note": "Loader pin on the three Fabric targets."
+    },
+    {
+      "id": "minecraft-java",
+      "kind": "manual",
+      "source": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+      "tested": "26.4",
+      "adopt": "mcforge/data/minecraft_versions.json",
+      "note": "Pack formats and folder layout read from each release's client JAR; refresh with scripts/build_facts.py. Templates target 1.20.1, 1.21.1 and 26.3."
+    },
+    {
+      "id": "moddevgradle",
+      "kind": "manual",
+      "source": "https://plugins.gradle.org/plugin/net.neoforged.moddev",
+      "tested": "2.0.148",
+      "adopt": "docs/TOOLS.md",
+      "note": "Plugin pin in the NeoForge MDK build.gradle inside the vendored archives."
+    },
+    {
+      "id": "fabric-api",
+      "kind": "manual",
+      "source": "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/",
+      "tested": "0.116.17+1.21.1",
+      "adopt": "vendor/targets.json",
+      "note": "Per-Minecraft pin in the vendored template gradle.properties (0.165.2+26.3 for 26.3)."
+    },
+    {
+      "id": "parchment",
+      "kind": "manual",
+      "source": "https://parchmentmc.org/docs/getting-started",
+      "tested": "2024.11.17",
+      "adopt": "vendor/targets.json",
+      "note": "Mappings pin in the vendored template gradle.properties."
+    },
+    {
+      "id": "worldpainter",
+      "kind": "manual",
+      "source": "https://www.pepsoft.org/",
+      "tested": "unpinned",
+      "adopt": "THIRD-PARTY.md",
+      "note": "Optional desktop map editor driven through wpscript when present."
+    }
+  ]
+}
