@@ -9,8 +9,8 @@
       "java_major": 21,
       "gradle_java_major": 21,
       "archive": "neoforge-1.21.1-mdk.zip",
-      "sha256": "3a72acbcc32c028b42014ebed2962dc9498ed493bb8883c7f97c4e310e439167",
-      "url": "https://codeload.github.com/NeoForgeMDKs/MDK-1.21.1-ModDevGradle/zip/f7002b1b6011723c7b12fde95147689491a6ddab",
+      "sha256": "b01a88989222431d086d46ba9af8ac2accf95fe0ba34121882d6f0c9563c2aa5",
+      "url": "https://codeload.github.com/NeoForgeMDKs/MDK-1.21.1-ModDevGradle/zip/6440947d1b46d8eab8a29258ab3be4d3bbf43caf",
       "verified_date": "2026-12-08",
       "gradle": "9.2.1",
       "gradle_distribution_sha256": "72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f",
@@ -21,7 +21,7 @@
       ],
       "overrides": {},
       "repository": "https://github.com/NeoForgeMDKs/MDK-1.21.1-ModDevGradle",
-      "commit": "f7002b1b6011723c7b12fde95147689491a6ddab",
+      "commit": "6440947d1b46d8eab8a29258ab3be4d3bbf43caf",
       "loader_version": "21.1.265"
     },
     "neoforge-26.3": {
@@ -31,8 +31,8 @@
       "java_major": 25,
       "gradle_java_major": 25,
       "archive": "neoforge-26.3-mdk.zip",
-      "sha256": "de21c8b31d094f018d3092d64ae9f78b9c36c44b33f84273c0b3623b09cebbda",
-      "url": "https://codeload.github.com/NeoForgeMDKs/MDK-26.3-ModDevGradle/zip/3ed230cf177d44b4be4a69034d4a3259fd9c2b49",
+      "sha256": "e86fbf3fd29009e37ca4faf032d5cfb72fc8eb26ec0e7051b8fd0822c529e6ea",
+      "url": "https://codeload.github.com/NeoForgeMDKs/MDK-26.3-ModDevGradle/zip/63c5593f7e2b26d2b689ae5b310ffe7395e7e8e6",
       "verified_date": "2026-12-08",
       "gradle": "9.2.1",
       "gradle_distribution_sha256": "72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f",
@@ -43,7 +43,7 @@
       ],
       "overrides": {},
       "repository": "https://github.com/NeoForgeMDKs/MDK-26.3-ModDevGradle",
-      "commit": "3ed230cf177d44b4be4a69034d4a3259fd9c2b49",
+      "commit": "63c5593f7e2b26d2b689ae5b310ffe7395e7e8e6",
       "loader_version": "26.3.0.119"
     },
     "fabric-1.20.1": {
@@ -53,8 +53,8 @@
       "java_major": 17,
       "gradle_java_major": 25,
       "archive": "fabric-1.20.1-template.zip",
-      "sha256": "c52cc7533eb69bffa996c942add93ffff53a434e2b204d85b44f0bd57c059cbd",
-      "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/cbac69685181b0104c2d1c94c4fb69bb51c8e685",
+      "sha256": "0b5afd8b60404af2f45fd2dd923f87622cc4a29331cfdc14acf01a9d2b959699",
+      "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/2a5aeae1acb0cbe33a7c4a27dcfdeb4a39febd9d",
       "verified_date": "2026-12-08",
       "gradle": "9.8.2",
       "gradle_distribution_sha256": "21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607",
@@ -67,7 +67,7 @@
         "loom_version": "1.19.7"
       },
       "repository": "https://github.com/FabricMC/fabric-example-mod",
-      "commit": "cbac69685181b0104c2d1c94c4fb69bb51c8e685",
+      "commit": "2a5aeae1acb0cbe33a7c4a27dcfdeb4a39febd9d",
       "loader_version": "0.20.1"
     },
     "fabric-1.21.1": {
@@ -77,8 +77,8 @@
       "java_major": 21,
       "gradle_java_major": 25,
       "archive": "fabric-1.21.1-template.zip",
-      "sha256": "cfe3150f5e031a88a3cb33d3799810567b4b4cc6338481aad86c685c6dd76793",
-      "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/4c47210589a9ff72a6075c8dd1d73315dcc3e010",
+      "sha256": "8b456ef7e9bf25e3ebc91e03592561b16418f1480f918d36e01e5e5a2fc561e4",
+      "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/91a98d92f8e9909c0483f265074c369256670e55",
       "verified_date": "2026-12-08",
       "gradle": "9.8.2",
       "gradle_distribution_sha256": "21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607",
@@ -91,7 +91,7 @@
         "loom_version": "1.19.7"
       },
       "repository": "https://github.com/FabricMC/fabric-example-mod",
-      "commit": "4c47210589a9ff72a6075c8dd1d73315dcc3e010",
+      "commit": "91a98d92f8e9909c0483f265074c369256670e55",
       "loader_version": "0.20.1"
     },
     "fabric-26.3": {
@@ -101,8 +101,8 @@
       "java_major": 25,
       "gradle_java_major": 25,
       "archive": "fabric-26.3-template.zip",
-      "sha256": "bc41b1fa9918b1b6e2f503100cd8e08fca51cb9ac7508510862d5088395f9672",
-      "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/bb432bac6559cf5f57a2d02f300fa6fa4b870d66",
+      "sha256": "4cc62f2ffbbf377100501dc19073a92d6f1e7d9be76466de6d5a0d3ec55a9461",
+      "url": "https://codeload.github.com/FabricMC/fabric-example-mod/zip/2ae3675a718835ca03da63c7d5da92766e26ddbb",
       "verified_date": "2026-12-08",
       "gradle": "9.8.2",
       "gradle_distribution_sha256": "21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607",
@@ -115,7 +115,7 @@
         "loom_version": "1.19.7"
       },
       "repository": "https://github.com/FabricMC/fabric-example-mod",
-      "commit": "bb432bac6559cf5f57a2d02f300fa6fa4b870d66",
+      "commit": "2ae3675a718835ca03da63c7d5da92766e26ddbb",
       "loader_version": "0.20.1"
     },
     "forge-1.20.1": {
@@ -148,8 +148,8 @@
       "java_major": 25,
       "gradle_java_major": 25,
       "archive": "forge-26.3-mdk.zip",
-      "sha256": "e31ddb261eec73aa52f52fbb2665af0bd2de7e94e64f2b4a486cf7a37bf0ee3f",
-      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.11/forge-26.3-66.1.11-mdk.zip",
+      "sha256": "3447b0683810bc77bdd5e8a40f2f6ee1c8a4671cc62d20118278b9274311d448",
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/26.3-66.1.12/forge-26.3-66.1.12-mdk.zip",
       "verified_date": "2026-12-08",
       "gradle": "9.7.1",
       "gradle_distribution_sha256": "acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a",
@@ -162,7 +162,7 @@
         "forgegradle": "7.0.41"
       },
       "repository": "https://maven.minecraftforge.net/net/minecraftforge/forge/",
-      "loader_version": "66.1.11",
+      "loader_version": "66.1.12",
       "run_java_major": 8
     }
   }

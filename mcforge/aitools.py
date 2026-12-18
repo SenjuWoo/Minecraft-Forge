@@ -52,8 +52,8 @@ TOOLS = {
     "minecraft-modding": {
         "title": "Minecraft modding MCP (source/mapping lookup, jar inspect, mixin/access validation, version diff, NBT)",
         "upstream": "https://github.com/adhi-jp/minecraft-modding-mcp",
-        "commit": "072d099fbf0babe0f2a01e06fb12968e80ad58cc",
-        "version": "9.0.0-rc.3",
+        "commit": "ef0beb9d08a13e5295f914490e741998e9b01da4",
+        "version": "9.0.0-rc.5",
         "license": "MIT (external; never vendored into this toolkit)",
         "entry": "dist/cli.js",
         "server_name": "@adhisang/minecraft-modding-mcp",

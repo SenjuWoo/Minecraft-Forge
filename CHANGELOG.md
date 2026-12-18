@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.1 - 2026-12-17
+
+Pin refresh: the bundled templates move to their current upstream commits and the Minecraft modding MCP to 9.0.0-rc.5.
+
+- NeoForge MDKs (1.21.1 at `6440947`, 26.3 at `63c5593`): ModDevGradle 2.0.150 (was 2.0.148). The scaffold still writes NeoForge 21.1.265 and 26.3.0.119; the Gradle wrapper stays 9.2.1.
+- Fabric templates (fabric-example-mod branch heads of 2026-12-05): Fabric API 0.92.13+1.20.1, 0.116.19+1.21.1 and 0.169.0+26.3. Loom 1.19.7 and Gradle 9.8.2 are unchanged.
+- Forge 26.3 MDK 66.1.12 (was 66.1.11; upstream fix for connecting to vanilla servers). Forge 1.20.1 stays at 47.4.28: the 47.4.29 MDK moved to ForgeGradle 7 and Gradle 9.8.2, which is a port of the scaffold (PLAN B07).
+- `ai-tools minecraft-modding`: adhi-jp/minecraft-modding-mcp 9.0.0-rc.5 at `ef0beb9` (was 9.0.0-rc.3): mapping, mixin-validation and search fixes and bounded caches; the same 29 tools.
+- `upstreams.json`: the four Gradle wrapper rows are declared as template-driven pins (they move only when a template moves its wrapper), and the rows touched here carry what was checked.
+
 ## 1.16.0 - 2026-12-15
 
 The agent contract made true and tested, the MCP bridge shipped, the 1.15.2 version-bump damage repaired, and an audio level check.
