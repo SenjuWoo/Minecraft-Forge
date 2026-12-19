@@ -14,9 +14,9 @@
       "id": "minecraft-modding-mcp",
       "kind": "github-commit",
       "source": "adhi-jp/minecraft-modding-mcp",
-      "tested": "ef0beb9d08a13e5295f914490e741998e9b01da4",
+      "tested": "6af02ad407c6171bd94ddb7f8a51d2a8f47045b8",
       "adopt": "mcforge/aitools.py",
-      "note": "Pinned at an RC commit (9.0.0-rc.5); recheck before bumping. Proof: ai-tools minecraft-modding --install --force (MCP stdio probe)."
+      "note": "Pinned at the 9.0.0 release commit. Proof: ai-tools minecraft-modding --install --force (MCP stdio probe)."
     },
     {
       "id": "blockbench-live-mcp",

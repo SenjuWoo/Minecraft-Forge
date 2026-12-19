@@ -23,7 +23,8 @@ final class DevScenes {
             //   s.locate("minecraft:overworld", "mymod:my_den", 50, 12).snap("locate_den_above");
             //   s.locate("minecraft:the_nether", "mymod:my_shore", 50, 6).snap("locate_shore");
             // Gate it with devlog: {"kind": "locate", "equals": {"found": "1"}, "field": "ms", "max": 5000}.
-            // The flat-world scenes below use flat-world coordinates and are skipped here.
+            // The flat-world scenes below use flat-world coordinates and are skipped here. Until a scene is added
+            // here, a --world normal run takes no screenshots and verify fails ("script steps=0").
             return s.steps;
         }
         // difficulty normal: peaceful deletes hostile subjects and actors. Clear what world generation spawned

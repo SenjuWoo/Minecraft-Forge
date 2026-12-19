@@ -610,6 +610,18 @@ def _client_run(project: Path, run_dir: Path, receipt: dict, home: Path, inputs:
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, copy)
         shots.append(copy.relative_to(project).as_posix())
+    if count < 1 and not shots:
+        # Not a capture fault: the script asked for no shot. The starter DevScenes returns no steps in its
+        # NORMAL_WORLD branch, so a plain `--world normal` run lands here until a scene is added there.
+        steps = re.search(r"MCFORGE-DEVSHOTS script steps=(\d+)", text)
+        if steps and steps.group(1) == "0":
+            where = ("the NORMAL_WORLD branch of DevScenes.java returns no steps: add a locate/snap scene there "
+                     "(guide worldgen, Proving worldgen)" if world == "normal" else "DevScenes.build() returned no steps")
+            raise ValueError(f"The client run took no screenshots: client.log says 'MCFORGE-DEVSHOTS script steps=0' "
+                             f"(world {world}); {where}")
+        chosen = f"--scenes {scenes}" if scenes else "the default scenes"
+        raise ValueError(f"The client run took no screenshots: no scene in DevScenes shot anything for {chosen} "
+                         f"(world {world}); check the scene names (DevShots.wanted/named) or add a shot to the scene")
     if count < 1 or len(shots) != count:
         raise ValueError(f"The client reported {count} screenshots but {len(shots)} were found")
     receipt["client"] = {"run": "runDevShots", "subject": done.group(2), "scenes": scenes or "all", "world": world, "screenshots": shots}

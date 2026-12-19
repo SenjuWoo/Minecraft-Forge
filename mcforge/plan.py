@@ -64,7 +64,7 @@ ROUTES = [
       "Headless Blockbench MCP edits files on disk inside its --root; reopen a model in Blockbench after headless "
       "edits and never edit the same file both ways at once",
       "The CLI stays the evidence path: preview, model-check, bbmodel import and verify read the same files"]),
-    (("animation", "animated", "geckolib", "keyframe", "physics", "boss fight", "custom model", "character", "companion", "jiggle",
+    (("animation", "animated", "geckolib", "keyframe", "physics", "boss fight", "custom model", "character", "companion", "wobble", "soft body",
       "spring", "high quality", "detailed", r"re:boss(?:es)?\b(?!-)", r"re:(?:boss|health) phases?\b", "camera shake", "screen shake", "attack pattern"),
      "character mob (GeckoLib)",
      ["study REFERENCE.jar  (a finished mod of the quality asked for: its cube, clip, attack and boss-bar counts are the budget)",
@@ -92,6 +92,8 @@ ROUTES = [
      ["Do not store the mob in the template: a home block's block entity forms it, adopts it and re-forms it",
       "A structure needs the template, the structure JSON, a structure set that lists it and its biome tag; a missing one fails silently",
       "Test worlds are created with structures off unless asked: prove worldgen in a normal world with structures on",
+      "The starter DevScenes has no normal-world steps: add a locate/snap scene in its NORMAL_WORLD branch before --world normal",
+      "A structure add_spawns modifier replaces the biome's spawns of that category inside the pieces; list the mobs that stay",
       "Lakes generate after structures: anchor to natural lava or water through the generator's base column",
       "Bound every structure search; an unbounded locate stalls the server where none is near"]),
     (("glow", "glowmask", "emissive", "glowing"), "glow masks",

@@ -294,6 +294,36 @@ class MachineLock(Temp):
                 return error, gradle.called, receipt
         self.fail("the client run returned")
 
+    def empty_script_run(self, world, scenes, steps):
+        project = self.root / "mod"
+        project.mkdir(exist_ok=True)
+        receipt = {"commands": [], "warnings": [], "tiers": {}}
+
+        def gradle(_project, _tasks, _home, log_path=None, timeout=None):
+            Path(log_path).write_text(f"[DevShots/]: MCFORGE-DEVSHOTS script steps={steps}\n"
+                                      f"[DevShots/]: MCFORGE-DEVSHOTS done 0 subject=minecraft:pig scenes={scenes or 'all'}\n",
+                                      encoding="utf-8")
+            return 0
+
+        with patch.dict(os.environ, {"MCFORGE_MACHINE_LOCK": "off"}), patch("mcforge.devshots.set_early_window"), \
+                patch("mcforge.devshots.set_scenes", return_value=scenes), patch("mcforge.devshots.set_world", return_value=world), \
+                patch.object(verification, "_save"), patch.object(verification, "_inputs", return_value={}), \
+                patch.object(verification, "run_gradle", side_effect=gradle):
+            with self.assertRaises(ValueError) as caught:
+                verification._client_run(project, self.root, receipt, self.root, {})
+        return str(caught.exception)
+
+    def test_a_normal_world_without_scenes_names_the_empty_script(self):
+        message = self.empty_script_run("normal", None, 0)
+        self.assertIn("script steps=0", message)
+        self.assertIn("NORMAL_WORLD", message)
+        self.assertNotIn("but 0 were found", message)
+
+    def test_a_scene_filter_that_matches_nothing_names_the_filter(self):
+        message = self.empty_script_run("flat", "nosuchscene", 14)
+        self.assertIn("took no screenshots", message)
+        self.assertIn("--scenes nosuchscene", message)
+
     def test_a_held_screen_stops_the_client_before_it_starts(self):
         error, started, _ = self.client_run(self.lock_script(3))
         self.assertIsInstance(error, ValueError)

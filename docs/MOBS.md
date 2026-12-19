@@ -200,6 +200,14 @@ Chains that must reach somewhere (hoses, ropes, tethers) are a different tool: a
 - A creature of any block: texture it at runtime from the block atlas (per-face sprites, procedural UV from rest-pose positions, block tint) instead of baking per block; hand-made variants seed the painter with the vanilla block texture.
 - One-of-a-kind companions: `updateInterval(1)` on the entity type makes client-side motion reading smooth.
 
+Vanilla traps read in the 1.21.1 sources:
+
+- **A rideable flyer turns gravity off while airborne.** On a dedicated server (`allow-flight=false`, the default) `ServerGamePacketListenerImpl.handleMoveVehicle` marks a vehicle that hovers with gravity on as floating, and `tick()` kicks the rider after 80 ticks at default gravity ("kicked for floating a vehicle too long"). The integrated server allows flight (`IntegratedServer.initServer`), so singleplayer and devshots runs never show the kick: test the mount on a dedicated server. `setNoGravity(true)` while the mount flies, false when it lands.
+- **Anger that ends.** `NeutralMob.updatePersistentAnger(level, true)` never counts the anger timer down while the target is a player, so the fight never ends on its own; pass false for a timed fight.
+- **Squid set their own velocity.** `Squid.aiStep` overwrites delta movement every tick, so a pull, drag or knockback through `setDeltaMovement`/`push` does not move them (or mobs built on them); move them by position or leave them out.
+- **GeckoLib babies render full-sized.** `GeoEntityRenderer` scales by `LivingEntity.getScale()` (the `SCALE` attribute) only, not `getAgeScale()`; a baby needs its own scale in the renderer's `scaleModelForRender`.
+- **`PathNavigation.isDone()` is also true with no path** (`path == null`): an arrival check that trusts it reads a failed path as "arrived"; check the distance too.
+
 ## A boss encounter (`kit PROJECT boss --mob NAME`)
 
 Finished boss mods ship, per boss, a boss bar, one to three health phases, 5-19 distinct attacks driven by a state

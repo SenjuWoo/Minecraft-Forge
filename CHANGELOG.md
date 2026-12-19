@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.17.1 - 2026-12-19
+
+A clear failure for a normal-world client run with no scenes, NeoForge 1.21.1 traps in the mob, testing and worldgen guides, and the Minecraft modding MCP at 9.0.0.
+
+- `verify --client`: a run whose script took no screenshots now says so instead of "reported 0 screenshots but 0 were found". With `--world normal` and the starter `DevScenes` (whose `NORMAL_WORLD` branch has no steps) it names the empty branch and the log line `MCFORGE-DEVSHOTS script steps=0`; with a `--scenes` filter that shot nothing it names the filter. The starter `DevScenes` comment says the same.
+- `guide testing`: mock players are never physics-ticked (fluid contact never updates; read the fluid at the player's block), `@GameTest(skyAccess = true)` for mobs taller than the template (the barrier roof blocks their sight), the normal-world scene requirement, `MOTION_BLOCKING_NO_LEAVES` for surface counts under a forest canopy, and a longer wait before a snap after a far teleport.
+- `guide mobs`: rideable flyers turn gravity off while airborne (a dedicated server kicks a rider whose vehicle floats for 80 ticks; singleplayer allows flight and never shows it), `NeutralMob.updatePersistentAnger(level, false)` for anger that runs out, squid overwrite their own velocity, GeckoLib's renderer ignores the age scale, `PathNavigation.isDone()` is true with no path.
+- `guide worldgen`: a spawn-predicate entity search is always empty at chunk generation (`WorldGenRegion`), and a structure `add_spawns` modifier replaces the biome's spawns of that category inside the pieces. `plan` carries both worldgen pitfalls.
+- `ai-tools minecraft-modding`: adhi-jp/minecraft-modding-mcp 9.0.0 at `6af02ad` (was 9.0.0-rc.5; release commit, the same 29 tools).
+- `plan`: the character-mob route matches "wobble" and "soft body".
+
 ## 1.17.0 - 2026-12-18
 
 One-test fix loops, a devshots subject that switches, and the goal tick cadence in the mob guide.
