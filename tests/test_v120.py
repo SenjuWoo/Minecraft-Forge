@@ -66,7 +66,7 @@ class NoExamplesTests(Temp):
         path = self.root / "mob"
         result = init_project(path, "horse", "dev.example.horse", "Horse", with_tests=True, examples=False)
         testing = path / "src/gameTest/java/dev/example/horse/testing"
-        self.assertEqual(sorted(p.name for p in testing.iterdir()), ["ArenaTests.java", "LoadSmokeTest.java", "TestMod.java"])
+        self.assertEqual(sorted(p.name for p in testing.iterdir()), ["ArenaTests.java", "LoadSmokeTest.java", "TestFilter.java", "TestMod.java"])
         main = (path / "src/main/java/dev/example/horse/Horse.java").read_text(encoding="utf-8")
         self.assertNotIn("EXAMPLE_", main)
         lang = json.loads((path / "src/main/resources/assets/horse/lang/en_us.json").read_text(encoding="utf-8"))

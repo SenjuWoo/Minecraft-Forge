@@ -133,7 +133,19 @@ class TargetTests(Temp):
         self.assertTrue(lock["with_tests"])
         self.assertFalse(lock["starter"])
         testing = path / "src/gameTest/java/dev/example/probe/testing"
-        self.assertEqual(sorted(p.name for p in testing.iterdir()), ["ArenaTests.java", "LoadSmokeTest.java", "TestMod.java"])
+        self.assertEqual(sorted(p.name for p in testing.iterdir()),
+                         ["ArenaTests.java", "LoadSmokeTest.java", "TestFilter.java", "TestMod.java"])
+        self.assertEqual(add_load_tests(path)["status"], "already_configured")
+        # A project from before 1.17.0: tests PROJECT adds only the filter verify --tests needs.
+        (testing / "TestFilter.java").unlink()
+        smoke = (testing / "LoadSmokeTest.java").read_bytes()
+        added = add_load_tests(path)
+        self.assertEqual(added["status"], "filter_added")
+        source = (testing / "TestFilter.java").read_text(encoding="utf-8")
+        self.assertIn("package dev.example.probe.testing;", source)
+        self.assertIn('"testFunctions"', source)
+        self.assertIn("MCFORGE-TESTS kept=", source)
+        self.assertEqual((testing / "LoadSmokeTest.java").read_bytes(), smoke)
         self.assertEqual(add_load_tests(path)["status"], "already_configured")
         with self.assertRaisesRegex(ValueError, "before Minecraft 1.21.5"):
             add_load_tests(self.make("forge-26.3"))

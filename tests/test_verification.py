@@ -24,6 +24,7 @@ class VerificationTests(unittest.TestCase):
         self.source = self.project / "src/main/java/dev/example/garden/Garden.java"
         self.report = self.project / "build/reports/gametest/results.xml"
         self.jar = self.project / "build/libs/garden-1.0.0.jar"
+        self.environments = []
         self.info = {"target": {"minecraft": "1.21.1", "java_major": 21, "neo_version": "21.1.265"}, "warnings": []}
         self.addCleanup(patch.stopall)
         patch.object(verification, "_project_info", return_value=self.info).start()
@@ -44,8 +45,9 @@ class VerificationTests(unittest.TestCase):
             if leak:
                 archive.writestr("dev/example/garden/testing/TestMod.class", b"must not ship")
 
-    def runner(self, project, tasks, java_home, *, log_path):
+    def runner(self, project, tasks, java_home, *, log_path, environment=None):
         self.assertEqual(project, self.project)
+        self.environments.append(dict(environment or {}))
         self.assertEqual(java_home, self.project / "jdk")
         log_path.write_text("Tasks: " + " ".join(tasks), encoding="utf-8")
         if tasks == ["runData"]:
@@ -80,6 +82,46 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(Path(result["logs"][0]).is_file())
         self.assertEqual(verification.check_receipt(self.project)["run_id"], result["run_id"])
         self.assertFalse((self.project / "build/mcforge/verification.lock").exists())
+
+    def test_tests_filter_runs_selected_gametests_and_never_counts_as_the_receipt(self):
+        with self.assertRaisesRegex(ValueError, "tests PROJECT"):
+            self.run_verification(tests="placesBlock")  # a project from before 1.17.0 has no TestFilter.java
+        self.write("src/gameTest/java/dev/example/garden/testing/TestFilter.java", "class TestFilter {}\n")
+        with self.assertRaisesRegex(ValueError, "comma-separated"):
+            self.run_verification(tests="places Block;rm")
+        with self.assertRaisesRegex(ValueError, "fix loop"):
+            self.run_verification(tests="placesBlock", client=True)
+
+        def filtered(project, tasks, java_home, *, log_path, environment=None):
+            code = self.runner(project, tasks, java_home, log_path=log_path, environment=environment)
+            if "runGameTestServer" in tasks:
+                log_path.write_text("[Server thread/INFO] MCFORGE-TESTS kept=1 of=2 filter=SmokeTests.placesBlock "
+                                    "tests=[smoketests.placesblock]\n", encoding="utf-8")
+                self.write("build/reports/gametest/results.xml", '<testsuite><testcase name="smoketests.placesblock"/></testsuite>')
+            return code
+
+        result = self.run_verification(filtered, tests="SmokeTests.placesBlock")
+        self.assertEqual(self.environments[-1], {"MCFORGE_TESTS": "SmokeTests.placesBlock"})
+        self.assertEqual(result["tests"]["filter"], {"names": ["SmokeTests.placesBlock"], "kept": 1, "of": 2,
+                                                     "tests": ["smoketests.placesblock"]})
+        self.assertTrue(any("full receipt" in warning for warning in result["warnings"]))
+        with self.assertRaisesRegex(ValueError, "only some GameTests"):
+            verification.check_receipt(self.project)
+        with self.assertRaisesRegex(ValueError, "TestFilter line is missing"):
+            self.run_verification(tests="placesBlock")  # the fixture game never prints the filter line
+
+        def none_kept(project, tasks, java_home, *, log_path, environment=None):
+            code = filtered(project, tasks, java_home, log_path=log_path, environment=environment)
+            if "runGameTestServer" in tasks:
+                log_path.write_text("MCFORGE-TESTS kept=0 of=2 filter=nothing tests=[]\n", encoding="utf-8")
+            return code
+
+        with self.assertRaisesRegex(ValueError, "matched none of the 2"):
+            self.run_verification(none_kept, tests="nothing")
+        # A full run clears a stray shell value and gives the receipt back.
+        self.run_verification()
+        self.assertEqual(self.environments[-1], {"MCFORGE_TESTS": None})
+        self.assertEqual(verification.check_receipt(self.project)["status"], "passed")
 
     def test_old_passing_xml_cannot_satisfy_new_run_that_does_not_write_report(self):
         self.run_verification()

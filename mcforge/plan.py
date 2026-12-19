@@ -81,6 +81,7 @@ ROUTES = [
       "Scripted .geo.json/animation JSON: rotation [-x,-y,z], pivot [-x,y,z]; animation rotation adds to rest",
       "Procedural bones (look, springs) must not be keyed by any animation; write them absolutely from the rest snapshot",
       "The server decides effects from tick constants; animation predicates and timeline events run on the client",
+      "Goals' canUse runs every other tick (tickCount + entity id even): throttle with a game-time deadline, never tickCount % N",
       "A second geometry on the same bones comes from GeckoLibCache, not GeoModel.getBakedModel (kit PROJECT layer)",
       "model-check must report zero before texturing; gate numbers with MCFORGE-TRACE lines and devlog rules",
       "guide list shows private guides kept on this machine; read the relevant one before designing"]),

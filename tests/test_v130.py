@@ -189,8 +189,32 @@ class DevShotsTests(Temp):
         devshots.add_devshots(project, "minecraft:cow", force=True)
         build = (project / "build.gradle").read_text(encoding="utf-8")
         self.assertEqual(build.count(devshots.BEGIN), 1)
-        self.assertIn("'mcforge.devshots.subject', 'minecraft:cow'", build)
+        # The run reads the subject from the lock; no literal that could go stale.
+        self.assertIn(devshots.SUBJECT_PROVIDER, build)
+        self.assertNotIn("'minecraft:cow'", build)
         self.assertEqual(json.loads((project / "mcforge-project.json").read_text())["devshots"], {"subject": "minecraft:cow"})
+
+    def test_subject_switch_without_force_updates_the_lock_and_keeps_the_engine(self):
+        project = self.root / "multi"
+        init_project(project, "multi", "dev.example.multi", "Multi", with_tests=True, examples=False)
+        devshots.add_devshots(project, "multi:moobloom")
+        driver = project / "src/gameTest/java/dev/example/multi/testing/DevShots.java"
+        driver.write_text(driver.read_text(encoding="utf-8") + "// local engine edit\n", encoding="utf-8")
+        build = project / "build.gradle"
+        # A pre-1.17.0 block with the literal subject is migrated to the lock-reading provider.
+        build.write_text(build.read_text(encoding="utf-8").replace(
+            devshots.SUBJECT_PROVIDER, "systemProperty 'mcforge.devshots.subject', 'multi:moobloom'"), encoding="utf-8")
+        result = devshots.add_devshots(project, "multi:glare")
+        self.assertEqual(result["status"], "subject_switched")
+        self.assertEqual(json.loads((project / "mcforge-project.json").read_text())["devshots"], {"subject": "multi:glare"})
+        text = build.read_text(encoding="utf-8")
+        self.assertEqual(text.count(devshots.BEGIN), 1)
+        self.assertIn(devshots.SUBJECT_PROVIDER, text)
+        self.assertNotIn("multi:moobloom", text)
+        self.assertIn("// local engine edit", driver.read_text(encoding="utf-8"))
+        self.assertEqual(devshots.default_subject(project, "multi"), "multi:glare")
+        with self.assertRaisesRegex(ValueError, "--subject"):
+            devshots.add_devshots(project)
 
     def test_client_verification_requires_the_scaffold(self):
         project = self.make("neoforge-1.21.1")

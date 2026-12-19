@@ -610,6 +610,9 @@ def parser() -> argparse.ArgumentParser:
     verify.add_argument("--scenes", help="with --client: run only these DevScenes scenes (comma-separated), e.g. turntable,night")
     verify.add_argument("--world", choices=("flat", "normal"), help="with --client: flat test world (default, structures off) or "
                         "normal terrain with structure generation on (proves worldgen: structures, locate)")
+    verify.add_argument("--tests", metavar="NAME[,NAME]",
+                        help="fix loop: the game-test server runs only these GameTests (method, @GameTestHolder class or Class.method; "
+                             "NeoForge 1.21.1 test mod). The receipt does not count for deploy or --check: finish with a full verify")
     verify.add_argument("--repeat", type=int, default=1, metavar="N",
                         help="run verify up to N times and stop at the first failing run (timing flakes in GameTests show "
                              "in a fraction of runs): the standard close for a behaviour milestone, e.g. --repeat 20")
@@ -835,7 +838,8 @@ def parser() -> argparse.ArgumentParser:
     aitools.add_argument("name", nargs="?", choices=("blockbench-headless", "blockbench-live", "minecraft-modding", "spyglass", "all"), help="tool to inspect or install; default: all")
     aitools.add_argument("--install", action="store_true", help="fetch the pin into the per-user ai-tools root (git commit built with npm, or release assets checked by sha256) and probe it over MCP stdio; blockbench-live also installs Blockbench when absent (Windows), registers its bridge plugin and proves a live connection (network; Node, plus git and npm for built tools)")
     aitools.add_argument("--force", action="store_true", help="with --install: move an existing install aside and replace it with the pin")
-    tests = commands.add_parser("tests", help="add game-test wiring and a load smoke test to a NeoForge project before Minecraft 1.21.5")
+    tests = commands.add_parser("tests", help="add game-test wiring and a load smoke test to a NeoForge project before Minecraft 1.21.5 "
+                                "(a project that has them gets only the TestFilter that verify --tests needs)")
     tests.add_argument("path", type=Path)
     libs = commands.add_parser("libs", help="catalog of popular libraries; resolve or add an exact release (network)")
     libs.add_argument("--loader", choices=("neoforge", "fabric", "forge", "quilt"))
@@ -930,8 +934,8 @@ def main(argv=None) -> int:
             from .verification import check_receipt, verify_project
             if args.check and args.java_home:
                 raise ValueError("--java-home selects a new run; it cannot be combined with --check")
-            if args.check and (args.load or args.client):
-                raise ValueError("--load and --client start a new run; they cannot be combined with --check")
+            if args.check and (args.load or args.client or args.tests):
+                raise ValueError("--load, --client and --tests start a new run; they cannot be combined with --check")
             if args.check:
                 if args.repeat != 1:
                     raise ValueError("--repeat reruns the build; --check only rechecks the last receipt")
@@ -946,6 +950,8 @@ def main(argv=None) -> int:
                     extra["scenes"] = args.scenes
                 if args.world:
                     extra["world"] = args.world
+                if args.tests is not None:
+                    extra["tests"] = args.tests
                 from .verification import VerificationFailed
                 if not 1 <= args.repeat <= 200:
                     raise ValueError("--repeat takes 1 to 200 runs")

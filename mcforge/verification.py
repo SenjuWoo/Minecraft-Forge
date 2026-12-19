@@ -636,8 +636,44 @@ def _client_run(project: Path, run_dir: Path, receipt: dict, home: Path, inputs:
     return shots
 
 
+TEST_NAMES = re.compile(r"[A-Za-z0-9_$.]+(,[A-Za-z0-9_$.]+)*")
+FILTER_LINE = re.compile(r"MCFORGE-TESTS kept=(\d+) of=(\d+) filter=\S* tests=\[([^\]\r\n]*)\]")
+
+
+def _test_filter(project: Path, lock: dict, tests: str | None) -> str | None:
+    """The normalised --tests value; the project must carry the test mod's TestFilter (tests PROJECT adds it)."""
+    if tests is None:
+        return None
+    value = tests.replace(" ", "")
+    if not TEST_NAMES.fullmatch(value):
+        raise ValueError("--tests is a comma-separated list of GameTests: a method (mobStands), a @GameTestHolder class "
+                         "(ArenaTests) or both (ArenaTests.mobStands)")
+    if not lock.get("with_tests"):
+        raise ValueError("--tests selects GameTests of the NeoForge 1.21.1 test mod (tests PROJECT or init --with-tests); "
+                         "this project has none, so verify PROJECT runs everything it has")
+    testing = project.joinpath("src/gameTest/java", *lock["package"].split("."), "testing")
+    if not (testing / "TestFilter.java").is_file():
+        raise ValueError(f"--tests needs {testing / 'TestFilter.java'} (added by toolkit 1.17.0): run tests PROJECT, which adds "
+                         "only that file to this project")
+    return value
+
+
+def _filter_result(log: Path, value: str) -> dict:
+    """What the game-test server kept, from the TestFilter line in the Gradle log; a missing line means it never ran."""
+    found = FILTER_LINE.findall(log.read_text(encoding="utf-8", errors="replace"))
+    if not found:
+        raise ValueError(f"--tests {value}: the TestFilter line is missing from {log}, so every GameTest ran; check that "
+                         "TestFilter.java compiles in the test mod and that MCFORGE_TESTS reaches the game")
+    kept, total, names = found[-1]
+    if int(kept) == 0:
+        raise ValueError(f"--tests {value} matched none of the {total} GameTests; give a method, a @GameTestHolder class "
+                         "or Class.method (tests.names of a full verify receipt lists the methods)")
+    return {"names": value.split(","), "kept": int(kept), "of": int(total),
+            "tests": [name.strip() for name in names.split(",") if name.strip()]}
+
+
 def verify_project(project: Path, java_home: Path | None = None, *, starter: bool = False, load: bool = False,
-                   client: bool = False, scenes: str | None = None, world: str | None = None) -> dict:
+                   client: bool = False, scenes: str | None = None, world: str | None = None, tests: str | None = None) -> dict:
     project = Path(os.path.abspath(project))
     guard_output(project)
     if not project.is_dir():
@@ -672,6 +708,9 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
         lock, version = _identity(project)
         if starter and not (lock.get("with_tests") and lock.get("starter", True)):
             raise ValueError("Starter assertions require a project created with --with-tests")
+        selected = _test_filter(project, lock, tests)
+        if selected and (client or starter):
+            raise ValueError("--tests is a fix loop on the game-test server; run --client and --starter as a full verify")
         if client and not lock.get("devshots"):
             raise ValueError("verify --client runs the devShots client: scaffold it first with devshots PROJECT")
         home = select_java(java_home, info.get("gradle_java_major") or info["target"]["java_major"])
@@ -699,7 +738,8 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             step = {"tasks": tasks, "started_at": _now(), "log": str(log)}
             receipt["commands"].append(step)
             _save(project, run_dir, receipt)
-            code = run_gradle(project, tasks, home, log_path=log)
+            # MCFORGE_TESTS is set only for a filtered run and removed otherwise (a stray shell value never filters a receipt).
+            code = run_gradle(project, tasks, home, log_path=log, environment={"MCFORGE_TESTS": selected})
             step.update(exit_code=code, finished_at=_now())
             if code != 0:
                 report = _relative(project, "build/reports/gametest/results.xml") if name == "tests-build" else None
@@ -725,6 +765,12 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             server_report = run_dir / "gametest-server.xml"
             shutil.copyfile(_relative(project, "build/reports/gametest/results.xml"), server_report)
             receipt["tests"]["report"] = server_report.relative_to(project).as_posix()
+            if selected:
+                tests_log = Path(next(step["log"] for step in receipt["commands"] if "runGameTestServer" in step["tasks"]))
+                receipt["tests"]["filter"] = _filter_result(tests_log, selected)
+                receipt["warnings"].append(f"--tests {selected}: {receipt['tests']['filter']['kept']} of "
+                                           f"{receipt['tests']['filter']['of']} GameTests ran; this receipt does not count "
+                                           "for deploy or verify --check: run verify PROJECT for the full receipt")
         receipt["stage"] = "artifact"
         artifact = _artifact(project, lock, version)
         receipt["tiers"].update(compile="passed", package="passed")
@@ -781,6 +827,8 @@ def check_receipt(project: Path) -> dict:
     if (receipt.get("schema") != 1 or receipt.get("status") != "passed"
             or os.path.normcase(str(receipt.get("project"))) != os.path.normcase(str(project))):
         raise ValueError("No successful verification receipt for this project")
+    if isinstance(receipt.get("tests"), dict) and receipt["tests"].get("filter"):
+        raise ValueError("The last verify ran only some GameTests (--tests): run verify PROJECT for the full receipt")
     if _inputs(project) != receipt["inputs"] or _generated(project) != receipt["generated"]:
         raise ValueError("Verification receipt is stale: project inputs or generated data changed")
     if _project_info(project)["target"] != receipt["target"]:

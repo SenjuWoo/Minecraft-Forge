@@ -20,7 +20,7 @@ from collections import deque
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTING_FILES = ("build.gradle", "src/gameTest/java/TestMod.java", "src/gameTest/java/SmokeTests.java",
-                 "src/gameTest/java/ArenaTests.java",
+                 "src/gameTest/java/ArenaTests.java", "src/gameTest/java/TestFilter.java",
                  "src/gameTest/java/ExampleRecipes.java", "src/gameTest/resources/META-INF/neoforge.mods.toml",
                  "src/gameTest/resources/data/@MOD_ID@/structure/empty.nbt",
                  "src/gameTest/resources/data/@MOD_ID@/structure/arena.nbt")
@@ -230,6 +230,14 @@ def add_load_tests(project: Path) -> dict:
     lock_path = project / "mcforge-project.json"
     lock = read_json(lock_path)
     if lock.get("game_tests") or lock.get("with_tests"):
+        testing = project.joinpath("src/gameTest/java", *lock["package"].split("."), "testing")
+        if lock.get("with_tests") and (testing / "TestMod.java").is_file() and not (testing / "TestFilter.java").exists():
+            # Projects from before 1.17.0: add the filter verify --tests needs; nothing else is touched.
+            source = ROOT / "templates/testing/src/gameTest/java/TestFilter.java"
+            (testing / "TestFilter.java").write_text(source.read_text(encoding="utf-8").replace("@PACKAGE@", lock["package"]),
+                                                     encoding="utf-8", newline="\n")
+            return {"project": str(project), "status": "filter_added", "file": str(testing / "TestFilter.java"),
+                    "next": "verify PROJECT --tests NAME[,NAME] (a fix loop); verify PROJECT for the receipt"}
         return {"project": str(project), "status": "already_configured", "next": "verify PROJECT"}
     if not needs_load_test(lock):
         raise ValueError("Only NeoForge before Minecraft 1.21.5 needs this: Fabric projects ship a smoke test, and the other "
@@ -370,7 +378,8 @@ def stop_gradle(process):
 
 
 def run_gradle(project: Path, tasks: list[str], java_home: Path | None = None, *, options=(), log_path: Path | None = None,
-               out=None, timeout: float | None = None) -> int:
+               out=None, timeout: float | None = None, environment: dict | None = None) -> int:
+    """`environment`: variables for the Gradle process and the game it starts; a None value removes the variable."""
     guard_output(project)
     project = project.resolve()
     lock = read_json(project / "mcforge-project.json")
@@ -395,6 +404,11 @@ def run_gradle(project: Path, tasks: list[str], java_home: Path | None = None, *
     env["JAVA_HOME"] = str(home)
     env["PATH"] = str(home / "bin") + os.pathsep + env.get("PATH", "")
     env["GRADLE_USER_HOME"] = str(gradle_home())
+    for key, value in (environment or {}).items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = str(value)
     command = [str(home / "bin" / ("java" + suffix)), "-classpath", str(wrapper), "org.gradle.wrapper.GradleWrapperMain",
                "--console=plain", "--no-daemon", f"-Dorg.gradle.java.installations.paths={installations}",
                "-Dorg.gradle.java.installations.auto-download=false", *(option for option in options if option != "--all"), *tasks,

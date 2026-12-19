@@ -5,6 +5,9 @@ script `DevScenes.java` into the test source set and a `devShots` client run int
 build.gradle. `verify PROJECT --client [--scenes a,b]` then runs it after the build
 and records the screenshots and log in the receipt (client_load tier). The engine
 is replaced by `--force`; the scene script belongs to the project and is kept.
+The subject is read from mcforge-project.json when the run starts (`devshots.subject`),
+so `devshots PROJECT --subject MOD:NAME` or an edit of that key switches it, also
+when Gradle reuses its configuration cache.
 """
 from __future__ import annotations
 
@@ -50,7 +53,15 @@ def _write_lock(path: Path, lock: dict):
         temp.unlink(missing_ok=True)
 
 
-def gradle_block(subject: str, mod_id: str = "") -> str:
+# The subject comes from the project lock at run time, not a literal: a literal kept the old subject after the lock
+# changed (a multi-mob project: lock subject glare, run subject moobloom). The provider is read when the run task
+# executes, so a reused configuration cache still sees the current lock (checked with prepareDevShotsRun).
+SUBJECT_PROVIDER = ("systemProperties.put('mcforge.devshots.subject', providers.fileContents("
+                    "layout.projectDirectory.file('mcforge-project.json')).asText.map { "
+                    "new groovy.json.JsonSlurper().parseText(it).devshots.subject as String })")
+
+
+def gradle_block(mod_id: str = "") -> str:
     return f"""{BEGIN}
 neoForge {{
     runs {{
@@ -60,7 +71,7 @@ neoForge {{
             sourceSet = sourceSets.gameTest
             loadedMods = [neoForge.mods[project.mod_id], neoForge.mods["${{project.mod_id}}_tests"]]
             systemProperty 'mcforge.devshots', 'true'
-            systemProperty 'mcforge.devshots.subject', '{subject}'
+            {SUBJECT_PROVIDER}
             systemProperty 'mcforge.devshots.modid', '{mod_id or "{project.mod_id}"}'
             systemProperty 'mcforge.trace', 'true'
             programArguments.addAll('--width', '1280', '--height', '800')
@@ -69,6 +80,19 @@ neoForge {{
 }}
 {END}
 """
+
+
+def _write_block(project: Path, mod_id: str):
+    """Write or replace the marked devShots run block in build.gradle (a pre-1.17.0 literal subject is replaced too)."""
+    build = project / "build.gradle"
+    text = build.read_text(encoding="utf-8")
+    block = gradle_block(mod_id)
+    if BEGIN in text and END in text:
+        start, end = text.index(BEGIN), text.index(END) + len(END)
+        text = text[:start] + block.rstrip("\n") + text[end:]
+    else:
+        text = text.rstrip("\n") + "\n\n" + block
+    build.write_text(text, encoding="utf-8", newline="\n")
 
 
 def add_devshots(project: Path, subject: str | None = None, *, force: bool = False) -> dict:
@@ -81,12 +105,21 @@ def add_devshots(project: Path, subject: str | None = None, *, force: bool = Fal
                          "on other targets follow guide testing, \"Client screenshot automation\"")
     if not lock.get("with_tests") or not (project / "src/gameTest").is_dir():
         raise ValueError("The screenshot driver lives in the test mod: run tests PROJECT (or init --with-tests) first")
+    requested = subject
     subject = subject or default_subject(project, lock["mod_id"])
     if not SUBJECT.fullmatch(subject):
         raise ValueError("--subject must be an entity id such as minecraft:pig or mymod:cave_boar")
     target = project.joinpath("src/gameTest/java", *lock["package"].split("."), "testing", "DevShots.java")
     if target.exists() and not force:
-        raise ValueError(f"{target.name} exists; pass --force to replace it")
+        if not requested:
+            raise ValueError(f"{target.name} exists; pass --subject MOD:NAME to switch the subject, or --force to replace "
+                             "the engine")
+        # Switching the subject of a multi-mob project: the lock and the run block only; the engine and scenes stay.
+        _write_block(project, lock["mod_id"])
+        lock["devshots"] = {**(lock.get("devshots") if isinstance(lock.get("devshots"), dict) else {}), "subject": subject}
+        _write_lock(lock_path, lock)
+        return {"project": str(project), "status": "subject_switched", "subject": subject, "run": "runDevShots",
+                "next": "verify PROJECT --client [--scenes a,b] (the run reads the subject from mcforge-project.json)"}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text((ROOT / TEMPLATE).read_text(encoding="utf-8").replace("@PACKAGE@", lock["package"]),
                       encoding="utf-8", newline="\n")
@@ -96,15 +129,7 @@ def add_devshots(project: Path, subject: str | None = None, *, force: bool = Fal
         # The scene script is project-owned: written once, never replaced (also not by --force).
         scenes.write_text((ROOT / SCENES_TEMPLATE).read_text(encoding="utf-8").replace("@PACKAGE@", lock["package"]),
                           encoding="utf-8", newline="\n")
-    build = project / "build.gradle"
-    text = build.read_text(encoding="utf-8")
-    block = gradle_block(subject, lock["mod_id"])
-    if BEGIN in text and END in text:
-        start, end = text.index(BEGIN), text.index(END) + len(END)
-        text = text[:start] + block.rstrip("\n") + text[end:]
-    else:
-        text = text.rstrip("\n") + "\n\n" + block
-    build.write_text(text, encoding="utf-8", newline="\n")
+    _write_block(project, lock["mod_id"])
     lock["devshots"] = {"subject": subject}
     _write_lock(lock_path, lock)
     return {"project": str(project), "driver": str(target), "scenes": str(scenes), "scenes_written": scenes_written,

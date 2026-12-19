@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.0 - 2026-12-18
+
+One-test fix loops, a devshots subject that switches, and the goal tick cadence in the mob guide.
+
+- `verify PATH --tests NAME[,NAME]`: the game-test server runs only the named GameTests (a method, a `@GameTestHolder` class or `Class.method`; NeoForge 1.21.1 test mod), so fixing one failing test no longer reruns the whole suite. The test mod's new `TestFilter.java` trims the server's test list when verify sets `MCFORGE_TESTS` (NeoForge 1.21.1 selects tests by namespace only); every other run clears the variable. The receipt names what ran (`tests.filter`) and never counts for `deploy` or `verify --check`. `tests PROJECT` adds `TestFilter.java` to a project that already has the test mod; new test mods get it from `init --with-tests` and `tests`.
+- `devshots`: the `devShots` run reads its subject from `mcforge-project.json` when it starts instead of a literal in `build.gradle`, so a multi-mob project can switch subjects. `devshots PATH --subject MOD:NAME` on a project that already has the driver switches the subject (lock and run block only; engine and scenes untouched) instead of asking for `--force`, and replaces a pre-1.17.0 literal block.
+- `guide mobs` and `plan`: goals run on alternate ticks (`canUse` only when `tickCount + entity id` is even in 1.21.1), so a `tickCount % N` throttle never fires for some mobs; throttle with a game-time deadline, and `requiresUpdateEveryTick()` for a goal whose `tick()` counts.
+
 ## 1.16.4 - 2026-12-18
 
 Kit fix: action clips with timeline events no longer make GeckoLib warn.

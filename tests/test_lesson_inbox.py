@@ -312,7 +312,7 @@ class DevshotsTemplate(unittest.TestCase):
         self.assertNotIn("ResourceLocation.parse(DevShots.SUBJECT)", self.scenes)
         self.assertIn("mcforge.devshots.modid", self.engine)
         from mcforge.devshots import gradle_block
-        self.assertIn("mcforge.devshots.modid', 'probe'", gradle_block("minecraft:pig", "probe"))
+        self.assertIn("mcforge.devshots.modid', 'probe'", gradle_block("probe"))
 
     def test_locate_flies_above_the_surface_not_below_it(self):
         self.assertIn("level.getHeight(Heightmap.Types.WORLD_SURFACE", self.engine)
