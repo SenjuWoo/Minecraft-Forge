@@ -35,8 +35,8 @@ Every target is an official template pinned by hash, built and server-loaded in 
 
 | Target | Loader | Minecraft | Java | Build system | Content kit (`add` writes Java) |
 |---|---|---|---|---|---|
-| `neoforge-1.21.1` (default) | NeoForge 21.1.265 | 1.21.1 | 21 | ModDevGradle 2.0.150 | yes |
-| `neoforge-26.3` | NeoForge 26.3.0.119 | 26.3 | 25 | ModDevGradle 2.0.150 | assets + data |
+| `neoforge-1.21.1` (default) | NeoForge 21.1.265 | 1.21.1 | 21 | ModDevGradle 2.0.151 | yes |
+| `neoforge-26.3` | NeoForge 26.3.0.119 | 26.3 | 25 | ModDevGradle 2.0.151 | assets + data |
 | `fabric-1.20.1` | Fabric Loader 0.20.1 | 1.20.1 | 17 | Loom 1.19.7 | yes |
 | `fabric-1.21.1` | Fabric Loader 0.20.1 | 1.21.1 | 21 | Loom 1.19.7 | yes |
 | `fabric-26.3` | Fabric Loader 0.20.1 | 26.3 | 25 | Loom 1.19.7 | assets + data |

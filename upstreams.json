@@ -62,7 +62,7 @@
       "id": "template-neoforge-1.21.1",
       "kind": "github-commit",
       "source": "NeoForgeMDKs/MDK-1.21.1-ModDevGradle",
-      "tested": "6440947d1b46d8eab8a29258ab3be4d3bbf43caf",
+      "tested": "ab094d0fa890a2c357bf603cba8d99b302504715",
       "adopt": "vendor/targets.json",
       "note": "Vendored template archive pinned by commit and sha256; refresh with scripts/vendor_templates.py. The MDK repo's head moves with each NeoForge/ModDevGradle bump; the scaffold writes the loader version from vendor/targets.json (loader_version), not the template's neo_version."
     },
@@ -70,7 +70,7 @@
       "id": "template-neoforge-26.3",
       "kind": "github-commit",
       "source": "NeoForgeMDKs/MDK-26.3-ModDevGradle",
-      "tested": "63c5593f7e2b26d2b689ae5b310ffe7395e7e8e6",
+      "tested": "9af29849350d374dcd9e4eeb990dd281dad78e06",
       "adopt": "vendor/targets.json",
       "note": "Vendored template archive pinned by commit and sha256; refresh with scripts/vendor_templates.py. The MDK repo's head moves with each NeoForge/ModDevGradle bump."
     },
@@ -206,9 +206,9 @@
       "id": "moddevgradle",
       "kind": "manual",
       "source": "https://plugins.gradle.org/plugin/net.neoforged.moddev",
-      "tested": "2.0.150",
+      "tested": "2.0.151",
       "adopt": "vendor/targets.json",
-      "note": "Plugin pin in the NeoForge MDK build.gradle inside the vendored archives; follows the MDK template commits (2.0.151 exists upstream, the MDKs have not moved to it yet)."
+      "note": "Plugin pin in the NeoForge MDK build.gradle inside the vendored archives; follows the MDK template commits (both MDKs moved to 2.0.151 on 2026-12-20)."
     },
     {
       "id": "fabric-api",

@@ -44,7 +44,7 @@ class ProjectTests(unittest.TestCase):
             stream.write("\n// neoForge { version = '99.1.1' }\n/* java.toolchain.languageVersion = JavaLanguageVersion.of(99) */\n")
         target = project.read_target(self.mod)
         self.assertEqual({key: target[key] for key in ("minecraft", "neo_version", "java_major", "gradle", "moddev", "parchment_minecraft", "parchment_mappings")},
-                         {"minecraft": "1.21.1", "neo_version": "21.1.265", "java_major": 21, "gradle": "9.2.1", "moddev": "2.0.150", "parchment_minecraft": "1.21.1", "parchment_mappings": "2024.11.17"})
+                         {"minecraft": "1.21.1", "neo_version": "21.1.265", "java_major": 21, "gradle": "9.2.1", "moddev": "2.0.151", "parchment_minecraft": "1.21.1", "parchment_mappings": "2024.11.17"})
         self.assertEqual(len(target["gradle_wrapper_sha256"]), 64)
         self.assertEqual(len(target["gradle_distribution_sha256"]), 64)
         self.assertTrue(target["gradle_distribution_url"].endswith("gradle-9.2.1-bin.zip"))
@@ -54,7 +54,7 @@ class ProjectTests(unittest.TestCase):
         with properties.open("a", encoding="utf-8") as stream:
             stream.write("\njava_version=21\nplugin_version=2.0.149\n")
         self.rewrite("build.gradle", "JavaLanguageVersion.of(21)", "JavaLanguageVersion.of(project.java_version)")
-        self.rewrite("build.gradle", "version '2.0.150'", "version project.plugin_version")
+        self.rewrite("build.gradle", "version '2.0.151'", "version project.plugin_version")
         self.rewrite("build.gradle", "version = project.neo_version", 'version = "${neo_version}"')
         target = project.read_target(self.mod)
         self.assertEqual(target["java_major"], 21)
@@ -87,7 +87,7 @@ class ProjectTests(unittest.TestCase):
     def test_distribution_plugin_mappings_and_wrapper_changes_are_drift(self):
         target = project.read_target(self.mod)
         self.write_lock(target=target)
-        self.rewrite("build.gradle", "version '2.0.150'", "version '2.0.151'")
+        self.rewrite("build.gradle", "version '2.0.151'", "version '2.0.152'")
         self.rewrite("gradle.properties", "parchment_mappings_version=2024.11.17", "parchment_mappings_version=2025.01.01")
         self.rewrite("gradle/wrapper/gradle-wrapper.properties", "gradle-9.2.1-bin.zip", "gradle-9.8.2-bin.zip")
         self.rewrite("gradle/wrapper/gradle-wrapper.properties", target["gradle_distribution_sha256"], "0" * 64)
@@ -103,9 +103,9 @@ class ProjectTests(unittest.TestCase):
         properties.write_text(original_properties + "\nneo_version=21.1.265\n")
         self.assertIn("Duplicate", project.inspect_project(self.mod)["errors"][0])
         properties.write_text(original_properties)
-        self.rewrite("build.gradle", "version '2.0.150'", "version '2.+'");
+        self.rewrite("build.gradle", "version '2.0.151'", "version '2.+'");
         self.assertIn("Cannot resolve", project.inspect_project(self.mod)["errors"][0])
-        self.rewrite("build.gradle", "version '2.+'", "version '2.0.150'")
+        self.rewrite("build.gradle", "version '2.+'", "version '2.0.151'")
         self.rewrite("build.gradle", "version = project.neo_version", "version = chooseNeoForge()")
         result = project.inspect_project(self.mod)
         self.assertEqual(result["lock_status"], "unresolved")
@@ -140,7 +140,7 @@ class ProjectTests(unittest.TestCase):
         if url == project.NEOFORGE_METADATA:
             return metadata("21.1.9", "21.1.265", "21.1.266", "21.1.999-beta", "21.2.1", "26.3.0.99")
         if url == project.MODDEV_METADATA:
-            return metadata("2.0.9", "2.0.150", "2.0.151", "3.0.0-beta")
+            return metadata("2.0.9", "2.0.151", "2.0.152", "3.0.0-beta")
         if url == project.GRADLE_CURRENT:
             return json.dumps({"version": "9.8.2", "snapshot": False}).encode()
         return metadata("2024.11.17", "2025.01.01", "2026.01.01-SNAPSHOT")
@@ -151,7 +151,7 @@ class ProjectTests(unittest.TestCase):
             result = project.check_updates(self.mod)
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["candidates"]["neo_version"]["latest"], "21.1.266")
-        self.assertEqual(result["candidates"]["moddev"]["latest"], "2.0.151")
+        self.assertEqual(result["candidates"]["moddev"]["latest"], "2.0.152")
         self.assertEqual(result["candidates"]["parchment_mappings"]["latest"], "2025.01.01")
         self.assertEqual(result["candidates"]["gradle"]["latest"], "9.8.2")
         self.assertTrue(all(row["update_available"] for row in result["candidates"].values()))

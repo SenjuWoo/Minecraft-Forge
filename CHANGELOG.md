@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.1 - 2026-12-20
+
+Pin refresh: both NeoForge MDK templates at their current heads, which move ModDevGradle to 2.0.151.
+
+- `neoforge-1.21.1`: NeoForgeMDKs/MDK-1.21.1-ModDevGradle `ab094d0` (was `6440947`); `neoforge-26.3`: NeoForgeMDKs/MDK-26.3-ModDevGradle `9af2984` (was `63c5593`). The only upstream change is the `net.neoforged.moddev` plugin, 2.0.150 to 2.0.151; NeoForge, Gradle 9.2.1 and the wrapper are unchanged. Vendored archives, `vendor/targets.json`, `upstreams.json` and the README target table follow.
+- Existing projects keep their locked pins; `updates PATH` lists the newer ModDevGradle as a candidate.
+
 ## 1.18.0 - 2026-12-20
 
 Pipeline checks for clipping, a folder per mob, spring followers and gravity hang in the mob kit, steadier spring tuning, and a game-test server that starts from a fresh world.

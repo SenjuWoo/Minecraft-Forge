@@ -28,10 +28,10 @@ FORGE = "https://maven.minecraftforge.net/net/minecraftforge/forge/{v}/forge-{v}
 # with the exact versions this release was built against.
 SPECS = [
     {"id": "neoforge-1.21.1", "loader": "neoforge", "family": "neoforge-mdg", "minecraft": "1.21.1",
-     "repo": "NeoForgeMDKs/MDK-1.21.1-ModDevGradle", "commit": "6440947d1b46d8eab8a29258ab3be4d3bbf43caf",
+     "repo": "NeoForgeMDKs/MDK-1.21.1-ModDevGradle", "commit": "ab094d0fa890a2c357bf603cba8d99b302504715",
      "archive": "neoforge-1.21.1-mdk.zip", "loader_version": "21.1.265", "java_major": 21, "gradle_java_major": 21},
     {"id": "neoforge-26.3", "loader": "neoforge", "family": "neoforge-mdg", "minecraft": "26.3",
-     "repo": "NeoForgeMDKs/MDK-26.3-ModDevGradle", "commit": "63c5593f7e2b26d2b689ae5b310ffe7395e7e8e6",
+     "repo": "NeoForgeMDKs/MDK-26.3-ModDevGradle", "commit": "9af29849350d374dcd9e4eeb990dd281dad78e06",
      "archive": "neoforge-26.3-mdk.zip", "loader_version": "26.3.0.119", "java_major": 25, "gradle_java_major": 25},
     {"id": "fabric-1.20.1", "loader": "fabric", "family": "fabric-loom", "minecraft": "1.20.1",
      "repo": "FabricMC/fabric-example-mod", "commit": "2a5aeae1acb0cbe33a7c4a27dcfdeb4a39febd9d",
