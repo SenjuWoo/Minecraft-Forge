@@ -38,7 +38,9 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `mob/sfx.py` recipes from `lib/sfxsynth.py` | `sfx` | synthesised takes in `audio/export/sfx/` (then `audio export`) |
 | `audio/export/<voice\|sfx\|music>/` staged takes, `mob/sounds.py` `CUTS` | `audio export [DIR]`, `audio --validate` | levelled mono OGGs in `assets/<mod>/sounds/<mob>/` (onset cut, length cap, split per `CUTS`); silent, clipping, copied and 10 dB-too-quiet files fail |
 | `mob/commands.py` (optional) | your own commands | `COMMANDS` adds modules from `mob/`; `ALL_ORDER` puts them into `all` |
-| - | `springs [scene] [log=FILE ...]` | `spring_gains.json` from the client trace, mean of several logs (then `rig`); `--validate` only reads |
+| - | `springs [scene] [log=FILE ...]` | `spring_gains.json` from the client trace, mean of several logs, sensitivity pooled over the bone's last runs (`spring_history.json`; then `rig`); `--validate` only reads |
+| `mob/rig.py` `POSE_*` (optional) | `posecheck` (in `all`) | `build/posecheck.json`: one body group buried in another on sampled clip frames; `--validate` fails over the allowance |
+| `mob/rig.py` `COVERS` (optional) | `covercheck` (in `all`) | `build/covercheck.json`: covered parts poking through the cloth over them, at rest and at the springs' clamps |
 | - | `shots [RUN]` | `<run>/sheets/<scene>.png` and a centre crop from the client run's screenshots |
 | - | `stale` | every generator whose inputs changed since it last ran |
 | `../docs/VALIDATION.md` | `release` | `../mod/<jar>`, `../mod/MANIFEST.json` from the verified receipt |
@@ -46,7 +48,9 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 
 `lib/` is the machinery (voxeliser, painter, renderer, animation toolkit, IK, pixel-art helpers, NBT writer); `mob/` is this mob.
 A second mob shares this `lib/`: `minecraft-forge pipeline PROJECT --mob NAME --add` puts it in `mobs/NAME/`
-(`--dir DIR` picks another pipeline folder instead of `asset-pipeline` beside the project).
+(`--dir DIR` picks another pipeline folder instead of `asset-pipeline` beside the project). `--layout mobs` gives the
+first mob the same kind of folder (`mobs/<first>/`, `build/<first>/`, `media/<first>/`); on an existing pipeline it
+moves the first mob there.
 
 ## Order that avoids rework
 

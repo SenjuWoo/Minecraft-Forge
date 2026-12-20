@@ -3,6 +3,7 @@ package @PACKAGE@.kit;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.function.Function;
+import org.joml.Vector3f;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
@@ -34,6 +35,12 @@ public class SharedBoneLayer<T extends GeoAnimatable> extends GeoRenderLayer<T> 
     public int colour = 0xFFFFFFFF;
     /** When false the layer is skipped (a config option, a state of the entity). */
     public boolean visible = true;
+    /**
+     * Light every face of the layer as one facing straight up (the entity's up, so full diffuse light) instead of by its
+     * own normal: for thin cloth whose painted texture already carries its shading, so a strip under a bulge (facing
+     * down, lit almost only by ambient light) reads as the same fabric as a panel hanging in front.
+     */
+    public boolean flatLight = false;
 
     public SharedBoneLayer(GeoRenderer<T> renderer, ResourceLocation geometry, ResourceLocation texture,
                            Function<ResourceLocation, RenderType> type) {
@@ -57,8 +64,60 @@ public class SharedBoneLayer<T extends GeoAnimatable> extends GeoRenderLayer<T> 
             copyPose(bone);
         }
         RenderType layerType = type.apply(texture);
-        getRenderer().reRender(other, poseStack, bufferSource, animatable, layerType, bufferSource.getBuffer(layerType), partialTick,
+        VertexConsumer out = bufferSource.getBuffer(layerType);
+        if (flatLight) {
+            Vector3f up = poseStack.last().normal().transform(new Vector3f(0f, 1f, 0f));
+            if (up.lengthSquared() > 1e-12f) {
+                out = new FixedNormal(out, up.normalize());
+            }
+        }
+        getRenderer().reRender(other, poseStack, bufferSource, animatable, layerType, out, partialTick,
                 packedLight, packedOverlay, colour);
+    }
+
+    /** Passes every vertex through with one normal (already in the buffer's space) in place of its own. */
+    private record FixedNormal(VertexConsumer delegate, Vector3f normal) implements VertexConsumer {
+        @Override
+        public VertexConsumer addVertex(float x, float y, float z) {
+            delegate.addVertex(x, y, z);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(int red, int green, int blue, int alpha) {
+            delegate.setColor(red, green, blue, alpha);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv(float u, float v) {
+            delegate.setUv(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            delegate.setUv1(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            delegate.setUv2(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(float normalX, float normalY, float normalZ) {
+            delegate.setNormal(normal.x, normal.y, normal.z);
+            return this;
+        }
+
+        @Override
+        public void addVertex(float x, float y, float z, int color, float u, float v, int packedOverlay, int packedLight,
+                              float normalX, float normalY, float normalZ) {
+            delegate.addVertex(x, y, z, color, u, v, packedOverlay, packedLight, normal.x, normal.y, normal.z);
+        }
     }
 
     /** Copy the animated main-model bone state onto the same-named bone of the second geometry, recursively. */

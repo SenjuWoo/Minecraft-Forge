@@ -24,5 +24,10 @@ neoForge {
         sourceSet = sourceSets.gameTest
         loadedMods = [neoForge.mods[project.mod_id], neoForge.mods["${project.mod_id}_tests"]]
         systemProperty 'mcforge.gameTestReport', file('build/reports/gametest/results.xml').absolutePath
+        // Its own game directory, with the world wiped before every run (below): runGameTestServer reuses its world, so
+        // saved data a crashed or failed run left behind (spawned entities, a mod's SavedData) would load into the next.
+        gameDirectory = project.file('run-gametest')
     }
 }
+def gameTestWorld = file('run-gametest/world')
+tasks.matching { it.name == 'runGameTestServer' }.configureEach { doFirst { gameTestWorld.deleteDir() } }

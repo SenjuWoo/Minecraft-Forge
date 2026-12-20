@@ -228,6 +228,32 @@ def render(model: Model, yaw=0.0, pitch=10.0, scale=8.0, size=None, pose=None, h
     return (np.clip(img, 0, 1) * 255).astype(np.uint8)
 
 
+def frame(model: Model, yaw=0.0, pitch=10.0, size=(220, 260), pose=None, hidden=(), margin=0.18):
+    """(scale, center) that fit the model's bounds (cube corners in `pose`, rest by default) into a `size` image at
+    this view, with `margin` of the image left free around it for motion. A one-block critter and a three-block
+    giant both fill the frame; a fixed scale and centre showed a tall mob from the hips down."""
+    mats = model.matrices(pose)
+    hid = model.hidden_closure(hidden)
+    ya, pa = math.radians(yaw), math.radians(pitch)
+    Rw = np.array([[math.cos(ya), 0, math.sin(ya)], [0, 1, 0], [-math.sin(ya), 0, math.cos(ya)]])
+    right, up = np.array([-1.0, 0.0, 0.0]), np.array([0.0, math.cos(pa), math.sin(pa)])
+    pts = []
+    for name in model.order:
+        if name in hid:
+            continue
+        for (lo, hi, _), C in zip(model.bones[name]["cubes"], model.bones[name]["cube_mats"]):
+            M = mats[name] if C is None else mats[name] @ C
+            corners = np.array([[x, y, z, 1.0] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+            pts.append((corners @ M.T)[:, :3] @ Rw.T)
+    if not pts:
+        return 8.0, (0.0, 0.0)
+    P = np.concatenate(pts)
+    sx, sy = P @ right, P @ up
+    w, h = max(sx.max() - sx.min(), 1e-6), max(sy.max() - sy.min(), 1e-6)
+    scale = min(size[0] * (1 - 2 * margin) / w, size[1] * (1 - 2 * margin) / h)
+    return float(scale), (float((sx.max() + sx.min()) / 2), float((sy.max() + sy.min()) / 2))
+
+
 def sheet(images, labels=None, cols=4, pad=6, bg=(24, 22, 36)):
     """Tile images into a contact sheet with optional labels."""
     ims = [Image.fromarray(i) if isinstance(i, np.ndarray) else i for i in images]

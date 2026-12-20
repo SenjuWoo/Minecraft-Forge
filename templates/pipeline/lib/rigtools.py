@@ -1,5 +1,5 @@
 """Rig: mob/rig.py -> build/rig_manifest.json (read by the model, animation and texture validators) and
-gen/<Mob>Rig.java (bone names, swap groups, procedural set, springs for the SpringBones kit)."""
+gen/<Mob>Rig.java (bone names, swap groups, procedural set, springs and followers for the SpringBones kit)."""
 from __future__ import annotations
 
 import json
@@ -17,7 +17,7 @@ class _Rig:
 
 
 R = _Rig()
-GAINS = paths.PIPE / "spring_gains.json" if paths.MOB == paths.PRIMARY else paths.MOB_DIR / "spring_gains.json"
+GAINS = paths.PIPE / "spring_gains.json" if paths.FLAT_PRIMARY else paths.MOB_DIR / "spring_gains.json"
 
 
 def mirror(entries):
@@ -54,13 +54,17 @@ def manifest() -> dict:
     names = [b[0] for b in bl]
     tuned = gains()
     springs = []
-    for bone, k, c, clamp, r, gain in R.SPRINGS:
+    for row in R.SPRINGS:
+        bone, k, c, clamp, r, gain = row[:6]
+        # optional 7th element: gravity hang (weight about x, weight about z, min deg, max deg); see SpringBones.Def
+        hang = [float(v) for v in row[6]] if len(row) > 6 else [0.0, 0.0, 0.0, 0.0]
         rx = -r[0] if bone.endswith("_r_phys") or "_r_" in bone else r[0]
         springs.append({"bone": bone, "k": k, "c": c, "clamp_rot_deg": clamp[0], "clamp_pos_px": clamp[1], "clamp_scale": clamp[2],
-                        "r": [rx + 0.0, r[1], r[2]], "gain": round(float(tuned.get(bone, gain)), 4)})
+                        "r": [rx + 0.0, r[1], r[2]], "gain": round(float(tuned.get(bone, gain)), 4), "hang": hang})
+    follows = [{"bone": b, "a": a, "b": b2, "weight": float(w)} for b, a, b2, w in getattr(R, "FOLLOWS", [])]
     return {"bones": [{"name": n, "parent": p, "pivot": list(pv), "rotation": list(rt)} for n, p, pv, rt in bl],
             "procedural": procedural(names),
-            "swap_groups": R.SWAP_GROUPS, "springs": springs, "look": R.LOOK, "legs": R.LEGS}
+            "swap_groups": R.SWAP_GROUPS, "springs": springs, "follows": follows, "look": R.LOOK, "legs": R.LEGS}
 
 
 def java(m: dict) -> str:
@@ -87,8 +91,14 @@ def java(m: dict) -> str:
               f"    public static final Set<String> PROCEDURAL = Set.of({', '.join(x.upper() for x in m['procedural'])});", "",
               "    public static final List<SpringBones.Def> SPRINGS = List.of("]
     rows = [f'            new SpringBones.Def({s["bone"].upper()}, {s["k"]}f, {s["c"]}f, {float(s["clamp_rot_deg"])}f, '
-            f'{float(s["clamp_pos_px"])}f, {float(s["clamp_scale"])}f, {s["r"][0]}f, {s["r"][1]}f, {s["r"][2]}f, {s["gain"]}f)'
+            f'{float(s["clamp_pos_px"])}f, {float(s["clamp_scale"])}f, {s["r"][0]}f, {s["r"][1]}f, {s["r"][2]}f, {s["gain"]}f'
+            + ("".join(f", {v}f" for v in s["hang"]) if any(s.get("hang", ())) else "") + ")"
             for s in m["springs"]]
+    lines.append(",\n".join(rows) + ");")
+    lines += ["", "    /** Bones that carry a share of sprung bones' motion (cloth lying on a sprung part); written after the springs. */",
+              "    public static final List<SpringBones.Follow> FOLLOWS = List.of("]
+    rows = [f'            new SpringBones.Follow({f["bone"].upper()}, {f["a"].upper()}, {f["b"].upper()}, {f["weight"]}f)'
+            for f in m.get("follows", [])]
     lines.append(",\n".join(rows) + ");")
     lines.append("}")
     return "\n".join(lines) + "\n"
@@ -98,7 +108,8 @@ def run(args) -> int:
     m = manifest()
     paths.write_json(paths.BUILD / "rig_manifest.json", m)
     paths.write_text(paths.JAVA_GEN / f"{paths.PASCAL}Rig.java", java(m))
-    print(f"rig: {len(m['bones'])} bones, {len(m['procedural'])} procedural, {len(m['swap_groups'])} swap groups, {len(m['springs'])} springs")
+    print(f"rig: {len(m['bones'])} bones, {len(m['procedural'])} procedural, {len(m['swap_groups'])} swap groups, {len(m['springs'])} springs"
+          + (f", {len(m['follows'])} followers" if m.get("follows") else ""))
     return 0
 
 
@@ -143,6 +154,20 @@ def validate(args) -> int:
             errs.append(f"spring {s['bone']}: not a procedural bone")
         elif parent.get(s["bone"]) is None:
             errs.append(f"spring {s['bone']}: a sprung bone needs a parent (its anchor)")
+        hx, hz, lo, hi = s.get("hang", (0.0, 0.0, 0.0, 0.0))
+        if (hx or hz) and not (0.0 <= hx <= 1.0 and 0.0 <= hz <= 1.0 and lo <= hi):
+            errs.append(f"spring {s['bone']}: hang weights must be in [0, 1] and min <= max, got {s['hang']}")
+    sprung = {s["bone"] for s in m["springs"]}
+    for f in m.get("follows", []):
+        if f["bone"] not in seen or f["bone"] not in m["procedural"]:
+            errs.append(f"follow {f['bone']}: not a procedural bone")
+        for source in (f["a"], f["b"]):
+            if source not in sprung:
+                errs.append(f"follow {f['bone']}: source {source} is not a sprung bone")
+        if f["a"] == f["b"] and parent.get(f["bone"]) != parent.get(f["a"]):
+            errs.append(f"follow {f['bone']}: must share its source's parent (it copies the source's channels)")
+        if not 0.0 < f["weight"] <= 1.0:
+            errs.append(f"follow {f['bone']}: weight {f['weight']} outside (0, 1]")
     if m["look"] and m["look"] not in m["procedural"]:
         errs.append(f"look bone {m['look']} must be procedural (list it in EXTRA_PROCEDURAL)")
     if m["look"] and m["look"] not in seen:

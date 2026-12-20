@@ -16,4 +16,7 @@ public final class @PASCAL@Rig {
     public static final List<List<String>> SWAP_GROUPS = List.of();
 
     public static final List<SpringBones.Def> SPRINGS = List.of();
+
+    /** Bones that carry a share of sprung bones' motion; written after the springs. */
+    public static final List<SpringBones.Follow> FOLLOWS = List.of();
 }

@@ -17,7 +17,7 @@ import sys
 import time
 
 # Modules dominated by real builds or whole-tree copies (measured: each 5-25 s of a serial run).
-SLOW = ("test_pipeline_look", "test_v140", "test_v150", "test_v152", "test_install_040", "test_v131", "test_v100",
+SLOW = ("test_pipeline_look", "test_v140", "test_v150", "test_v152", "test_v1180", "test_install_040", "test_v131", "test_v100",
         "test_hygiene", "test_launcher")
 RAN = re.compile(r"^Ran (\d+) tests? in ([\d.]+)s", re.M)
 SKIPPED = re.compile(r"skipped=(\d+)")

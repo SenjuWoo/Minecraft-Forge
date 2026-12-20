@@ -777,6 +777,9 @@ def parser() -> argparse.ArgumentParser:
     pipe.add_argument("--add", action="store_true", help="add another mob to an existing pipeline (mobs/NAME/, one shared lib)")
     pipe.add_argument("--example", action="store_true", help="write the worked example creature into mob/ instead of the blockout "
                       "skeleton (to read for API usage; a finished example anchors a new design to its body plan)")
+    pipe.add_argument("--layout", choices=["mobs", "primary"], help="mobs: every mob in its own mobs/NAME/ folder, the first one "
+                      "too (on an existing flat pipeline: moves the first mob there); primary (default for new pipelines): the "
+                      "first mob in mob/")
     audio = commands.add_parser("audio-check", help="sounds.json vs registered SoundEvents vs OGG files: format, duration, loudness")
     audio.add_argument("path", type=Path, help="project directory")
     audio.add_argument("--no-loudness", action="store_true", help="skip FFmpeg loudness measurement")
@@ -1099,7 +1102,8 @@ def main(argv=None) -> int:
             emit(add_kit(args.path, args.kit, args.mob, force=args.force, hitbox=hitbox))
         elif args.command == "pipeline":
             from .pipeline import add_pipeline
-            emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add, example=args.example))
+            emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add, example=args.example,
+                              layout=args.layout))
         elif args.command == "audio-check":
             from .audiocheck import check_audio
             result = check_audio(args.path, measure=not args.no_loudness, levels=args.level, target_lufs=args.target_lufs,

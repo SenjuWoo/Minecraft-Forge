@@ -70,6 +70,7 @@ public class @PASCAL@Model extends GeoModel<@PASCAL@Entity> {
         }
         SpringBones.apply(entity, processor, @PASCAL@Rig.SPRINGS, (SpringBones.State) entity.clientState, state.getPartialTick(),
                 @PASCAL@Renderer.SCALE, 1f);
+        SpringBones.follow(processor, @PASCAL@Rig.FOLLOWS);
     }
 
     /**

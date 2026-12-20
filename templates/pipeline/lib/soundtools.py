@@ -1,6 +1,8 @@
 """Sounds: mob/sounds.py EVENTS + the OGG files present -> assets/<mod>/sounds.json, subtitle lang keys and
 gen/<Mob>Sounds.java (self-registering SoundEvents and each event's longest file in ticks, for talk time and
 queues). Event ids are namespaced by the mob: <mob>.<event>; files live in assets/<mod>/sounds/<mob>/.
+Merging keeps every other key and the order of the files (a rerun is no reordering diff); a '<mob>.x' key this
+generator never wrote (an event registered by hand) is kept and reported, not dropped.
 """
 from __future__ import annotations
 
@@ -65,34 +67,62 @@ def java(found) -> str:
     return "\n".join(lines) + "\n"
 
 
+def merge(existing: dict, generated: dict, prefix: str, ours: set, notes: list) -> dict:
+    """Merge generated entries into a JSON table in place: existing keys keep their position (no reordering diff),
+    new keys go at the end. A key in this mob's namespace that the generator does not make any more is dropped when it
+    was ours (an event of mob/sounds.py, or written by an earlier run); one it never wrote (registered by hand) is
+    kept and reported, since dropping it breaks a SoundEvent the mod registers."""
+    merged = {}
+    for key, value in existing.items():
+        if key in generated:
+            merged[key] = generated[key]
+        elif not key.startswith(prefix):
+            merged[key] = value
+        elif key not in ours:
+            merged[key] = value
+            notes.append(key)
+    for key, value in generated.items():
+        merged.setdefault(key, value)
+    return merged
+
+
 def run(args) -> int:
     found, missing = collect()
+    from mob import sounds as MS
     target = paths.ASSETS / "sounds.json"
     existing = json.loads(target.read_text(encoding="utf-8-sig")) if target.exists() else {}
     prefix = paths.MOB + "."
-    merged = {k: v for k, v in existing.items() if not k.startswith(prefix)}
+    subtitle_prefix = f"subtitles.{paths.MOD}.{prefix}"
     lang_path = paths.ASSETS / "lang/en_us.json"
-    lang = json.loads(lang_path.read_text(encoding="utf-8-sig")) if lang_path.exists() else {}
-    lang = {k: v for k, v in lang.items() if not k.startswith(f"subtitles.{paths.MOD}.{prefix}")}
+    lang_before = json.loads(lang_path.read_text(encoding="utf-8-sig")) if lang_path.exists() else {}
+    record = paths.BUILD / "sounds_keys.json"            # what the last run wrote: those keys are ours to drop
+    written = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {"sounds": [], "lang": []}
+    events = set(MS.EVENTS) | set(getattr(MS, "PLANNED", {}))
+    generated, subtitles = {}, {}
     for event, (subtitle, files, options) in found.items():
         sounds = []
         for f in files:
             entry = {"name": f"{paths.MOD}:{f.parent.name}/{f.stem}"} | {k: v for k, v in options.items()}
             sounds.append(entry if len(entry) > 1 else entry["name"])
-        key = f"subtitles.{paths.MOD}.{prefix}{event}"
-        merged[prefix + event] = {"subtitle": key, "sounds": sounds}
-        lang[key] = subtitle
+        key = subtitle_prefix + event
+        generated[prefix + event] = {"subtitle": key, "sounds": sounds}
+        subtitles[key] = subtitle
+    kept = []
+    merged = merge(existing, generated, prefix, {prefix + e for e in events} | set(written["sounds"]), kept)
+    lang = merge(lang_before, subtitles, subtitle_prefix, {subtitle_prefix + e for e in events} | set(written["lang"]), [])
+    for key in kept:
+        print(f"sounds: kept {key} in sounds.json: it is in this mob's namespace but not in mob/sounds.py EVENTS "
+              f"(registered by hand?); add it to EVENTS, or name it outside '{prefix}'")
     java_path = paths.JAVA_GEN / f"{paths.PASCAL}Sounds.java"
-    if found:
+    if merged != existing:
         paths.write_json(target, merged)
+    if lang != lang_before:
         paths.write_json(lang_path, lang)
+    if found:
         paths.write_text(java_path, java(found))
-    else:
-        if merged != existing:
-            paths.write_json(target, merged)
-        if java_path.exists():
-            java_path.unlink()
-    from mob import sounds as MS
+    elif java_path.exists():
+        java_path.unlink()
+    paths.write_json(record, {"sounds": sorted(generated), "lang": sorted(subtitles)})
     planned = list(getattr(MS, "PLANNED", {}))
     print(f"sounds: {len(found)} event(s) with files, {len(missing)} without" + (f" ({', '.join(missing[:8])})" if missing else "")
           + (f"; {len(planned)} planned" if planned else ""))

@@ -39,8 +39,10 @@ COMMANDS = {
     "stale": "lib.stale",
     "sfx": "lib.sfxsynth",
     "shots": "lib.shotsheet",
+    "posecheck": "lib.posecheck",
+    "covercheck": "lib.covercheck",
 }
-ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "sheets", "sprites", "sounds"]
+ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "posecheck", "covercheck", "sheets", "sprites", "sounds"]
 PROJECT_WIDE = {"plan", "release", "shots"}
 
 

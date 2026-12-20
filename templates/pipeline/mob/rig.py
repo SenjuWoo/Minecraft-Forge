@@ -40,4 +40,27 @@ LEGS = []
 # (left-side value, mirrored for _r), default gain. Paired parts get slightly different k so they never move in
 # lockstep. Tune gains from the client trace (build_assets.py springs), not here: spring_gains.json overrides.
 #   ("ear_l_phys", 190.0, 12.0, (16, 0.0, 0.0), (0.0, 3.0, 0.0), 3.0),
+# An optional 7th element makes the part hang under gravity whatever its parent does (a chain on a lowered head, a
+# pendant while the body rolls): (weight about x, weight about z, min deg, max deg); the spring swings on top. A chain
+# strung between two points takes x only, with its pivot on the line through both ends.
+#   ("charm_phys", 160.0, 10.0, (20, 0.0, 0.0), (0.0, -2.0, 0.0), 2.0, (1.0, 1.0, -60.0, 60.0)),
 SPRINGS = []
+
+# Cloth lying on a sprung part (a strap over a swinging pouch): (bone, source a, source b, weight). The bone copies
+# weight x the mean of both sources' motion (name the same source twice for one); it is procedural, and with one
+# source shares that source's parent and pivot. Weight 1 rides along exactly, 0 stays at rest.
+#   ("strap_l_phys", "pouch_l_phys", "pouch_l_phys", 0.75),
+FOLLOWS = []
+
+# `build_assets.py posecheck` (run by `all`): cubes of one body group buried in another group on sampled clip frames.
+# Groups are the subtrees under POSE_TRUNK (default: the root bones and their children); trunk-to-limb contacts are
+# joints. Add pairs that touch by design here, and contacts a clip means with the most buried cubes it may reach.
+#   POSE_TRUNK = {"root", "body", "chest"}
+#   POSE_JOINTS = [("leg_l", "leg_r")]
+#   POSE_CONTACTS = {("sit", "arm_l", "leg_l"): (4, "the hand rests on the knee")}
+
+# `build_assets.py covercheck` (run by `all`): parts that must stay under the cloth over them, at rest and with the
+# springs above them at their clamp extremes (followers written as SpringBones.follow writes them). Each row names the
+# covered cubes and the covering cubes by regex on their part (blob) or material name.
+#   COVERS = [{"under": r"^belly_mark", "over": r"^(apron|sash)"}]
+

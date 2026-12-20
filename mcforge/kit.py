@@ -327,6 +327,17 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
         target.write_text(text, encoding="utf-8", newline="\n")
         created.append(str(target.relative_to(project).as_posix()))
     if kit == "geomob":
+        # Model.java (1.18.0) reads <Mob>Rig.FOLLOWS: an older placeholder is replaced, older pipeline output needs a rerun.
+        rig = java / "gen" / f"{values['PASCAL']}Rig.java"
+        model_written = f"{(java / mob / 'client' / (values['PASCAL'] + 'Model.java')).relative_to(project).as_posix()}" in created
+        if model_written and rig.is_file() and "FOLLOWS" not in rig.read_text(encoding="utf-8"):
+            if rig.read_text(encoding="utf-8").startswith("// Placeholder written by the Minecraft Forge toolkit"):
+                rig.write_text(_fill((ROOT / "templates/kit/geomob/Rig.java").read_text(encoding="utf-8"), values),
+                               encoding="utf-8", newline="\n")
+                created.append(rig.relative_to(project).as_posix())
+            else:
+                notes.append(f"gen/{rig.name} predates FOLLOWS (read by the new {values['PASCAL']}Model): refresh the pipeline lib "
+                             f"(pipeline PROJECT --mob {mob} --force) and rerun its build_assets.py rig")
         assets = project / "src/main/resources/assets" / mod_id
         egg = assets / "models/item" / f"{mob}_spawn_egg.json"
         if not egg.exists():

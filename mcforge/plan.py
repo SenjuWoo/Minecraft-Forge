@@ -84,6 +84,7 @@ ROUTES = [
       "Goals' canUse runs every other tick (tickCount + entity id even): throttle with a game-time deadline, never tickCount % N",
       "A second geometry on the same bones comes from GeckoLibCache, not GeoModel.getBakedModel (kit PROJECT layer)",
       "model-check must report zero before texturing; gate numbers with MCFORGE-TRACE lines and devlog rules",
+      "all --validate also runs posecheck (a clip burying one body group in another) and covercheck (COVERS in mob/rig.py: parts poking through the cloth over them at the springs' clamps)",
       "guide list shows private guides kept on this machine; read the relevant one before designing"]),
     (("structure", "worldgen", "spawn in", "spawns in", "lives in", "nether", "biome", "village", "dungeon", r"re:homes?\b", "lair", r"re:dens?\b"),
      "homes, structures and spawns",

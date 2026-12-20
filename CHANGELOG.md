@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.18.0 - 2026-12-20
+
+Pipeline checks for clipping, a folder per mob, spring followers and gravity hang in the mob kit, steadier spring tuning, and a game-test server that starts from a fresh world.
+
+- Pipeline `posecheck` (in `all`): poses every cube on sampled frames of every clip (and the rest pose) and reports cube centres of one body group buried in another; `--validate` fails over the allowance. Groups are the subtrees under the trunk; `mob/rig.py` `POSE_TRUNK`, `POSE_JOINTS`, `POSE_CONTACTS` and `POSE_OVERLAYS` tune it. Report: `build/posecheck.json`.
+- Pipeline `covercheck` (in `all`): `COVERS` rows in `mob/rig.py` name parts that must stay under the cloth over them; probes are tested at rest and with the springs at their clamp extremes, followers included. A row that matches nothing fails under `--validate`. Report: `build/covercheck.json`.
+- Kit `SpringBones`: `Follow` bones carry a weighted share of one or two sprung bones' motion (cloth lying on a sprung part), written by `SpringBones.follow` right after `apply`; the geomob model calls it with `<Mob>Rig.FOLLOWS`. Rig rows: `FOLLOWS` in `mob/rig.py`, validated by `rig --validate` (procedural, sprung sources, the source's parent for a one-source follower, weight in (0, 1]).
+- Kit `SpringBones`: gravity hang. An optional 7th `SPRINGS` element (weight about x, weight about z, min and max degrees) turns the bone so what hangs from it points at world down whatever its parent does, solved exactly for GeckoLib's Rz*Rx order and eased over 0.09 s; the spring swings on top. The 10-argument `Def` stays, so older generated rigs compile.
+- Kit `SharedBoneLayer`: `flatLight` lights every face of a layer as one facing up, so thin painted cloth facing down no longer renders darker than the same cloth hanging in front.
+- `kit geomob --force` replaces an old `<Mob>Rig.java` placeholder that lacks `FOLLOWS`; pipeline-generated output gets a note to refresh the lib and rerun `rig`.
+- Pipeline layout "mobs": `pipeline PROJECT --mob NAME --layout mobs` puts the first mob in `mobs/<name>/` (with `build/<name>/`, `media/<name>/`) like every other mob; on an existing flat pipeline it moves the first mob over (package, spring files, build outputs, look/, anim/, preview/, its .bbmodel files), and the rebuilt resources are byte-identical. `--add` on a flat pipeline names the command. `--force` never recreates `mob/` in that layout.
+- Pipeline `anim sheet`: contact sheets are framed from the model's bounds, so a tall mob shows whole (a fixed one-block framing cut it at the hips).
+- Pipeline `springs`: each bone's runs go to `spring_history.json`; the gain comes from the mean sensitivity over the last four runs (the first run is the proportional step as before), so run-to-run noise no longer makes gains ping-pong. Changing a spring's k, c or clamps starts its history again.
+- Pipeline `sounds`: merges into `sounds.json` and `en_us.json` in place (a rerun is no reordering diff) and keeps a `<mob>.x` event it never wrote (one registered by hand) with a warning, instead of dropping it.
+- Test mod (`init --with-tests`, `tests`): the game-test server runs in `run-gametest/` and deletes its world before each run, so saved data a crashed or failed run left behind never loads into the next. `guide testing` has the lines for older projects.
+- `guide testing`: the game-test server ticks as fast as it can (wall-clock delays need a large `timeoutTicks` or tick-based timing in tests); heightmaps inside a plot return the barrier roof (scan from the actor's feet instead).
+- `guide mobs`, pipeline README and `plan`: the new commands, rig rows and layout.
+
 ## 1.17.1 - 2026-12-19
 
 A clear failure for a normal-world client run with no scenes, NeoForge 1.21.1 traps in the mob, testing and worldgen guides, and the Minecraft modding MCP at 9.0.0.

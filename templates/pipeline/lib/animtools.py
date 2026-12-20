@@ -337,10 +337,13 @@ def run(args) -> int:
 
 
 def contact_sheets(groups=None, frames_per_clip=6, yaw=30.0):
-    """media/anim/<group>_contact.png: six frames of every clip under game lighting. Look at them before the client."""
-    from .render import render, sheet
+    """media/anim/<group>_contact.png: six frames of every clip under game lighting. Look at them before the client.
+    Framed from the model's rest bounds (render.frame), so the same sheet fits a small critter and a tall mob."""
+    from .render import frame, render, sheet
     m = model()
     hidden = default_hidden()
+    size = (220, 260)
+    scale, center = frame(m, yaw, 8, size, hidden=hidden)
     by_group = {}
     for c in load_clips().values():
         if not groups or c.group in groups:
@@ -350,7 +353,7 @@ def contact_sheets(groups=None, frames_per_clip=6, yaw=30.0):
         for c in clips:
             times, frames = sample(c)
             for k in np.linspace(0, len(frames) - 1, frames_per_clip).astype(int):
-                ims.append(render(m, yaw, 8, 5.0, size=(220, 260), pose=as_tuples(frames[k]), hidden=hidden, center=(0, 14)))
+                ims.append(render(m, yaw, 8, scale, size=size, pose=as_tuples(frames[k]), hidden=hidden, center=center))
                 labs.append(f"{c.name} {times[k]:.2f}")
         out = paths.MEDIA / "anim" / f"{g}_contact.png"
         out.parent.mkdir(parents=True, exist_ok=True)

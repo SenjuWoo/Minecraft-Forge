@@ -11,7 +11,7 @@ def run(args) -> int:
     import numpy
     import PIL
     print(f"numpy {numpy.__version__}, pillow {PIL.__version__}")
-    print(f"mod {paths.MOD}, mob {paths.MOB}, package {paths.PACKAGE}")
+    print(f"mod {paths.MOD}, mob {paths.MOB}, package {paths.PACKAGE}, layout {paths.LAYOUT}")
     for label, p in [("project", paths.PROJECT), ("resources", paths.RES), ("lock", paths.PROJECT / "mcforge-project.json")]:
         ok = p.exists()
         print(f"{label:10s} {'ok' if ok else 'MISSING'}  {p}")

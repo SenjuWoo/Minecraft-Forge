@@ -69,7 +69,61 @@ public final class SpringBones {
      * (rest pose, the bone's own side) and the acceleration gain (start at 1 and tune from the trace).
      */
     public record Def(String bone, float k, float c, float clampRotDeg, float clampPosPx, float clampScale,
-                      float rx, float ry, float rz, float gain) {}
+                      float rx, float ry, float rz, float gain, float hangX, float hangZ, float hangMinDeg, float hangMaxDeg) {
+        public Def(String bone, float k, float c, float clampRotDeg, float clampPosPx, float clampScale,
+                   float rx, float ry, float rz, float gain) {
+            this(bone, k, c, clampRotDeg, clampPosPx, clampScale, rx, ry, rz, gain, 0f, 0f, 0f, 0f);
+        }
+
+        /**
+         * Gravity hang: the bone turns about its parent's x (weight hangX) and z (hangZ) so what hangs from it points
+         * at world down whatever its parent does (a chain while the head lowers, a charm while the body rolls), clamped
+         * to [hangMinDeg, hangMaxDeg]; the spring swings on top. A chain strung between two points takes x only, with
+         * its pivot on the line through both ends.
+         */
+        boolean hangs() {
+            return hangX != 0f || hangZ != 0f;
+        }
+    }
+
+    /** Time constant (s) of the gravity hang: the chain catches up with a turn of the head instead of snapping. */
+    private static final double HANG_TAU = 0.09;
+
+    /**
+     * A bone that carries a share of one or two sprung bones' motion: cloth lying on a sprung part. Weight 1 moves exactly
+     * with the source, 0 stays at rest; two sources are averaged (a band between two sprung parts). The follower shares
+     * its source's parent and pivot (for two sources, their midpoint), so copying the channels moves it as they move.
+     */
+    public record Follow(String bone, String a, String b, float weight) {}
+
+    /** Write every follower from its sources' current channels; call right after {@link #apply}. */
+    public static void follow(AnimationProcessor<?> processor, List<Follow> follows) {
+        for (Follow f : follows) {
+            GeoBone bone = processor.getBone(f.bone());
+            GeoBone a = processor.getBone(f.a());
+            GeoBone b = processor.getBone(f.b());
+            if (bone == null || a == null || b == null) {
+                continue;
+            }
+            var rest = bone.getInitialSnapshot();
+            var ra = a.getInitialSnapshot();
+            var rb = b.getInitialSnapshot();
+            float w = f.weight() * 0.5f;     // half of the sum of both sources' deltas (one source: counted twice)
+            bone.setRotX(rest.getRotX() + w * (a.getRotX() - ra.getRotX() + b.getRotX() - rb.getRotX()));
+            bone.setRotY(rest.getRotY() + w * (a.getRotY() - ra.getRotY() + b.getRotY() - rb.getRotY()));
+            bone.setRotZ(rest.getRotZ() + w * (a.getRotZ() - ra.getRotZ() + b.getRotZ() - rb.getRotZ()));
+            bone.setPosX(rest.getOffsetX() + w * (a.getPosX() - ra.getOffsetX() + b.getPosX() - rb.getOffsetX()));
+            bone.setPosY(rest.getOffsetY() + w * (a.getPosY() - ra.getOffsetY() + b.getPosY() - rb.getOffsetY()));
+            bone.setPosZ(rest.getOffsetZ() + w * (a.getPosZ() - ra.getOffsetZ() + b.getPosZ() - rb.getOffsetZ()));
+            bone.setScaleX(rest.getScaleX() * (1f + w * (ratio(a.getScaleX(), ra.getScaleX()) + ratio(b.getScaleX(), rb.getScaleX()) - 2f)));
+            bone.setScaleY(rest.getScaleY() * (1f + w * (ratio(a.getScaleY(), ra.getScaleY()) + ratio(b.getScaleY(), rb.getScaleY()) - 2f)));
+            bone.setScaleZ(rest.getScaleZ() * (1f + w * (ratio(a.getScaleZ(), ra.getScaleZ()) + ratio(b.getScaleZ(), rb.getScaleZ()) - 2f)));
+        }
+    }
+
+    private static float ratio(float now, float rest) {
+        return Math.abs(rest) > 1e-6f ? now / rest : 1f;
+    }
 
     private static final class Spring {
         final Def def;
@@ -78,6 +132,8 @@ public final class SpringBones {
         /** Index of the dominant axis of r: the stretch axis. */
         final int axis;
         final Vector3f d = new Vector3f(), v = new Vector3f(), force = new Vector3f(), filtered = new Vector3f();
+        /** Current gravity-hang rotation (rad, about the parent's x and z). */
+        final Vector3f hang = new Vector3f();
         /** Force integrated over the frames since the last sub-step (frames shorter than one sub-step run none). */
         final Vector3f pending = new Vector3f();
         float pendingTime;
@@ -188,6 +244,9 @@ public final class SpringBones {
                 scratch.set(parent).get3x3(basis);
                 if (Math.abs(basis.determinant()) > 1e-9f) {
                     basis.invert().transform(a);
+                    if (s.def.hangs()) {
+                        hang(s, basis.transform(new Vector3f(0f, -1f, 0f)), reseed || hitch ? -1 : dt);
+                    }
                 } else {
                     a.zero();
                 }
@@ -331,6 +390,47 @@ public final class SpringBones {
         return clamp <= 0f ? 0f : clamp * (float) Math.tanh(x / clamp);
     }
 
+    /**
+     * Ease the hang toward the turn that takes the rest down (the parent's -y: no rig bone has a rest rotation) onto
+     * the current world down seen from the parent ({@code down}, parent frame). The bone turns Rz(c) * Rx(a) (the
+     * order BoneMath.local and GeckoLib apply), which takes (0,-1,0) to (cos a sin c, -cos a cos c, -sin a): solved
+     * exactly, so a diagonal tilt (an arm raised forward and out) hangs as true as a tilt about one axis. A bone that
+     * turns about x only (a chain strung between two points) takes the nearest x turn: the down projected on y-z.
+     */
+    private static void hang(Spring s, Vector3f down, double dt) {
+        if (down.lengthSquared() < 1e-12f) {
+            return;
+        }
+        down.normalize();
+        Def def = s.def;
+        float a, c;
+        if (def.hangZ() == 0f) {
+            a = (float) Math.atan2(-down.z, -down.y);
+            c = 0f;
+        } else if (def.hangX() == 0f) {
+            a = 0f;
+            c = (float) Math.atan2(down.x, -down.y);
+        } else {
+            a = (float) Math.asin(Mth.clamp(-down.z, -1f, 1f));
+            c = (float) Math.atan2(down.x, -down.y);
+            // the other solution (pi - a, c + pi) is the smaller turn for a bone hanging past horizontal
+            float a2 = (float) (Math.PI - a), c2 = (float) Mth.wrapDegrees(Math.toDegrees(c) + 180.0) * Mth.DEG_TO_RAD;
+            a2 = (float) Mth.wrapDegrees(Math.toDegrees(a2)) * Mth.DEG_TO_RAD;
+            if (Math.abs(a2) + Math.abs(c2) < Math.abs(a) + Math.abs(c)) {
+                a = a2;
+                c = c2;
+            }
+        }
+        float lo = def.hangMinDeg() * Mth.DEG_TO_RAD, hi = def.hangMaxDeg() * Mth.DEG_TO_RAD;
+        float side = Math.max(Math.abs(lo), Math.abs(hi));
+        Vector3f target = new Vector3f(Mth.clamp(a * def.hangX(), lo, hi), 0f, Mth.clamp(c * def.hangZ(), -side, side));
+        if (dt < 0) {
+            s.hang.set(target);
+        } else {
+            s.hang.lerp(target, (float) (1.0 - Math.exp(-dt / HANG_TAU)));
+        }
+    }
+
     /** Displacement to bone channels, absolute from the rest snapshot so nothing accumulates between frames. */
     private static void write(Spring s, GeoBone bone) {
         var rest = bone.getInitialSnapshot();
@@ -339,10 +439,13 @@ public final class SpringBones {
         if (def.clampRotDeg() > 0f) {
             float clamp = def.clampRotDeg() * Mth.DEG_TO_RAD;
             Vector3f theta = new Vector3f(s.r).cross(s.d).div(s.rLength * s.rLength);
-            bone.setRotX(rest.getRotX() + soft(theta.x, clamp));
+            bone.setRotX(rest.getRotX() + s.hang.x + soft(theta.x, clamp));
             bone.setRotY(rest.getRotY() + soft(theta.y, clamp * 0.5f));
-            bone.setRotZ(rest.getRotZ() + soft(theta.z, clamp));
+            bone.setRotZ(rest.getRotZ() + s.hang.z + soft(theta.z, clamp));
             use = Math.max(use, Math.max(Math.abs(theta.x), Math.abs(theta.z)) / clamp);
+        } else if (def.hangs()) {
+            bone.setRotX(rest.getRotX() + s.hang.x);
+            bone.setRotZ(rest.getRotZ() + s.hang.z);
         }
         if (def.clampScale() > 0f) {
             float radial = s.d.dot(s.r) / (s.rLength * s.rLength);

@@ -18,6 +18,9 @@ on first run. The toolkit core stays standard-library only.
 `lib/`, per-mob build/ and media/ folders, optional per-mob palette.json and spring gains.
 Mobs are discovered from their folders (`mobs/<name>/rig.py`), and scaffolding never edits
 `mcforge-project.json`, so several builders can add mobs in parallel without conflicting on one shared file.
+`--layout mobs` gives the first mob a folder like the others (`mobs/<name>/`, `build/<name>/`, `media/<name>/`;
+pipeline.json "layout": "mobs"): on a new pipeline it writes it there, on an existing flat one it moves `mob/`,
+the first mob's spring files, build outputs and media (look/, anim/, preview/, its .bbmodel files) over.
 """
 from __future__ import annotations
 
@@ -25,6 +28,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 
 from .workbench import ROOT, guard_output, read_json
 
@@ -104,8 +108,60 @@ def add_mob(target: Path, mob: str, example: bool = False) -> list[str]:
     return created
 
 
+def _discovered(target: Path) -> set[str]:
+    return {p.parent.name for p in (target / "mobs").glob("*/rig.py")} if (target / "mobs").is_dir() else set()
+
+
+def move_to_mobs_layout(target: Path) -> dict:
+    """Move the first mob of a flat pipeline into mobs/<name>/ (and build/<name>/, media/<name>/); set layout "mobs"."""
+    config_path = target / "pipeline.json"
+    config = read_json(config_path)
+    first = config["mob"]
+    if config.get("layout") == "mobs" or (not (target / "mob" / "rig.py").is_file() and (target / "mobs" / first / "rig.py").is_file()):
+        return {"pipeline": str(target), "layout": "mobs", "status": "already_mobs", "moved": []}
+    if not (target / "mob").is_dir():
+        raise ValueError(f"{target} has no mob/ folder to move")
+    home = target / "mobs" / first
+    if home.exists():
+        raise ValueError(f"{home} already exists; move it away first")
+    others = _discovered(target) - {first}
+    moved = []
+
+    def move(source: Path, destination: Path) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(destination))
+        moved.append(f"{source.relative_to(target.parent).as_posix()} -> {destination.relative_to(target.parent).as_posix()}")
+
+    (target / "mobs").mkdir(exist_ok=True)
+    if not (target / "mobs" / "__init__.py").is_file():
+        (target / "mobs" / "__init__.py").write_text('"""Mob packages, one folder per mob; see lib/paths.py."""\n', encoding="utf-8", newline="\n")
+    move(target / "mob", home)
+    for name in ("spring_gains.json", "spring_history.json"):
+        if (target / name).is_file():
+            move(target / name, home / name)
+    build = target / "build"
+    if build.is_dir():
+        for entry in sorted(build.iterdir()):
+            if entry.name not in others and entry.name != first:
+                move(entry, build / first / entry.name)
+    media = (target / config.get("media", "../media")).resolve()
+    left = []
+    if media.is_dir():
+        for entry in sorted(media.iterdir()):
+            if entry.name in others or entry.name == first:
+                continue
+            if entry.name in ("look", "anim", "preview") or (entry.suffix == ".bbmodel" and entry.name.startswith(first)):
+                move(entry, media / first / entry.name)
+            else:
+                left.append(entry.name)
+    config["layout"] = "mobs"
+    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return {"pipeline": str(target), "layout": "mobs", "status": "moved", "moved": moved,
+            "left_in_media": left, "next": [f"python -I \"{target / 'build_assets.py'}\" all --validate  (outputs must not change)"]}
+
+
 def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, force: bool = False, add: bool = False,
-                 example: bool = False) -> dict:
+                 example: bool = False, layout: str | None = None) -> dict:
     project = Path(project).resolve()
     guard_output(project)
     lock = read_json(project / "mcforge-project.json")
@@ -116,16 +172,28 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
     if target == project or project in target.parents and target.parent == project and target.name in ("src", "build", "gradle"):
         raise ValueError("Choose a pipeline folder that is not part of the Gradle project layout")
     config_path = target / "pipeline.json"
+    if layout not in (None, "mobs", "primary"):
+        raise ValueError("--layout takes mobs (one folder per mob) or primary (the first mob in mob/)")
     if add:
         if not config_path.is_file():
             raise ValueError(f"--add needs an existing pipeline in {target}; run pipeline PROJECT --mob FIRST first")
+        if layout == "primary":
+            raise ValueError("--layout primary applies to a new pipeline only")
+        relaid = move_to_mobs_layout(target) if layout == "mobs" else None
         created = add_mob(target, mob, example)
         script = target / "build_assets.py"
-        return {"project": str(project), "pipeline": str(target), "mob": mob, "created": created, "refreshed": [], "kept": [],
-                "next": [f"python -I \"{script}\" all --validate --mob {mob}",
-                         f"kit PROJECT geomob --mob {mob}",
-                         f"build the design in mobs/{mob}/ from the brief (look.py checklist first, then rig, model, paint, clips); "
-                         f"mobs/{mob}/palette.json (optional) replaces the shared palette for it"]}
+        config = read_json(config_path)
+        flat = config.get("layout") != "mobs" and (target / "mob" / "rig.py").is_file()
+        result = {"project": str(project), "pipeline": str(target), "mob": mob, "created": created, "refreshed": [], "kept": [],
+                  "next": [f"python -I \"{script}\" all --validate --mob {mob}",
+                           f"kit PROJECT geomob --mob {mob}",
+                           f"build the design in mobs/{mob}/ from the brief (look.py checklist first, then rig, model, paint, clips); "
+                           f"mobs/{mob}/palette.json (optional) replaces the shared palette for it"]
+                  + ([f"one folder per mob: pipeline PROJECT --mob {config['mob']} --layout mobs moves the first mob from mob/ to "
+                      f"mobs/{config['mob']}/ (with its build and media files)"] if flat else [])}
+        if relaid:
+            result["layout"] = relaid
+        return result
     if config_path.is_file():
         existing = read_json(config_path)
         # --force refreshes lib/ only; it never turns the pipeline into another mob's.
@@ -134,6 +202,20 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
                 and not (target / "mobs" / mob / "rig.py").is_file()):
             raise ValueError(f"{target} already holds the pipeline of {existing.get('mob')!r}; pass --add to build {mob!r} "
                              "as a second mob with the same lib, or --dir DIR for a separate pipeline")
+        if layout == "primary":
+            raise ValueError("--layout primary applies to a new pipeline only")
+        if layout == "mobs":
+            if existing.get("mob") != mob:
+                raise ValueError(f"--layout mobs moves the first mob: pass --mob {existing.get('mob')}")
+            return {"project": str(project), **move_to_mobs_layout(target)}
+    if config_path.is_file():
+        existing = read_json(config_path)
+        # a pipeline already in the mobs layout keeps its first mob in mobs/<name>/: --force never recreates mob/
+        all_in_mobs = existing.get("layout") == "mobs" or (existing.get("layout") != "primary" and not (target / "mob" / "rig.py").is_file()
+                                                           and (target / "mobs" / existing["mob"] / "rig.py").is_file())
+        mob = existing["mob"] if all_in_mobs else mob
+    else:
+        all_in_mobs = layout == "mobs"
     created, kept, refreshed = [], [], []
     for relative in template_files():
         name = relative[len(TEMPLATE) + 1:]
@@ -141,6 +223,8 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
             continue                        # the worked example only replaces owned files, with --example
         destination = target / (".gitignore" if name == "gitignore.txt" else name)
         owned = name.startswith(OWNED[0]) or name == OWNED[1]
+        if all_in_mobs and name.startswith(OWNED[0]):
+            destination = target / "mobs" / mob / name[len(OWNED[0]):]
         if destination.exists():
             if owned or not force:
                 kept.append(destination.relative_to(target).as_posix())
@@ -153,6 +237,12 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
     if not config_path.is_file():
         config = {"mod_id": lock["mod_id"], "mob": mob, "package": lock["package"],
                   "project": _rel_or_abs(project, target), "media": "../media", "toolkit": "minecraft-forge"}
+        if all_in_mobs:
+            config["layout"] = "mobs"
+            init = target / "mobs" / "__init__.py"
+            if not init.is_file():
+                init.write_text('"""Mob packages, one folder per mob; see lib/paths.py."""\n', encoding="utf-8", newline="\n")
+                created.append("mobs/__init__.py")
         config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
         created.append("pipeline.json")
     # The project manifest is not edited: nothing in the toolkit reads a pipelines list from it,
@@ -162,6 +252,6 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
             "next": [f"python -I \"{script}\" check", f"python -I \"{script}\" all --validate",
                      f"kit PROJECT geomob --mob {mob}  (entity, model, renderer, registration)",
                      f"devshots PROJECT --subject {lock['mod_id']}:{mob}, then verify PROJECT --client and devlog PROJECT",
-                     ("read the worked example in mob/ for API usage, then replace it with the design" if example else
-                      "build the design in mob/ from the brief and the owner's references: mob/look.py (the checklist) first, "
-                      "then rig, model, paint, clips; the files hold a blockout and the rules, no design")]}
+                     (f"read the worked example in {'mobs/' + mob if all_in_mobs else 'mob'}/ for API usage, then replace it with the design" if example else
+                      f"build the design in {'mobs/' + mob if all_in_mobs else 'mob'}/ from the brief and the owner's references: "
+                      "look.py (the checklist) first, then rig, model, paint, clips; the files hold a blockout and the rules, no design")]}

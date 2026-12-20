@@ -154,6 +154,7 @@ class RigLook(Temp):
         stub.PASCAL, stub.PACKAGE, stub.MOB = "Probe", "dev.probe", "probe"
         stub.PIPE = stub.MOB_DIR = ROOT
         stub.PRIMARY = "probe"
+        stub.FLAT_PRIMARY = True
         sys.modules["probe_paths_stub"] = stub
         self.addCleanup(sys.modules.pop, "probe_paths_stub", None)
         src = (ROOT / "templates/pipeline/lib/rigtools.py").read_text(encoding="utf-8")
