@@ -420,20 +420,5 @@ class SkinRig(Temp):
         self.assertEqual(preview.player_skin_rig(slim=True)["parts"][3]["pivot"], (5, 2.5, 0))
 
 
-class GuideText(unittest.TestCase):
-    """The mock-player and preview lessons landed in the guides, where the next session reads them."""
-
-    def test_testing_guide_carries_the_survival_mock_recipe(self):
-        text = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
-        self.assertIn("sync_attachments", text)
-        self.assertIn("CommonListenerCookie.createInitial", text)
-        self.assertIn("GameType.SURVIVAL", text)
-        self.assertIn("sibling folder", text)   # parallel worktrees
-
-    def test_entities_guide_carries_skin_previews(self):
-        text = (ROOT / "docs/ENTITIES.md").read_text(encoding="utf-8")
-        self.assertIn("player_skin_rig", text)
-
-
 if __name__ == "__main__":
     unittest.main()

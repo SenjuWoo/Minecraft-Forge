@@ -72,8 +72,6 @@ def create_pack(destination: Path, kind: str, name: str, minecraft: str, *, rete
         raise ValueError("pack kind must be resource, data or shader")
     if destination.exists():
         raise ValueError("Destination must not exist; existing files are never overwritten")
-    if not destination.parent.is_dir():
-        raise ValueError("Destination parent must already exist")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}", name):
         raise ValueError("name must be 1-80 plain letters, numbers, spaces, underscores, dots or hyphens")
     # PATH.zip, appended: with_suffix would cut a dotted folder name ("My.Pack" -> "My.zip").

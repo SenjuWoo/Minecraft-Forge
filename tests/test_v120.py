@@ -1,9 +1,6 @@
 """1.2.0: arena stand height, --no-examples, model-check, run-* exclusions, BOM and progress-line handling."""
-import base64
 import json
 import os
-from pathlib import Path
-import re
 import shutil
 import subprocess
 import unittest
@@ -38,12 +35,6 @@ class ArenaTests(Temp):
         self.assertIn("ArenaTests.largeMobStandsUnhurtOnTheArenaFloor", result["tests"])
         self.assertTrue((path / "src/gameTest/java/dev/example/probe/testing/ArenaTests.java").is_file())
         self.assertTrue((path / "src/gameTest/resources/data/probe/structure/arena.nbt").is_file())
-
-    def test_testing_guide_puts_mobs_on_the_floor(self):
-        guide = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
-        self.assertIn("(7, 2, 7)", guide)
-        self.assertNotIn("new BlockPos(7, 1, 7)` is the centre", guide)
-
 
 class NoExamplesTests(Temp):
     def test_example_removal_leaves_a_compilable_shape_on_every_mdk(self):

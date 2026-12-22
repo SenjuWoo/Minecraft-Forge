@@ -79,6 +79,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Maven Central answers a burst of clean builds with 429; what a target downloaded once is reused.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: local/gradle/caches/modules-2
+          key: gradle-starter-windows-${{ hashFiles('vendor/**') }}
+          restore-keys: gradle-starter-windows-
       - run: New-Item -ItemType Directory -Force local | Out-Null
       - run: python -m mcforge init local/ci-mod --mod-id ciprobe --package dev.mcforge.ciprobe --name 'CI Probe' --with-tests
       - run: python -m mcforge doctor --project local/ci-mod
@@ -127,6 +133,12 @@ jobs:
       - run: python -m mcforge doctor
       - run: python -m pip install --disable-pip-version-check -r templates/pipeline/requirements.txt
         if: matrix.target == 'neoforge-1.21.1'
+      # Maven Central answers a burst of clean builds with 429; what a target downloaded once is reused.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-${{ matrix.target }}-${{ hashFiles('vendor/**') }}
+          restore-keys: gradle-${{ matrix.target }}-
       - run: python scripts/ci_target.py ${{ matrix.target }} local/ci-targets
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

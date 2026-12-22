@@ -10,7 +10,6 @@ brushes stay in the WorldPainter app: open the exported world there or start fro
 from __future__ import annotations
 
 import gzip
-import json
 import re
 import shutil
 import struct

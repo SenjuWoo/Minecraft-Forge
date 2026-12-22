@@ -614,9 +614,8 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
     if destination.exists():
         raise ValueError(f"Destination must not exist: {destination} (existing files are never overwritten); "
                          f"choose a new folder, e.g. {destination.with_name(destination.name + '-new')}")
-    if not destination.parent.is_dir():
-        raise ValueError(f"Destination parent must already exist: {destination.parent}; create it first, or choose a "
-                         f"folder inside an existing one, e.g. {Path.cwd() / destination.name}")
+    if not Path(destination.anchor).is_dir():
+        raise ValueError(f"Drive or root {destination.anchor} does not exist (from {destination})")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", mod_id):
         suggestion = re.sub(r"[^a-z0-9_]+", "_", mod_id.lower()).strip("_")[:64]
         suggestion = suggestion if re.fullmatch(r"[a-z][a-z0-9_]{1,63}", suggestion) else "my_mod"
@@ -651,6 +650,7 @@ def init_project(destination: Path, mod_id: str, package: str, name: str, neo_ve
         raise ValueError("The GameTest starter targets neoforge-1.21.1; other targets use verify PROJECT --load")
     if target["id"] == "neoforge-1.21.1":
         verify_vendor()
+    destination.parent.mkdir(parents=True, exist_ok=True)      # after every argument check: a refused call writes nothing
     with tempfile.TemporaryDirectory(prefix=".mcforge-", dir=destination.parent) as scratch:
         stage = Path(scratch) / "project"
         stage.mkdir()

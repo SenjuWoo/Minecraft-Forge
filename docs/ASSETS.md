@@ -55,8 +55,9 @@ texture hashes and generated file list.
 - Styles: `auto`, `stone`, `wood`, `gem`, `metal`, `organic`, `arcane`. `auto`
   reads words in the id (`oak_plank` → wood, `ruby_gem` → gem, `iron_ingot` →
   metal, `moss_leaf` → organic, `void_rune` → arcane; otherwise stone).
-- Sizes: 16 or 32 pixels. Output is deliberately placeholder-quality: readable
-  silhouettes and palettes, not final hand-painted art.
+- Sizes: 16 or 32 pixels. That is this generator's range (its noise does not hold up
+  larger), not Minecraft's: the game takes any square texture, so put final art of any
+  resolution at the same path. Output is a readable stand-in, not final art.
 - No sounds, animated textures, block entities, custom models or Java code are
   generated. Use the free tools below for those gaps.
 

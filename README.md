@@ -111,7 +111,7 @@ Its look sheet, rendered by the pipeline from the generated model and texture:
 | Start from scratch (no example block/item) | `quickstart P ... --no-examples` | `guide testing` |
 | Sounds, original SFX and voice lines | `audio-check P`, pipeline `audio export` / `audio --validate`, `verify P --client --scenes audio` | `guide audio` |
 | Blockbench models in and out | `bbmodel P FILE --block ID` / `--entity ID`; furniture and mobs ship a `.bbmodel` | `guide content` |
-| See a model without launching | `preview P FILE` (block model, `.bbmodel`, `.geo.json` posed and lit like the game, texture) | `guide content` |
+| See a model without launching | `preview P FILE` (block model, `.bbmodel`, `.geo.json` posed and lit like the game, texture); `--view sheet` shows six sides, `measure` gives size, grounding and symmetry in numbers | `guide content` |
 | Popular libraries (GeckoLib, Curios, Architectury, JEI, Cloth Config, ~70) | `libs`, `libs --add SLUG --project P` | `guide libraries` |
 | Resource, data and shader packs | `pack PATH --kind resource\|data\|shader` | `guide packs` |
 | Check a data pack or a mod's resources against vanilla (commands, recipe/loot/worldgen JSON) with Spyglass | `ai-tools spyglass --install`, then `packcheck PATH` | `guide packs` |

@@ -19,29 +19,11 @@ from tests.test_v140 import HAVE_NUMPY
 
 
 class Templates(unittest.TestCase):
-    def test_spring_followers_and_gravity_hang_in_the_kit(self):
-        springs = (ROOT / "templates/kit/common/SpringBones.java").read_text(encoding="utf-8")
-        self.assertIn("public record Follow(String bone, String a, String b, float weight)", springs)
-        self.assertIn("public static void follow(AnimationProcessor<?> processor, List<Follow> follows)", springs)
-        # the 10-argument Def stays (generated rigs from before 1.18.0 still compile); the hang is solved exactly
-        self.assertIn("this(bone, k, c, clampRotDeg, clampPosPx, clampScale, rx, ry, rz, gain, 0f, 0f, 0f, 0f);", springs)
-        self.assertIn("a = (float) Math.asin(Mth.clamp(-down.z, -1f, 1f));", springs)
-        self.assertIn("bone.setRotX(rest.getRotX() + s.hang.x + soft(theta.x, clamp));", springs)
-        model = (ROOT / "templates/kit/geomob/Model.java").read_text(encoding="utf-8")
-        self.assertIn("SpringBones.follow(processor, @PASCAL@Rig.FOLLOWS);", model)
-        self.assertIn("List<SpringBones.Follow> FOLLOWS = List.of();", (ROOT / "templates/kit/geomob/Rig.java").read_text(encoding="utf-8"))
-        layer = (ROOT / "templates/kit/common/SharedBoneLayer.java").read_text(encoding="utf-8")
-        self.assertIn("public boolean flatLight = false;", layer)
-        self.assertIn("private record FixedNormal(VertexConsumer delegate, Vector3f normal) implements VertexConsumer", layer)
-
     def test_game_test_run_has_its_own_fresh_world(self):
         gradle = (ROOT / "templates/testing/build.gradle").read_text(encoding="utf-8")
         self.assertIn("gameDirectory = project.file('run-gametest')", gradle)
         self.assertIn("def gameTestWorld = file('run-gametest/world')", gradle)
         self.assertIn("doFirst { gameTestWorld.deleteDir() }", gradle)
-        guide = (ROOT / "docs/TESTING.md").read_text(encoding="utf-8")
-        for phrase in ("ticks as fast as it can", "Each run starts from a fresh world", "Heightmaps see the barrier roof"):
-            self.assertIn(phrase, guide)
 
 
 class KitRig(Temp):

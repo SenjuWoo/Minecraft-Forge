@@ -40,7 +40,7 @@ Conversion uses Blockbench's own Java-export arithmetic (`modded_entity` codec: 
 
 ## Previews without the game
 
-`preview P FILE` renders a block model `.json`, a `.bbmodel` or a texture `.png` to `build/mcforge/previews/`. `add` renders furniture and mobs automatically. It is a small software ray caster: correct geometry, UV mapping and facing; no lighting engine, translucency, tint or animation. Use it to catch a wrong UV or a backwards model before a client run, not as proof of in-game rendering.
+`preview P FILE` renders a block model `.json`, a `.bbmodel`, a `.geo.json` or a texture `.png` to `build/mcforge/previews/` (FILE may be relative to the project). `--view sheet` puts front, right, back, left, top and three-quarter on one picture at one scale; a single `--view front` and `--size 1024` read small detail. The JSON carries `measure`: size in px and blocks, height of the lowest point above the ground, how much of the front rectangle the silhouette fills, the share of the silhouette without a mirrored counterpart, and the colours seen. Check proportion, grounding and symmetry against those numbers before trusting a look at the picture. `add` renders furniture and mobs automatically. It is a small software ray caster: correct geometry, UV mapping and facing; no lighting engine, translucency, tint or animation. Use it to catch a wrong UV or a backwards model before a client run, not as proof of in-game rendering.
 
 ## The older `asset` command
 

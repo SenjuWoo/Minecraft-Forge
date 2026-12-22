@@ -384,7 +384,8 @@ def search_sources(path: Path, query: str, collect: list | None = None) -> int:
 
 
 def preview_file(project: Path, source: Path, output: Path | None, size: int, *, light: str | None = None,
-                 texture: Path | None = None, animation: Path | None = None, clip: str | None = None, time: float = 0.0) -> dict:
+                 texture: Path | None = None, animation: Path | None = None, clip: str | None = None, time: float = 0.0,
+                 view: str = "quarter") -> dict:
     from . import preview, shapes
     from .pixelart import png_bytes, read_png, scale
     project = project.resolve()
@@ -404,7 +405,7 @@ def preview_file(project: Path, source: Path, output: Path | None, size: int, *,
                 raise ValueError("Pass --texture PNG for this geometry (no matching textures/entity PNG found)")
             texture = guess
         return preview.preview_geo(source, read_png(texture.read_bytes()), output, size, light=light or "vanilla",
-                                   animation=animation, clip=clip, time=time) | {"texture": str(texture)}
+                                   animation=animation, clip=clip, time=time, view=view) | {"texture": str(texture)}
     if animation is not None:
         raise ValueError("--animation poses GeckoLib geometry (.geo.json) only")
     if source.suffix == ".bbmodel":
@@ -416,13 +417,11 @@ def preview_file(project: Path, source: Path, output: Path | None, size: int, *,
             # The texture the faces name, which is not always the first one embedded.
             texture = read_png(shapes.block_texture(parsed))
             model = shapes.bbmodel_to_block_model(parsed, "preview:texture")
-            image = preview.render(preview.block_boxes(model, {"preview:texture": texture}), size=size)
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_bytes(png_bytes(image))
-            return {"preview": str(output), "format": parsed["format"], "elements": len(model["elements"])}
-        return preview.preview_rig(shapes.bbmodel_to_rig(parsed), texture, output, size) | {"format": parsed["format"]}
+            return preview.finish_block(model, {"preview:texture": texture}, output, size, view) | {
+                "format": parsed["format"], "elements": len(model["elements"])}
+        return preview.preview_rig(shapes.bbmodel_to_rig(parsed), texture, output, size, view) | {"format": parsed["format"]}
     lock = json.loads((project / "mcforge-project.json").read_text(encoding="utf-8-sig"))
-    return preview.preview_block_model(project, lock["mod_id"], source, output, size)
+    return preview.preview_block_model(project, lock["mod_id"], source, output, size, view)
 
 
 CAPABILITIES_BRIEF_HELP = 90  # characters of each command's help line in the brief listing
@@ -584,6 +583,12 @@ def usage_error(error: UsageError) -> dict:
 def run_error(error: BaseException, command: str | None) -> dict:
     """The JSON for a command that could not run: the cause, what to change, the call to make next."""
     text = error_text(error)
+    if isinstance(error, FileNotFoundError) and Path(str(error.filename or "")).name == "mcforge-project.json":
+        folder = Path(error.filename).parent
+        text = (f"{folder} is not a toolkit project (no mcforge-project.json)" if folder.is_dir()
+                else f"Project directory does not exist: {folder}")
+        return {"error": text, "fix": "pass the folder that holds mcforge-project.json, or create one with quickstart",
+                "next": "minecraft-forge capabilities quickstart"}
     return {"error": text, "fix": "correct the input the error names (--debug adds the traceback on stderr)",
             "next": "minecraft-forge guide list" if command == "guide"
             else f"minecraft-forge capabilities {command}" if command in EXAMPLES else PLAN_NEXT}
@@ -723,7 +728,9 @@ def parser() -> argparse.ArgumentParser:
     look.add_argument("path", type=Path, help="project directory")
     look.add_argument("file", type=Path, help="block model .json, texture .png, .bbmodel or GeckoLib .geo.json")
     look.add_argument("--output", type=Path, help="PNG to write; default PROJECT/build/mcforge/previews/NAME.png")
-    look.add_argument("--size", type=int, default=256, choices=(128, 256, 384, 512))
+    look.add_argument("--size", type=int, default=256, choices=(128, 256, 384, 512, 768, 1024), help="pixels per view")
+    look.add_argument("--view", default="quarter", choices=("quarter", "front", "right", "back", "left", "top", "bottom", "sheet"),
+                      help="camera (sides are the model's own); sheet: front, right, back / left, top, quarter at one scale")
     look.add_argument("--vanilla-light", action="store_const", const="vanilla", dest="light",
                       help="shade with the game's entity lighting (default for .geo.json)")
     look.add_argument("--texture", type=Path, help=".geo.json: texture PNG (default: the matching textures/entity PNG)")
@@ -924,6 +931,12 @@ def main(argv=None) -> int:
             # --instance accepts a bare instance name as written in plans (WooVoid), not only a full path.
             from .launchers import resolve_instance
             args.instance = resolve_instance(args.instance)
+        if args.command in ("preview", "bbmodel"):
+            # The documented call names the file as the project sees it (preview PROJECT blockbench/NAME.bbmodel).
+            for name in ("file", "texture", "animation"):
+                given = getattr(args, name, None)
+                if given is not None and not given.exists() and (args.path / given).exists():
+                    setattr(args, name, args.path / given)
         if args.command == "doctor":
             result = doctor(args.java_home, args.project)
             emit(result)
@@ -1063,7 +1076,7 @@ def main(argv=None) -> int:
                              repair=args.repair, shape=args.shape, hostile=args.hostile, force=args.force))
         elif args.command == "preview":
             emit(preview_file(args.path, args.file, args.output, args.size, light=args.light, texture=args.texture,
-                              animation=args.animation, clip=args.clip, time=args.time))
+                              animation=args.animation, clip=args.clip, time=args.time, view=args.view))
         elif args.command == "bbmodel":
             from .content import import_bbmodel
             emit(import_bbmodel(args.path, args.file, block=args.block, entity=args.entity, force=args.force))

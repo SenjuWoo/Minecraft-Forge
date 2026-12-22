@@ -39,6 +39,10 @@ LEGS = []
 # bone: stiffness k, damping c, clamps (rotation deg, position px, scale fraction), mass offset r from the hinge
 # (left-side value, mirrored for _r), default gain. Paired parts get slightly different k so they never move in
 # lockstep. Tune gains from the client trace (build_assets.py springs), not here: spring_gains.json overrides.
+# The position clamp moves the part at its hinge, so it opens the joint by up to that many px: 0 for anything hinged
+# (tail, ear, hair, strap), above 0 only for soft parts sunk in their host. The scale clamp is a fraction of r's length,
+# not px (0.1-0.2 reads as squash; 12 would let the part grow thirteen times its length). r points from the hinge to the
+# centre of the part's cubes. `build_assets.py jointcheck` (run by `all`) measures all three.
 #   ("ear_l_phys", 190.0, 12.0, (16, 0.0, 0.0), (0.0, 3.0, 0.0), 3.0),
 # An optional 7th element makes the part hang under gravity whatever its parent does (a chain on a lowered head, a
 # pendant while the body rolls): (weight about x, weight about z, min deg, max deg); the spring swings on top. A chain
@@ -58,6 +62,11 @@ FOLLOWS = []
 #   POSE_TRUNK = {"root", "body", "chest"}
 #   POSE_JOINTS = [("leg_l", "leg_r")]
 #   POSE_CONTACTS = {("sit", "arm_l", "leg_l"): (4, "the hand rests on the knee")}
+
+# `build_assets.py jointcheck` (run by `all`): a part that touches the part it hangs on at rest and leaves it in a clip or
+# at a spring's clamp. Name what may leave its host (a floating crown, a head that comes off in one clip):
+#   JOINT_FREE = {"crown", ("death", "head")}
+#   JOINT_GAP = 0.5                                         # px a joint may open
 
 # `build_assets.py covercheck` (run by `all`): parts that must stay under the cloth over them, at rest and with the
 # springs above them at their clamp extremes (followers written as SpringBones.follow writes them). Each row names the

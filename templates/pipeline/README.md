@@ -40,6 +40,7 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `mob/commands.py` (optional) | your own commands | `COMMANDS` adds modules from `mob/`; `ALL_ORDER` puts them into `all` |
 | - | `springs [scene] [log=FILE ...]` | `spring_gains.json` from the client trace, mean of several logs, sensitivity pooled over the bone's last runs (`spring_history.json`; then `rig`); `--validate` only reads |
 | `mob/rig.py` `POSE_*` (optional) | `posecheck` (in `all`) | `build/posecheck.json`: one body group buried in another on sampled clip frames; `--validate` fails over the allowance |
+| `mob/rig.py` `JOINT_GAP`, `JOINT_FREE` (optional) | `jointcheck` (in `all`) | `build/jointcheck.json`: a part that leaves the part it hangs on, on sampled clip frames and at the springs' clamps, in px |
 | `mob/rig.py` `COVERS` (optional) | `covercheck` (in `all`) | `build/covercheck.json`: covered parts poking through the cloth over them, at rest and at the springs' clamps |
 | - | `shots [RUN]` | `<run>/sheets/<scene>.png` and a centre crop from the client run's screenshots |
 | - | `stale` | every generator whose inputs changed since it last ran |

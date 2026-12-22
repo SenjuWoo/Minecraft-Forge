@@ -21,7 +21,6 @@ A rig that opens its bind pose a little (arms 10-15 degrees off the body) usuall
 """
 from __future__ import annotations
 
-import json
 
 import numpy as np
 

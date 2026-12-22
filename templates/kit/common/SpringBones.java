@@ -67,6 +67,10 @@ public final class SpringBones {
      * One sprung bone. {@code k} stiffness and {@code c} damping (unit mass; k 60-300, c 3-14 covers hair to firm
      * flesh), clamps for the three output channels (0 disables one), the mass offset from the hinge in model pixels
      * (rest pose, the bone's own side) and the acceleration gain (start at 1 and tune from the trace).
+     *
+     * <p>{@code clampPosPx} translates the bone at its hinge, so a hinged part (tail, ear, hair) comes off its host by
+     * up to that many pixels: leave it 0 there. {@code clampScale} is a fraction of the lever arm, not pixels: 0.1 to
+     * 0.2 reads as squash and stretch.
      */
     public record Def(String bone, float k, float c, float clampRotDeg, float clampPosPx, float clampScale,
                       float rx, float ry, float rz, float gain, float hangX, float hangZ, float hangMinDeg, float hangMaxDeg) {

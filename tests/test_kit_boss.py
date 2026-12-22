@@ -1,6 +1,5 @@
 """kit boss: boss bar, phases, attack table, shake, music, data and GameTests for a geomob."""
 import json
-from pathlib import Path
 
 from mcforge import kit, product
 from mcforge.scaffold import init_project

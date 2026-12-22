@@ -8,7 +8,6 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from mcforge import __main__ as cli
 from mcforge import content, geckopose, install, launchers, packs, pixelart, targets, voxel
 from mcforge.assets import generate_assets
 from tests.test_v100 import ALL_TARGETS, ROOT, Temp

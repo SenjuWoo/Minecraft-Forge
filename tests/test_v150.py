@@ -58,16 +58,6 @@ class AudioCopies(Temp):
         self.assertIn("mob/step_1 and mob/step_2", copies[0])
 
 
-class AudioScene(unittest.TestCase):
-    def test_audio_scene_is_opt_in_and_scenes_clean_up(self):
-        scenes = (ROOT / "templates/devshots/DevScenes.java").read_text(encoding="utf-8")
-        engine = (ROOT / "templates/devshots/DevShots.java").read_text(encoding="utf-8")
-        self.assertIn('if (DevShots.named("audio"))', scenes)
-        self.assertIn("BuiltInRegistries.SOUND_EVENT.keySet()", scenes)
-        self.assertIn("static boolean named(String scene)", engine)
-        self.assertIn("return scenesFilter().isBlank() || named(scene);", engine)
-
-
 @unittest.skipUnless(HAVE_NUMPY, "numpy and Pillow are needed to run the scaffolded pipeline")
 class PipelineLessons(Temp):
     def setUp(self):

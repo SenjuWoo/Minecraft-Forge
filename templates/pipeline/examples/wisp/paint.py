@@ -8,7 +8,8 @@ voxel layout does. Colours come from palette.json ramps through ctx.ramp() so sh
 
 Detail is paint, not cubes (a two-texel feature as geometry costs cubes and still reads worse):
 - Relief and wear are whole ramp steps: `ctx.ramp(name, shift=...)` with -1 on `ctx.cavity()` (creases, pockets)
-  and +1 on `ctx.edge_wear()` (exposed edges). Never blend colours: the result must stay on the palette.
+  and +1 on `ctx.edge_wear()` (exposed edges). With "strict": true every colour must stay on the palette;
+  `ctx.ramp(name, smooth=True)` with "strict": false is the painted or realistic look.
 - Trims and panel lines: `ctx.bands(axis, period, width, offset)`; on an oriented part use space="local" so a
   ring follows the limb instead of stair-stepping across it.
 - Scales, plates, cobbles, cracks: `ctx.cells(scale)` -> (cell id, distance to the border); groove where the border

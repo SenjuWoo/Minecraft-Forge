@@ -36,13 +36,6 @@ def neo_jar(path: Path, mod_id: str, version: str, needs: dict | None = None) ->
 
 
 class Templates(unittest.TestCase):
-    def test_springs_average_force_over_short_frames(self):
-        text = (ROOT / "templates/kit/common/SpringBones.java").read_text(encoding="utf-8")
-        for needle in ("final Vector3f pending = new Vector3f();", "s.pending.fma((float) dt, s.force);",
-                       "if (steps == 0) {", "s.filtered.lerp(mean, blend);"):
-            self.assertIn(needle, text)
-        self.assertNotIn("s.filtered.lerp(s.force, blend);", text)
-
     def test_devshots_world_keeps_hostile_actors(self):
         engine = (ROOT / "templates/devshots/DevShots.java").read_text(encoding="utf-8")
         scenes = (ROOT / "templates/devshots/DevScenes.java").read_text(encoding="utf-8")

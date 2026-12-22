@@ -41,8 +41,9 @@ COMMANDS = {
     "shots": "lib.shotsheet",
     "posecheck": "lib.posecheck",
     "covercheck": "lib.covercheck",
+    "jointcheck": "lib.jointcheck",
 }
-ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "posecheck", "covercheck", "sheets", "sprites", "sounds"]
+ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "posecheck", "jointcheck", "covercheck", "sheets", "sprites", "sounds"]
 PROJECT_WIDE = {"plan", "release", "shots"}
 
 

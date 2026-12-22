@@ -8,7 +8,7 @@ light, the part and face) and returns rgb (h, w, 3 in 0..255) and optionally a g
 Outputs: textures/entity/<mob>.png, <mob>_glowmask.png (only when a material glows), <mob>_uvtest.png (the
 orientation proof for the client: -Dmcforge.uvtest=true), and media/<mob>.bbmodel for inspection in Blockbench.
 
-Style rules that held up next to vanilla blocks: hard light bands (3-5 steps per ramp, no gradients, no
+The default look, which holds up next to vanilla blocks: hard light bands (3-5 steps per ramp, no gradients, no
 anti-aliasing, no dithering), shadows shifted in hue instead of merely darker, one-texel highlights and creases
 for small relief instead of extra cubes, and 2 texels per pixel so the model sits beside 16x and 32x packs.
 Detail lives in paint, not cubes: trims and panel lines (Ctx.bands), plates and scales (Ctx.cells), emblems and
@@ -90,14 +90,23 @@ class Ctx:
     light: np.ndarray    # (h, w) 0..1 baked light (key + fill + sky) times ao
     ramps: dict          # palette ramps as float arrays (steps, 3)
 
-    def ramp(self, name, light=None, thresholds=None, shift=None):
+    def ramp(self, name, light=None, thresholds=None, shift=None, smooth=False):
         """Quantise light to the steps of a ramp (hard bands). thresholds: ascending cut points in 0..1.
         shift: whole ramp steps added per texel (an int array or a bool mask, e.g. `edge_wear() * 1 - cavity() * 1`),
-        clipped to the ramp: relief and wear stay on the palette and keep the hard bands."""
+        clipped to the ramp: relief and wear stay on the palette and keep the hard bands.
+        smooth=True blends between the steps instead (a painted, high-resolution or realistic look; shift may be
+        fractional): the colours in between are not in palette.json, so set "strict": false there."""
         ramp = self.ramps[name]
         light = self.light if light is None else light
         steps = len(ramp)
         cuts = np.asarray(thresholds if thresholds is not None else [(i + 1) / steps for i in range(steps - 1)])
+        if smooth and steps > 1:
+            edges = np.concatenate([[0.0], cuts, [1.0]])
+            at = np.interp(light, (edges[:-1] + edges[1:]) / 2, np.arange(steps)) + (0 if shift is None else np.asarray(shift, float))
+            at = np.clip(at, 0, steps - 1)
+            low = np.minimum(np.floor(at).astype(np.int64), steps - 2)
+            part = (at - low)[..., None]
+            return (ramp[low] * (1 - part) + ramp[low + 1] * part).astype(np.float32)
         index = np.searchsorted(cuts, light)
         if shift is not None:
             index = np.clip(index + np.asarray(shift).astype(np.int64), 0, steps - 1)
@@ -560,6 +569,30 @@ def run(args) -> int:
 
 
 SYMMETRY_TOLERANCE = 0.03      # share of a left part's texels whose mirror partner may be another ramp family
+OFF_RAMP = 24.0            # RGB distance a blended colour may lie off its ramp ("strict": false)
+
+
+def ramp_names(pal):
+    """colour -> the ramp it belongs to. Under "strict" that is an exact palette colour; without it a colour blended or
+    graded between the steps counts to the ramp it lies on (within OFF_RAMP), so a painted look is compared fairly."""
+    exact = {palette.rgb(h): name for name, ramp in pal["ramps"].items() for h in ramp}
+    lines = [(name, np.array(palette.rgb(a), float), np.array(palette.rgb(b), float))
+             for name, ramp in pal["ramps"].items() for a, b in zip(ramp, ramp[1:] or ramp)]
+
+    def name_of(colour) -> str:
+        if colour not in exact:
+            if pal.get("strict", True):
+                exact[colour] = "#%02x%02x%02x" % colour
+            else:
+                c, best = np.array(colour, float), []
+                for name, a, b in lines:
+                    along = b - a
+                    t = np.clip((c - a) @ along / max(along @ along, 1e-9), 0, 1)
+                    best.append((float(np.linalg.norm(c - a - t * along)), name))
+                far, name = min(best)
+                exact[colour] = name if far <= OFF_RAMP else f"off {name}"
+        return exact[colour]
+    return name_of
 
 
 def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
@@ -567,7 +600,7 @@ def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
     of the right part at the mirrored rest position (-x, y, z) must be in the same palette ramp. One-sided paint bugs
     (a highlight painted over a strap on one side only, because the light comes from one side) fail here instead of
     in the owner's review. Parts named in mob/look.py ASYMMETRIC (scars, eye plates) are skipped."""
-    family = {palette.rgb(h): name for name, ramp in pal["ramps"].items() for h in ramp}
+    family = ramp_names(pal)
     texels: dict = {}
     for c in fj["cubes"]:
         cube = modeltools.cube_from_json(c)
@@ -578,7 +611,7 @@ def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
             P = face_points(cube, face, w, h).reshape(-1, 3)
             rgba = patch.reshape(-1, 4)
             keep = rgba[:, 3] > 0
-            fam = [family.get(tuple(int(x) for x in px[:3]), "#%02x%02x%02x" % tuple(int(x) for x in px[:3])) for px in rgba[keep]]
+            fam = [family(tuple(int(x) for x in px[:3])) for px in rgba[keep]]
             entry = texels.setdefault(c["blob"], ([], []))
             entry[0].append(P[keep])
             entry[1].extend(fam)
@@ -669,8 +702,8 @@ def validate(args) -> int:
     if hasattr(MP, "validate_extra"):              # mob-specific texture checks
         errs += MP.validate_extra()
     for n, ramp in pal["ramps"].items():
-        if len(ramp) > 6:
-            errs.append(f"ramp {n} has {len(ramp)} steps; hard pixel-art ramps use 3-5")
+        if len(ramp) > 6 and pal.get("strict", True):
+            errs.append(f"ramp {n} has {len(ramp)} steps; hard pixel-art ramps use 3-5 (\"strict\": false allows any length)")
     for e in errs:
         print("TEXTURE ERROR:", e)
     print(f"texture validate: {len(errs)} error(s)")

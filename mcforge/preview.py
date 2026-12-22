@@ -5,6 +5,9 @@ texture mapping and facing before a client run. It is a preview, not the game's
 renderer: no lighting engine, translucency or tinting. GeckoLib geometry can be
 posed from an animation file, and `light="vanilla"` shades faces with the game's
 entity diffuse lighting so previews match in-game screenshots.
+
+Every preview also returns `measure`: size, ground contact, silhouette and symmetry as numbers, so a claim about the
+model rests on them and not on how well the reader sees a picture.
 """
 from __future__ import annotations
 
@@ -197,39 +200,115 @@ def rig_boxes(rig: dict, texture: Image) -> list[dict]:
     return boxes
 
 
+# Camera directions in a y-up scene whose front faces -Z and whose own right side is +X (Blockbench space, block models),
+# with the picture's up axis; rigs in the game's y-down model space use the same table with y negated.
+VIEWS = {"front": ((0, 0, 1), (0, 1, 0)), "right": ((-1, 0, 0), (0, 1, 0)), "back": ((0, 0, -1), (0, 1, 0)),
+         "left": ((1, 0, 0), (0, 1, 0)), "top": ((0, -1, 0), (0, 0, 1)), "bottom": ((0, 1, 0), (0, 0, 1))}
+SHEET = ("front", "right", "back", "left", "top", "quarter")       # two rows of three
+GUTTER = 6
+
+
+def corner_points(boxes: list[dict]) -> list[Vector]:
+    """The eight posed corners of every box, in scene space."""
+    points = []
+    for box in boxes:
+        for x in (box["min"][0], box["max"][0]):
+            for y in (box["min"][1], box["max"][1]):
+                for z in (box["min"][2], box["max"][2]):
+                    world = _apply(box["matrix"], (x, y, z))
+                    points.append((world[0] + box["offset"][0], world[1] + box["offset"][1], world[2] + box["offset"][2]))
+    return points
+
+
+def measure(boxes: list[dict], *, y_down: bool = False, ground: float = 0.0, centre_x: float = 0.0, size: int = 96) -> dict:
+    """Facts of the posed model as numbers: extents in pixels and blocks, its lowest point against the ground, how much of
+    the front rectangle the silhouette fills, how much of that silhouette has no mirrored counterpart, and the colours
+    a front view shows. ``centre_x`` is the mirror plane (0 for entities, 8 for block models)."""
+    points = corner_points(boxes)
+    low, high = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
+    extent = [high[i] - low[i] for i in range(3)]
+    direction, up = VIEWS["front"]
+    # a square frame centred on the mirror plane: pixel columns x and size-1-x are then mirror images
+    half = max(high[0] - centre_x, centre_x - low[0], extent[1] / 2, 1e-6) * 1.02
+    mask: list[bytearray] = []
+    image = render(boxes, size=size, direction=direction, up=(0, -1, 0) if y_down else up, light="soft", mask=mask,
+                   frame=(centre_x, (low[1] + high[1]) / 2, 2 * half))
+    solid = sum(map(sum, mask))
+    lone = sum(1 for row in mask for x in range(size) if row[x] and not row[size - 1 - x])
+    area = extent[0] * extent[1] / (2 * half) ** 2 * size * size
+    colours = {bytes(row[x * 4:x * 4 + 3]) for y, row in enumerate(image) for x in range(size) if mask[y][x]}
+    bottom = ground - high[1] if y_down else low[1] - ground
+    return {"size_px": [round(v, 3) for v in extent], "size_blocks": [round(v / 16, 3) for v in extent],
+            "lowest_above_ground_px": round(bottom, 3), "front_fill": round(min(1.0, solid / area), 3) if area else 0.0,
+            "front_asymmetry": round(lone / solid, 3) if solid else 0.0, "front_colours": len(colours), "boxes": len(boxes)}
+
+
+def picture(boxes: list[dict], view: str, size: int, *, quarter: Vector, y_down: bool = False, light: str = "soft") -> Image:
+    """One named view, or "sheet": front, right, back / left, top, quarter at one shared scale."""
+    if not boxes:
+        raise ValueError("Nothing to render")
+
+    def camera(name):
+        if name == "quarter":
+            return quarter, ((0, -1, 0) if y_down else (0, 1, 0))
+        direction, up = VIEWS[name]
+        if y_down:      # the game's model space: half a turn around z from Blockbench space, so x flips too
+            return (-direction[0], -direction[1], direction[2]), (-up[0], -up[1], up[2])
+        return direction, up
+
+    if view != "sheet":
+        direction, up = camera(view)
+        return render(boxes, size=size, direction=direction, up=up, light=light)
+    points = corner_points(boxes)
+    span = math.dist([min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]) * 1.02 or 1.0
+    width = size * 3 + GUTTER * 2
+    sheet = [bytearray(bytes((90, 94, 108, 255)) * width) for _ in range(size * 2 + GUTTER)]
+    for index, name in enumerate(SHEET):
+        direction, up = camera(name)
+        tile = render(boxes, size=size, direction=direction, up=up, light=light, span=span)
+        left, top = (index % 3) * (size + GUTTER) * 4, (index // 3) * (size + GUTTER)
+        for y, row in enumerate(tile):
+            sheet[top + y][left:left + size * 4] = row
+    return sheet
+
+
+def _finish(boxes: list[dict], output: Path, size: int, view: str, *, quarter: Vector, light: str = "soft",
+            y_down: bool = False, ground: float = 0.0, centre_x: float = 0.0) -> dict:
+    image = picture(boxes, view, size, quarter=quarter, y_down=y_down, light=light)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(png_bytes(image))
+    return {"preview": str(output), "view": list(SHEET) if view == "sheet" else view,
+            "measure": measure(boxes, y_down=y_down, ground=ground, centre_x=centre_x)}
+
+
 def render(boxes: list[dict], *, size: int = 256, direction: Vector = (-0.62, -0.5, 0.6), up: Vector = (0, 1, 0),
-           background=(34, 36, 44), light: str = "soft") -> Image:
+           background=(34, 36, 44), light: str = "soft", span: float | None = None,
+           frame: tuple[float, float, float] | None = None, mask: list[bytearray] | None = None) -> Image:
     """Orthographic render. ``direction`` is the way the camera looks; ``up`` is the scene's up axis.
+
+    ``span`` fixes the scene width of the picture (several views at one scale) instead of fitting the model; ``frame``
+    (x, y, span) also fixes the centre of a front view. ``mask`` receives one row per line, 1 where the model is.
 
     ``light``: "soft" (a key light from the camera side) or "vanilla" (the game's entity lighting, y-up scenes).
     """
     forward = _unit(direction)
     right = _unit(_cross(forward, up))
     upward = _cross(right, forward)
-    corners = []
-    for box in boxes:
-        for x in (box["min"][0], box["max"][0]):
-            for y in (box["min"][1], box["max"][1]):
-                for z in (box["min"][2], box["max"][2]):
-                    world = _apply(box["matrix"], (x, y, z))
-                    corners.append((world[0] + box["offset"][0], world[1] + box["offset"][1], world[2] + box["offset"][2]))
+    corners = corner_points(boxes)
     if not corners:
         raise ValueError("Nothing to render")
     horizontal = [_dot(corner, right) for corner in corners]
     vertical = [_dot(corner, upward) for corner in corners]
     depth = [_dot(corner, forward) for corner in corners]
-    span = max(max(horizontal) - min(horizontal), max(vertical) - min(vertical)) * 1.12 or 1.0
+    span = span or max(max(horizontal) - min(horizontal), max(vertical) - min(vertical)) * 1.12 or 1.0
     centre_x, centre_y = (max(horizontal) + min(horizontal)) / 2, (max(vertical) + min(vertical)) / 2
+    if frame is not None:
+        centre_x, centre_y, span = _dot((frame[0], frame[1], 0.0), right), _dot((frame[0], frame[1], 0.0), upward), frame[2]
     near = min(depth) - 10.0
     prepared = []
     for box in boxes:
         inverse = box.get("inverse") or _transpose(box["matrix"])
-        points = []
-        for x in (box["min"][0], box["max"][0]):
-            for y in (box["min"][1], box["max"][1]):
-                for z in (box["min"][2], box["max"][2]):
-                    world = _apply(box["matrix"], (x, y, z))
-                    points.append((world[0] + box["offset"][0], world[1] + box["offset"][1], world[2] + box["offset"][2]))
+        points = corner_points([box])
         # Screen rectangle of the box: each pixel only tests the boxes that can cover it.
         rect = (min(_dot(p, right) for p in points), max(_dot(p, right) for p in points),
                 min(_dot(p, upward) for p in points), max(_dot(p, upward) for p in points))
@@ -240,6 +319,7 @@ def render(boxes: list[dict], *, size: int = 256, direction: Vector = (-0.62, -0
     for py in range(size):
         sy = centre_y + (0.5 - (py + 0.5) / size) * span
         row = [entry for entry in prepared if entry[4][2] <= sy <= entry[4][3]]
+        hits = bytearray(size)
         for px in range(size):
             sx = centre_x + ((px + 0.5) / size - 0.5) * span
             origin = (right[0] * sx + upward[0] * sy + forward[0] * near, right[1] * sx + upward[1] * sy + forward[1] * near,
@@ -278,7 +358,10 @@ def render(boxes: list[dict], *, size: int = 256, direction: Vector = (-0.62, -0
                 else:
                     shade = 0.58 + 0.42 * max(0.0, _dot(world_normal, light_direction))
                 best, colour = t_near, (pixel[0] * shade, pixel[1] * shade, pixel[2] * shade)
+            hits[px] = colour is not None
             put(image, px, py, colour if colour else background)
+        if mask is not None:
+            mask.append(hits)
     return image
 
 
@@ -303,7 +386,7 @@ CUBE_PARENTS = {
 }
 
 
-def preview_block_model(project: Path, mod_id: str, model_path: Path, output: Path, size: int = 256) -> dict:
+def preview_block_model(project: Path, mod_id: str, model_path: Path, output: Path, size: int = 256, view: str = "quarter") -> dict:
     model = json.loads(model_path.read_text(encoding="utf-8-sig"))
     if "elements" not in model:
         parent = model.get("parent", "")
@@ -323,11 +406,13 @@ def preview_block_model(project: Path, mod_id: str, model_path: Path, output: Pa
             missing.append(reference)
         else:
             textures[reference] = loaded
-    image = render(block_boxes(model, textures), size=size)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(png_bytes(image))
-    return {"preview": str(output), "elements": len(model["elements"]), "missing_textures": sorted(missing),
+    return finish_block(model, textures, output, size, view) | {
+            "elements": len(model["elements"]), "missing_textures": sorted(missing),
             "note": "Software preview: geometry and UV mapping only; magenta marks a texture the project does not contain."}
+
+
+def finish_block(model: dict, textures: dict[str, Image], output: Path, size: int, view: str) -> dict:
+    return _finish(block_boxes(model, textures), output, size, view, quarter=(-0.62, -0.5, 0.6), centre_x=8.0)
 
 
 def _face_fraction(face: str, point, low, high):
@@ -381,7 +466,7 @@ def geo_boxes(geometry: dict, texture: Image, texture_size, matrices: dict) -> l
 
 def preview_geo(geo_path: Path, texture: Image, output: Path, size: int = 256, *, light: str = "vanilla",
                 animation: Path | None = None, clip: str | None = None, time: float = 0.0,
-                direction: Vector = (-0.55, -0.45, 0.7)) -> dict:
+                view: str = "quarter") -> dict:
     """Render GeckoLib geometry (rest pose, or one frame of an animation clip)."""
     from . import geckopose
     data = json.loads(Path(geo_path).read_text(encoding="utf-8-sig"))
@@ -396,21 +481,18 @@ def preview_geo(geo_path: Path, texture: Image, output: Path, size: int = 256, *
         pose = geckopose.pose_at(clip_data, time)
     boxes = geo_boxes(geometry, texture, texture_size, geckopose.bone_matrices(geometry, pose))
     # Blockbench space: y up, the model faces north (-Z); look at its front from above and to one side.
-    image = render(boxes, size=size, direction=direction, up=(0, 1, 0), light=light)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(png_bytes(image))
+    done = _finish(boxes, output, size, view, quarter=(-0.55, -0.45, 0.7), light=light)
     uv = "box (Blockbench layout, approximate)" if any(c["box_uv"] is not None for b in geometry["bones"].values() for c in b["cubes"]) else "per-face"
-    return {"preview": str(output), "bones": len(geometry["order"]), "cubes": len(boxes), "light": light, "uv": uv,
+    return done | {
+            "bones": len(geometry["order"]), "cubes": len(boxes), "light": light, "uv": uv,
             "pose": {"clip": clip_name, "time": time} if clip_name else "rest",
             "note": "Software preview: no translucency, tint or glow layers; missing faces are skipped as GeckoLib skips them."}
 
 
-def preview_rig(rig: dict, texture: Image, output: Path, size: int = 256) -> dict:
-    # Model space has Y down and the front at -Z: look from in front, above and to one side.
-    image = render(rig_boxes(rig, texture), size=size, direction=(0.55, 0.5, 0.67), up=(0, -1, 0))
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(png_bytes(image))
-    return {"preview": str(output), "bones": sum(1 for _ in walk_parts(rig["parts"])),
+def preview_rig(rig: dict, texture: Image, output: Path, size: int = 256, view: str = "quarter") -> dict:
+    # Model space has Y down (the ground is y = 24) and the front at -Z: look from in front, above and to one side.
+    return _finish(rig_boxes(rig, texture), output, size, view, quarter=(0.55, 0.5, 0.67), y_down=True, ground=24.0) | {
+            "bones": sum(1 for _ in walk_parts(rig["parts"])),
             "note": "Software preview of the rest pose; no animation, lighting engine or translucency."}
 
 

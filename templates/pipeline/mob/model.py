@@ -11,7 +11,9 @@ What worked across finished mobs:
   hands, small features). Finer than 0.5 looks noisy under vanilla face lighting and doubles the cube count.
 - Texel density (tpp): 2 per pixel sits beside vanilla and 32x packs; 4 on the face and other detail areas; raw
   boxes for pixel-art plates (eyes, mouths) so they stay crisp.
-- Budget: about 1,500 cubes renders comfortably with several instances; treat 2,600 as the point to stop adding.
+- Cube count has no engine limit; frame time decides. Finished mobs of up to about 2,000 cubes held about 1 ms of CPU per
+  instance. A one-off boss can carry more, a mob that spawns in herds wants less: measure with the client run's perf
+  probe (`s.perf("eight", 8, 60)`) and set BUDGET or CAP below only when the mob needs one.
 - Overlapping parts on different bones (thigh into hip, arm into shoulder) hide the joint when it bends: let the
   child's shape start inside the parent's.
 - Parts that swap (expressions, props) are separate blobs on separate bones at the same place; give each a small
@@ -46,8 +48,8 @@ CELL_LIMB = 0.75     # thin limbs: a 1 px grid turns a 3 px capsule into a squar
 TPP = 2
 TPP_DETAIL = 4
 
-# Cube budget: a warning above BUDGET, an error above CAP.
-BUDGET, CAP = 1500, 2600
+# Optional cube limits of this mob: a note above BUDGET, an error above CAP (None: no limit).
+BUDGET, CAP = None, None
 # Bones that must carry geometry (the validator fails when a build loses one).
 MUST_HAVE = ["body", "head"]
 # Geometry bounds for culling, in blocks: (width, height, y offset of the centre).

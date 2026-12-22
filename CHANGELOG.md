@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.19.0 - 2026-12-22
+
+Models are judged by numbers as well as pictures, a check finds parts that come off the body, and the asset pipeline no longer limits cube count or forces the banded pixel-art look.
+
+- `preview --view front|right|back|left|top|bottom|sheet`: any side, or six sides on one picture at one scale; `--size` goes up to 1024. The JSON carries `measure`: size in pixels and blocks, height of the lowest point above the ground, front fill, the share of the front silhouette without a mirrored counterpart, and colours. A floating model, a missing leg or a wrong scale shows up without relying on anyone's eyes.
+- Pipeline `jointcheck` (in `all`): a part that touches the part it hangs on at rest must still touch it on sampled frames of every clip and at every spring clamp. It reports the gap in pixels, names a position clamp that causes it, and lists each spring's lever arm beside the centre of its cubes. `JOINT_GAP` and `JOINT_FREE` in `mob/rig.py` tune it. Report: `build/jointcheck.json`.
+- Spring clamps are documented where they are written (`mob/rig.py`, `SpringBones.Def`, `guide mobs`): the position clamp opens a joint by up to that many pixels, and the scale clamp is a fraction of the lever arm, not pixels.
+- Pipeline: no default cube limit. `BUDGET` and `CAP` in `mob/model.py` are optional and off; frame time measured in a client decides.
+- Pipeline: `ctx.ramp(name, smooth=True)` blends between ramp steps. With `"strict": false` in `palette.json` the symmetry check compares blended colours by the ramp they lie on, and ramps may have any length, so painted, high-resolution and realistic textures pass validation. The banded look stays the default.
+- `preview` and `bbmodel` accept a file path relative to the project, as the guides write it.
+- `quickstart`, `init` and `pack` create missing parent folders; a refused call still writes nothing.
+- A folder without `mcforge-project.json` gets a readable error with the next command instead of a raw file error.
+- `plan` for a pet, companion or mount names the vanilla base classes to extend and no longer lists the boss kit.
+- Refresh an existing pipeline with `pipeline PROJECT --mob NAME --force`: it adds the new check and keeps your `mob/` files.
+
 ## 1.18.1 - 2026-12-20
 
 Pin refresh: both NeoForge MDK templates at their current heads, which move ModDevGradle to 2.0.151.

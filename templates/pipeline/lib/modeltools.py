@@ -1,5 +1,5 @@
 """Model: mob/model.py parts -> voxel cubes -> GeckoLib geometry, plus build/model_faces.json (the UV map the
-painter reads) and build/model_report.json. `model --validate` checks the cube budget, UV bounds, that every
+painter reads) and build/model_report.json. `model --validate` checks UV bounds, an optional cube budget, that every
 listed bone carries geometry, clashes between rotation frames (which model-check cannot see), runs the optional
 mob/model.py validate_extra() and the toolkit's independent model-check (z-fighting must be zero). Before UVs are
 assigned, dezfight() inflates the smaller cube of any same-frame coplanar overlapping pair by 0.03 px, so authored
@@ -346,10 +346,11 @@ def validate(args) -> int:
         data = json.loads(geo_path.read_text(encoding="utf-8"))["minecraft:geometry"][0]
         n = sum(len(b.get("cubes", [])) for b in data["bones"])
         if not geo:
-            if n > M.CAP:
-                errs.append(f"cube count {n} over the hard cap {M.CAP}")
-            elif n > M.BUDGET:
-                print(f"WARNING: cube count {n} over budget {M.BUDGET} (cap {M.CAP})")
+            budget, cap = getattr(M, "BUDGET", None), getattr(M, "CAP", None)
+            if cap and n > cap:
+                errs.append(f"cube count {n} over this mob's CAP {cap} (mob/model.py)")
+            elif budget and n > budget:
+                print(f"note: {n} cubes, over this mob's BUDGET {budget} (mob/model.py); the frame time in a client decides")
             have = {b["name"] for b in data["bones"] if b.get("cubes")}
             for b in sorted(set(M.MUST_HAVE) - have):
                 errs.append(f"bone {b} has no geometry")

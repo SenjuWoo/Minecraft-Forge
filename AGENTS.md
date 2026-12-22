@@ -23,7 +23,7 @@ Entry: `Minecraft-Forge.ps1 <command>` in a checkout, `Minecraft-Forge.cmd <comm
 | A pack that crashes or lags | `preflight --instance PATH`, `lag --instance PATH`, `mod-add SLUG --instance DIR` - `guide launchers`, `guide performance` |
 | New mod, content | `quickstart`, `init`, `add`, `asset`, `libs --add SLUG --project PATH` - `guide content`, `guide libraries` |
 | Character mob (GeckoLib, NeoForge 1.21.1) | `study JAR`, `pipeline PATH --mob NAME`, `kit PATH geomob\|home\|boss\|actions --mob NAME`, `devshots PATH`, `devlog PATH` - `guide mobs`, `guide api` |
-| Models | `bbmodel`, `preview`, `model-check`, `voxel`, `ground`; optional MCP servers via `ai-tools` - `guide entities`, `guide tools` |
+| Models | `bbmodel`, `preview P FILE --view sheet` (all sides; judge by its `measure` numbers first), `model-check`, `voxel`, `ground`; optional MCP servers via `ai-tools` - `guide entities`, `guide tools` |
 | Packs (no Java) | `pack`, `packcheck`, `packcompat` - `guide packs`; maps: `worldpainter` |
 | Evidence | `verify PATH [--load] [--client]`, `verify PATH --check`, `audio-check PATH`, `texture-check PATH` - `guide testing` |
 | Build, sources, pins | `gradle PATH build`, `sources --project PATH "Symbol"`, `doctor --project PATH`, `updates PATH`, `setup-java --major 21` |

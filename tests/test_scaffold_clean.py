@@ -147,9 +147,6 @@ class CleanScaffoldTests(Temp):
         with self.assertRaisesRegex(ValueError, "never overwritten") as caught:
             init_project(existing, "probe", "dev.probe.mod", "Probe")
         self.assertIn(str(existing), str(caught.exception))
-        with self.assertRaisesRegex(ValueError, "parent must already exist") as caught:
-            init_project(self.root / "missing" / "p", "probe", "dev.probe.mod", "Probe")
-        self.assertIn(str(self.root / "missing"), str(caught.exception))
         for arguments, needle in ((("Cave-Boars", "dev.probe.mod", "Probe"), "'Cave-Boars'.*e\\.g\\. cave_boars"),
                                   (("probe", "Dev.Probe", "Probe"), "'Dev.Probe'.*e\\.g\\. dev\\.example\\.probe"),
                                   (("probe", "dev.probe.mod", "Probe!\n"), "'Probe!\\\\n'.*e\\.g\\. 'Probe'")):

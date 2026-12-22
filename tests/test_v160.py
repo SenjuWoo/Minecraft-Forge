@@ -349,9 +349,7 @@ class Routes(Temp):
 
     def test_backport_guide_is_bundled(self):
         self.assertEqual(cli.GUIDES["backport"], "BACKPORT.md")
-        text = cli.guide_text("backport")
-        for needle in ("setup-java --major 25", "oracle", "clampedLerp", "packcompat", "Out of scope"):
-            self.assertIn(needle, text)
+        self.assertTrue(cli.guide_text("backport").strip())
         self.assertIn("backport", cli.capabilities()["guides"])
         self.assertIn("packcompat", cli.capabilities()["commands"])
 

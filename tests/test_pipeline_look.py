@@ -498,14 +498,16 @@ class PipelineLook(unittest.TestCase):
             model.write_text(source.replace(marker, '    p.append(Part("probe_block", "hips", "box", "plate", lo=(5.0, 0.0, 6.0), '
                                                     'hi=(7.0, 2.0, 8.0)))\n' + marker), encoding="utf-8")
             try:
-                out = self.build("all")
+                self.build("model")
+                out = self.build("texture")
             finally:
                 model.write_text(source, encoding="utf-8")
             count = len(bb["elements"])
             self.assertIn(f"moved on since ({count + 1} cubes now, {count} in the kept file)", out)
             self.assertIn("delete media/critter.bbmodel and build/critter_bbmodel.sha256", out)
             self.assertEqual(json.loads(media.read_text(encoding="utf-8"))["groups"], groups)   # still kept, never overwritten
-            out = self.build("all")
+            self.build("model")
+            out = self.build("texture")
             self.assertIn("was changed in Blockbench and is kept", out)
             self.assertNotIn("moved on", out)
             self.build("bbimport")

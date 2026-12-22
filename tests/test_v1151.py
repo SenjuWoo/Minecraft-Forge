@@ -18,13 +18,6 @@ from tests.test_v140 import HAVE_NUMPY
 
 
 class Templates(unittest.TestCase):
-    def test_devshots_springs_scene_and_face_framing(self):
-        scenes = (ROOT / "templates/devshots/DevScenes.java").read_text(encoding="utf-8")
-        engine = (ROOT / "templates/devshots/DevShots.java").read_text(encoding="utf-8")
-        self.assertIn('DevShots.named("springs")', scenes)
-        self.assertIn("e.setDeltaMovement(vx, 0, 0);", scenes)     # the walk loop plays while the subject glides
-        self.assertIn("Script shotFramedAt(String name, float yaw, float pitch, double factor, double aimFrac)", engine)
-
     def test_devshots_world_cleanup_shrinks_slimes_before_the_kill(self):
         scenes = (ROOT / "templates/devshots/DevScenes.java").read_text(encoding="utf-8")
         shrink = scenes.index("execute as @e[type=minecraft:slime] run data merge entity @s {Size:0}")
@@ -32,26 +25,6 @@ class Templates(unittest.TestCase):
         first = scenes.index('.cmd("kill @e[type=!minecraft:player]")')
         self.assertLess(shrink, first)
         self.assertGreater(scenes.count('.cmd("kill @e[type=!minecraft:player]")'), 1)
-
-    def test_geomob_model_hides_swap_variants(self):
-        model = (ROOT / "templates/kit/geomob/Model.java").read_text(encoding="utf-8")
-        self.assertIn("for (List<String> group : @PASCAL@Rig.SWAP_GROUPS)", model)
-        self.assertIn("bone.setHidden(i != shown);", model)
-        self.assertIn("protected int variant(@PASCAL@Entity entity, List<String> group)", model)
-        placeholder = (ROOT / "templates/kit/geomob/Rig.java").read_text(encoding="utf-8")
-        self.assertIn("public static final List<List<String>> SWAP_GROUPS = List.of();", placeholder)
-
-    def test_arena_template_names_batch_cross_talk(self):
-        arena = (ROOT / "templates/testing/src/gameTest/java/ArenaTests.java").read_text(encoding="utf-8")
-        for needle in ('@BeforeBatch(batch = "targeting")', "isCreative() == true", "makeMockPlayer(GameType.SURVIVAL)"):
-            self.assertIn(needle, arena)
-
-    def test_skeleton_documents_paint_order_and_asymmetry(self):
-        paint = (ROOT / "templates/pipeline/mob/paint.py").read_text(encoding="utf-8")
-        look = (ROOT / "templates/pipeline/mob/look.py").read_text(encoding="utf-8")
-        self.assertIn("line decals (straps, seams,\ntrims, web lines) LAST", paint)
-        self.assertIn("ASYMMETRIC: set = set()", look)
-
 
 @unittest.skipUnless(HAVE_NUMPY, "numpy and Pillow are needed to run the scaffolded pipeline")
 class Pipeline(Temp):

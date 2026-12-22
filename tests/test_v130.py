@@ -1,7 +1,6 @@
 """1.3.0: voxel models, pose evaluator and grounding, geo previews with game lighting, audio-check, devshots, word gate."""
 import hashlib
 import json
-from pathlib import Path
 import struct
 import sys
 import unittest

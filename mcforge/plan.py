@@ -67,7 +67,7 @@ ROUTES = [
     (("animation", "animated", "geckolib", "keyframe", "physics", "boss fight", "custom model", "character", "companion", "wobble", "soft body",
       "spring", "high quality", "detailed", r"re:boss(?:es)?\b(?!-)", r"re:(?:boss|health) phases?\b", "camera shake", "screen shake", "attack pattern"),
      "character mob (GeckoLib)",
-     ["study REFERENCE.jar  (a finished mod of the quality asked for: its cube, clip, attack and boss-bar counts are the budget)",
+     ["study REFERENCE.jar  (a finished mod of the quality asked for: its cube, clip, attack and boss-bar counts are the bar to meet or beat)",
       "libs --add geckolib --project PROJECT --version PACK_VERSION", "pipeline PROJECT --mob NAME  (a blockout skeleton; build the design from the brief and references; then: python -I asset-pipeline/build_assets.py all --validate)",
       "ai-tools blockbench-live --install  (review and hand-paint media/NAME.bbmodel in Blockbench: open, screenshots, paint, save)",
       "python -I asset-pipeline/build_assets.py bbimport  (the saved Blockbench file becomes the model and texture source; then all --validate)",
@@ -84,7 +84,8 @@ ROUTES = [
       "Goals' canUse runs every other tick (tickCount + entity id even): throttle with a game-time deadline, never tickCount % N",
       "A second geometry on the same bones comes from GeckoLibCache, not GeoModel.getBakedModel (kit PROJECT layer)",
       "model-check must report zero before texturing; gate numbers with MCFORGE-TRACE lines and devlog rules",
-      "all --validate also runs posecheck (a clip burying one body group in another) and covercheck (COVERS in mob/rig.py: parts poking through the cloth over them at the springs' clamps)",
+      "all --validate also runs posecheck (a clip burying one body group in another), jointcheck (a part leaving the part it hangs on in a clip or at a spring clamp) and covercheck (COVERS in mob/rig.py: parts poking through the cloth over them at the springs' clamps)",
+      "Judge shape and pose by numbers first (preview's measure, jointcheck, posecheck, devlog traces), then by picture (preview --view sheet, sheets, shots)",
       "guide list shows private guides kept on this machine; read the relevant one before designing"]),
     (("structure", "worldgen", "spawn in", "spawns in", "lives in", "nether", "biome", "village", "dungeon", r"re:homes?\b", "lair", r"re:dens?\b"),
      "homes, structures and spawns",
@@ -107,7 +108,7 @@ ROUTES = [
       "Single-speaker TTS spells interjections letter by letter; use non-verbal tags and a reference voice",
       "Packaged is not heard: report audio unverified unless someone listened"]),
     (("mob", "entity", "creature", "monster", "boss", "animal", "pet"), "mob",
-     ["add PROJECT mob NAME [--shape quadruped|biped|blob] [--hostile]", "preview PROJECT blockbench/NAME.bbmodel"], "content",
+     ["add PROJECT mob NAME [--shape quadruped|biped|blob] [--hostile]", "preview PROJECT blockbench/NAME.bbmodel --view sheet"], "content",
      ["Spawning in the world needs biome modifiers or spawn placements; the spawn egg works immediately",
       "Keyframed animation beyond walk/look: GeckoLib (libs --resolve geckolib --project PROJECT)",
       "GameTests in the arena: stand mobs at ArenaTests.STAND (y = 2); relative y = 1 is the floor and suffocates them"]),
@@ -179,6 +180,10 @@ ROUTES = [
 MISSING_MODELS = "resource pack models the game cannot read"
 LAUNCH_FAILURE = "launch failure"
 CHARACTER_MOB = "character mob (GeckoLib)"
+PET_PITFALL = ("Tame, follow, sit and ride come from the vanilla base class: extend TamableAnimal (owner, FollowOwnerGoal, "
+               "SitWhenOrderedToGoal) or AbstractHorse (riding) in the generated entity; the generators write a wild mob")
+BOSS_WORDS = re.compile(r"\bboss|\bphases?\b|attack pattern")
+PET_WORDS = re.compile(r"\b(?:pets?|tame\w*|companions?|followers?|follows? me|mounts?|rid(?:e|eable|ing))\b")
 CRASH_WORDS = re.compile(r"\b(?:crash|won't start|broken pack|freez|lag\b|tps\b)")
 PACK_FIXES = {MISSING_MODELS, "silent exit while loading", "server tick lag", LAUNCH_FAILURE}
 NO_PROJECT = {ADD_MOD, CUSTOM_MAP}  # pack work that needs no mod project
@@ -198,6 +203,11 @@ def plan(request: str) -> dict:
         # A word matches as a prefix at a word start; "re:" entries are regular expressions, also anchored at a word start.
         if any(re.search(r"\b" + (word[3:] if word.startswith("re:") else re.escape(word)), text) for word in words):
             matched.append({"route": label, "commands": commands, "guide": guide, "pitfalls": pitfalls})
+    for route in matched:
+        if route["route"] == CHARACTER_MOB and PET_WORDS.search(text) and not BOSS_WORDS.search(text):
+            route["commands"] = [command for command in route["commands"] if not command.startswith("kit PROJECT boss")]
+        if route["route"] in (CHARACTER_MOB, "mob") and PET_WORDS.search(text):
+            route["pitfalls"] = [PET_PITFALL, *route["pitfalls"]]
     # A backport names two versions; the project targets the older one (the pack's), not the first one mentioned.
     backport = any(route["guide"] == "backport" for route in matched)
     version = None

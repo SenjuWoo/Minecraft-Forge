@@ -15,7 +15,7 @@ from mcforge import __main__ as cli
 from mcforge import inventory
 from mcforge.plan import plan
 from mcforge.preflight import compare_versions, in_range, last_launch, mixin_conflicts, resolve_dependencies
-from tests.test_links import ClassFile, Cls
+from tests.test_links import ClassFile
 
 MIXIN = "Lorg/spongepowered/asm/mixin/"
 REDIRECT, INJECT, AT = MIXIN + "injection/Redirect;", MIXIN + "injection/Inject;", MIXIN + "injection/At;"
