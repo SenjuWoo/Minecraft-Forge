@@ -122,6 +122,17 @@ class ComesApart(Temp):
             "    rgb[marks[\"O\"]]", "    rgb[(ctx.P[..., 0] < -4) & (ctx.P[..., 1] > 10)] = (200, 30, 30)\n    rgb[marks[\"O\"]]"), encoding="utf-8")
         self.assertRegex(self.build("texture", "--validate", code=1), r"arm_l/\w*arm_r: \d+ of \d+ mirrored texels differ")
 
+    def test_a_long_ramp_needs_strict_off(self):
+        palette = self.pipe / "palette.json"
+        stock = json.loads(palette.read_text(encoding="utf-8"))
+        ends = [[int(stock["ramps"]["hide"][i][k:k + 2], 16) for k in (1, 3, 5)] for i in (0, -1)]
+        stock["ramps"]["hide"] = ["#" + "".join(f"{round(a + (b - a) * i / 8):02X}" for a, b in zip(*ends)) for i in range(9)]
+        for strict, code in ((True, 1), (False, 0)):
+            palette.write_text(json.dumps(stock | {"strict": strict}), encoding="utf-8")
+            out = self.build("texture", "--validate", code=code)
+            self.assertEqual("ramp hide has 9 steps" in out, strict, out)
+            self.assertIn(f"texture validate: {code} error(s)", out)
+
 
 if __name__ == "__main__":
     unittest.main()

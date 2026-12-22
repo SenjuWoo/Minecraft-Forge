@@ -110,7 +110,19 @@ STUBS = {
     }
     final GeoBone parent; final float px, py, pz; final Snapshot rest = new Snapshot();
     float rx, ry, rz, x, y, z, sx = 1, sy = 1, sz = 1;
-    public GeoBone(GeoBone parent, float px, float py, float pz) { this.parent = parent; this.px = px; this.py = py; this.pz = pz; }
+    boolean hidden; String name; final java.util.List<GeoBone> children = new java.util.ArrayList<>();
+    public GeoBone(GeoBone parent, float px, float py, float pz) {
+        this.parent = parent; this.px = px; this.py = py; this.pz = pz;
+        if (parent != null) parent.children.add(this);
+    }
+    public GeoBone named(String name) { this.name = name; return this; }
+    public String getName() { return name; }
+    public java.util.List<GeoBone> getChildBones() { return children; }
+    public boolean isHidden() { return hidden; }
+    public void setHidden(boolean v) { hidden = v; }
+    public void updateRotation(float a, float b, float c) { rx = a; ry = b; rz = c; }
+    public void updatePosition(float a, float b, float c) { x = a; y = b; z = c; }
+    public void updateScale(float a, float b, float c) { sx = a; sy = b; sz = c; }
     public GeoBone getParent() { return parent; }
     public Snapshot getInitialSnapshot() { return rest; }
     public float getPivotX() { return px; } public float getPivotY() { return py; } public float getPivotZ() { return pz; }
@@ -224,26 +236,45 @@ def jdk() -> Path | None:
 JDK = jdk()
 
 
+def compile_templates(case: Temp, stubs: dict[str, str], templates: dict[str, str]) -> Path:
+    """Compile stand-ins (path -> body without its package line) with shipped templates (path -> file under templates/).
+
+    The mob is `probe:sentinel` in package `probe`; the spring solver reads the test's clock."""
+    source, classes = case.root / "src", case.root / "classes"
+    for name, body in stubs.items():
+        path = source / (name + ".java")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"package {name.rsplit('/', 1)[0].replace('/', '.')};\n" + body, encoding="utf-8")
+    for name, template in templates.items():
+        text = (ROOT / "templates" / template).read_text(encoding="utf-8")
+        for key, value in (("@PACKAGE@", "probe"), ("@NAME@", "sentinel"), ("@PASCAL@", "Sentinel"), ("@MODID@", "probe")):
+            text = text.replace(key, value)
+        if name.endswith("SpringBones"):
+            text, clocks = re.subn(r"System\.nanoTime\(\)", "Clock.nanos", text)
+            case.assertEqual(clocks, 1)
+        path = source / (name + ".java")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    built = subprocess.run([str(JDK / "bin/javac"), "-encoding", "UTF-8", "-d", str(classes), *map(str, source.rglob("*.java"))],
+                           capture_output=True, text=True)
+    case.assertEqual(built.returncode, 0, built.stderr[-3000:])
+    return classes
+
+
+def run_java(case: Temp, classes: Path, main: str, *flags: str) -> str:
+    ran = subprocess.run([str(JDK / "bin/java"), "-Xshare:auto", *flags, "-cp", str(classes), main], capture_output=True, text=True,
+                         cwd=case.root)
+    case.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+    return ran.stdout
+
+
+SOLVER = {f"probe/kit/{name}": f"kit/common/{name}.java" for name in ("SpringBones", "BoneMath")}
+
+
 @unittest.skipUnless(JDK, "no JDK 16 or newer to compile the kit's solver with")
 class SpringPhysics(Temp):
     def test_the_shipped_solver_moves_as_the_guide_says(self):
-        source, classes = self.root / "src", self.root / "classes"
-        for name, body in STUBS.items():
-            path = source / (name + ".java")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f"package {name.rsplit('/', 1)[0].replace('/', '.')};\n" + body, encoding="utf-8")
-        for name in ("SpringBones", "BoneMath"):
-            text = (ROOT / f"templates/kit/common/{name}.java").read_text(encoding="utf-8").replace("@PACKAGE@", "probe")
-            if name == "SpringBones":
-                text, clocks = re.subn(r"System\.nanoTime\(\)", "Clock.nanos", text)
-                self.assertEqual(clocks, 1)
-            (source / f"probe/kit/{name}.java").write_text(text, encoding="utf-8")
-        built = subprocess.run([str(JDK / "bin/javac"), "-encoding", "UTF-8", "-d", str(classes), *map(str, source.rglob("*.java"))],
-                               capture_output=True, text=True)
-        self.assertEqual(built.returncode, 0, built.stderr[-3000:])
-        ran = subprocess.run([str(JDK / "bin/java"), "-Xshare:auto", "-cp", str(classes), "probe.kit.Probe"], capture_output=True, text=True)
-        self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
-        facts = json.loads(ran.stdout)
+        facts = json.loads(run_java(self, compile_templates(self, STUBS, SOLVER), "probe.kit.Probe"))
 
         slow, usual, fast = (facts[f"glide{fps}"][0] for fps in (60, 144, 1000))
         self.assertGreater(slow, 2.0, "the tail does not swing at all")
