@@ -16,7 +16,7 @@ Use the build your target pack ships (`inventory --instance PATH`). `libs --add 
 
 4.9.4 (2026-11 reference pack): `GeoRenderer`, `GeoEntityRenderer`, `GeoObjectRenderer` and `AutoGlowingGeoLayer` keep every method signature of 4.9.3, and `GeoGlowingTextureMeta` and `BakedModelFactory$Builtin` are byte-identical (compared with `javap -c -p`), so the glow, UV and kit rows below hold and a mod built on 4.9.3 loads on 4.9.4. Pin the version the target pack ships for a new mod.
 
-### GeoBone
+## GeckoLib: GeoBone
 
 | Need | Signature |
 |---|---|
@@ -43,7 +43,7 @@ world  = entity position + Ry(180 - bodyYaw) * (p / 16 * renderScale)      (+ 0.
 - **The tracked world matrix's origin is the pivot.** `renderRecursively` captures the world matrix after `translateToPivotPoint` and before `translateAwayFromPivotPoint`, so `getWorldSpaceMatrix().transformPosition(0, 0, 0)` is the bone pivot in world space; transforming the pivot's own model coordinates counts it twice (a hand-off trace read 4 px off while the drawing was right).
 - An overlay pass that calls `reRender` with tracked bones overwrites their tracked matrices with the overlay's pose stack; the kit's `CubePasses` turns tracking off for the pass and restores it.
 
-### Faces and UV (per-face UV, `"uv": {"north": {"uv": [u, v], "uv_size": [w, h]}}`)
+## GeckoLib: Faces and UV (per-face UV, `"uv": {"north": {"uv": [u, v], "uv_size": [w, h]}}`)
 
 From `BakedModelFactory$VertexSet` and `GeoQuad.build` (bytecode), confirmed with a UV test texture in a client. Direction in which u and v grow, in Blockbench space, seen from outside:
 
@@ -58,7 +58,7 @@ From `BakedModelFactory$VertexSet` and `GeoQuad.build` (bytecode), confirmed wit
 
 On the four side faces that reads left to right, top to bottom. No east/west swap, no U flip. A face without a UV entry builds no quad (`buildQuad` returns null, `renderCube` skips it): omit buried faces.
 
-### Model, renderer, layers
+## GeckoLib: Model, renderer, layers
 
 - `GeoModel<T>`: `getModelResource(T)`, `getTextureResource(T)`, `getAnimationResource(T)`, overridable `getRenderType(T, ResourceLocation)`, `setCustomAnimations(T, long instanceId, AnimationState<T>)`, `getAnimationProcessor().getBone(String)` (null when absent), `getBakedModel(ResourceLocation)`.
 - `GeoEntityRenderer<T extends Entity & GeoAnimatable>(EntityRendererProvider.Context, GeoModel<T>)`: `withScale(float)`, `addRenderLayer(GeoRenderLayer<T>)`, `getRenderType(T, ResourceLocation, MultiBufferSource, float)`, `getPackedOverlay(T, float u, float partialTick)`, `getDeathMaxRotation(T)` (protected), `preRender(...)`, `scaleModelForRender(...)`.
@@ -69,20 +69,18 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 - Babies are not scaled for you (`isBaby()` only affects limb swing).
 - `GeoObjectRenderer.preRender` runs `scaleModelForRender` and translates by (0.5, 0.51, 0.5) on every call, also on the `reRender` a glow or overlay layer makes (4.9.3 and 4.9.4): the layer draws half a block away. Override `preRender` and call super only when `!isReRender`. Thin membranes and blades seen from both sides: return `RenderType.entityCutoutNoCull(texture)` from `getRenderType`.
 
-### Animation
+## GeckoLib: Animation
 
 - `AnimationController<T>(T, String name, int transitionTicks, AnimationStateHandler<T>)`; chainable `.triggerableAnim(String, RawAnimation)`, `.setCustomInstructionKeyframeHandler(...)`, `.setSoundKeyframeHandler(...)`, `.setParticleKeyframeHandler(...)`, `.setAnimationSpeedHandler(Function<T, Double>)`, `.setAnimationSpeed(double)`; `stop()`, `forceAnimationReset()`, `hasAnimationFinished()`, `isPlayingTriggeredAnimation()`.
 - `RawAnimation.begin().thenPlay(name) / thenLoop / thenPlayAndHold / thenPlayXTimes(name, n) / thenWait(ticks)`.
-- `AnimationState<T>`: `setAndContinue(RawAnimation)`, `isMoving()`, `getPartialTick()`, `getAnimationTick()`, `getController()`, `getData(DataTicket<D>)`, `getAnimatable()`.
+- `AnimationState<T>`: `setAndContinue(RawAnimation)`, `isMoving()` (true only when the mean of |x| and |z| motion per tick is 0.015 or more, so a slow stalker counts as standing; the kit reads `walkAnimation.speed()` instead), `getPartialTick()`, `getAnimationTick()`, `getController()`, `getData(DataTicket<D>)`, `getAnimatable()`.
 - `GeoEntity.triggerAnim(String controller, String anim)` and `stopTriggeredAnim(...)`: a server call syncs to clients. `GeckoLibUtil.createInstanceCache(GeoAnimatable)`.
 - `DataTickets.ENTITY_MODEL_DATA` -> `EntityModelData` record: `netHeadYaw()`, `headPitch()` in degrees, already signed for GeckoLib: add them to the rest rotation.
 - Clip `"timeline": {"0.275": "step_l#0;"}` (seconds) entries are custom instruction keyframes; the handler gets `CustomInstructionKeyframeEvent<T>` -> `getKeyframeData().getInstructions()`. They fire on the client only: time server effects with tick constants.
 - One-shot clips hold their last frame after they finish until another clip plays on that controller.
 - Items: `GeoItem` (`SingletonGeoAnimatable`), `GeoItem.registerSyncedAnimatable(this)`, renderer through `createGeoRenderer(Consumer<GeoRenderProvider>)` and `GeoItemRenderer<T>`.
 
-## NeoForge 21.1.265 / Minecraft 1.21.1
-
-### Entities and combat
+## NeoForge: Entities and combat
 
 | Topic | Fact |
 |---|---|
@@ -116,7 +114,7 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 | Tracking rate | `EntityType.Builder.updateInterval(1)` sends positions every tick (default 3): smoother for one-of-a-kind mobs whose client physics reads motion |
 | Dimensions | `Entity.changeDimension(DimensionTransition)`; `teleportTo(x, y, z)` |
 
-### Items, data, networking
+## NeoForge: Items, data, networking
 
 | Topic | Fact |
 |---|---|
@@ -141,7 +139,7 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 | Block break as a player | `CommonHooks.fireBlockBreak(Level, GameType, ServerPlayer, BlockPos, BlockState)` posts `BlockEvent.BreakEvent`; `ServerPlayerGameMode.destroyBlock(BlockPos)` is the full vanilla path |
 | Light without a block | place `Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, n)` only into air, remember the position, remove it on every exit path |
 
-### Client
+## NeoForge: Client
 
 | Topic | Fact |
 |---|---|
@@ -158,7 +156,7 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 | First launch | a new game directory opens `AccessibilityOnboardingScreen` before `TitleScreen`; set `options.onboardAccessibility = false` |
 | Subscribers | `@EventBusSubscriber(modid = ..., value = Dist.CLIENT)` routes mod-bus and game-bus events by type on 21.1.265; the `bus` parameter is deprecated for removal |
 
-### Worldgen and tests
+## NeoForge: Worldgen and tests
 
 | Topic | Fact |
 |---|---|

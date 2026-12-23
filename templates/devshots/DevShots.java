@@ -333,19 +333,34 @@ public final class DevShots {
     }
 
     /**
-     * {@link #place} with the distance and aim height taken from the subject's hitbox: factor 1 makes its larger
-     * side fill about 62 % of the picture height at the client's field of view (the old fixed 1.8 x size + 1 framed a
-     * two-block mob at about a quarter of the height). Smaller factors move closer.
+     * {@link #place} with the distance and aim height taken from the subject's model at rest (the kit entity's getModelBox(),
+     * else the culling box, which is the hitbox unless the entity widens it): factor 1 fits it into about 62 % of the picture, height or width, at
+     * the client's field of view. Smaller factors move closer.
      */
     static void frame(Minecraft mc, float yawDeg, float pitchDeg, double factor) {
         Entity s = needSubject(mc);
-        place(mc, yawDeg, pitchDeg, framingDistance(mc, s) * factor, s.getBbHeight() / 2);
+        net.minecraft.world.phys.AABB box = modelBox(s);
+        double aspect = Math.max(1.0, mc.getWindow().getWidth() / (double) Math.max(1, mc.getWindow().getHeight()));
+        double distance = distanceFor(mc, Math.max(box.getYsize(), box.getXsize() / aspect), s.getBbWidth());
+        place(mc, yawDeg, pitchDeg, distance * factor, (box.minY + box.maxY) / 2 - s.getY());
+    }
+
+    /** The kit entity's getModelBox() (the model at rest), else the culling box: most mods widen that one to the model. */
+    private static net.minecraft.world.phys.AABB modelBox(Entity s) {
+        try {
+            return (net.minecraft.world.phys.AABB) s.getClass().getMethod("getModelBox").invoke(s);
+        } catch (ReflectiveOperationException | ClassCastException none) {
+            return s.getBoundingBoxForCulling();
+        }
     }
 
     static double framingDistance(Minecraft mc, Entity s) {
-        double size = Math.max(s.getBbHeight(), s.getBbWidth());
+        return distanceFor(mc, Math.max(s.getBbHeight(), s.getBbWidth()), s.getBbWidth());
+    }
+
+    private static double distanceFor(Minecraft mc, double size, double depth) {
         double halfFov = Math.toRadians(mc.options.fov().get() / 2.0);
-        return Math.max(1.5, size * 0.5 / (Math.tan(halfFov) * 0.62) + s.getBbWidth() / 2);
+        return Math.max(1.5, size * 0.5 / (Math.tan(halfFov) * 0.62) + depth / 2);
     }
 
     private static Entity cameraStand(Minecraft mc) {

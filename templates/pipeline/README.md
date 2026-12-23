@@ -5,8 +5,9 @@ Rerunnable generators for the model, textures, animations, sounds wiring and gen
 and rerun. Nothing in this folder ships in the mod JAR.
 
 `mob/` starts as a blockout skeleton (a body and a head, placeholder clips, every convention in the docstrings), not a
-design: build the mob from the brief and the owner's references. `minecraft-forge pipeline ... --example` writes a
-complete worked creature instead, for reading how the API is used.
+design: build the mob from the brief and the owner's references. `minecraft-forge pipeline ... --example [mossback|wisp]`
+writes a complete worked creature instead, for reading how the API is used: mossback has smooth surfaces, horns, fur and moss
+cards and a painted texture; wisp is a voxel sculpt with hard-banded colours.
 
 ```
 python -I asset-pipeline/build_assets.py check
@@ -26,7 +27,7 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | You edit | Command | Writes |
 |---|---|---|
 | `mob/rig.py` bones, procedural bones, swap groups, springs | `rig` | `gen/<Mob>Rig.java`, `build/rig_manifest.json` |
-| `mob/model.py` implicit shapes and boxes per bone | `model` | `geo/entity/<mob>.geo.json`, `build/<mob>_faces.json` |
+| `mob/model.py` parts per bone: `lib/boxes.py` surfaces, horns, boxes and cards, `lib/sdf.py` voxel shapes | `model` | `geo/entity/<mob>.geo.json`, `build/<mob>_faces.json` |
 | `mob/paint.py` one function per material, `palette.json` | `texture` | `textures/entity/<mob>.png`, `_glowmask.png`, `_uvtest.png`, `media/<mob>.bbmodel` |
 | `media/<mob>.bbmodel` edited and saved in Blockbench | `bbimport [FILE]` (`bbimport drop` undoes it) | `mob/edited/<mob>.bbmodel`: from then on `model` and `texture` build from it instead of `mob/model.py` and `mob/paint.py` |
 | `mob/clips.py` one function per clip | `anim` (`anim sheet` for contact sheets) | `animations/entity/<mob>.animation.json`, `gen/<Mob>Clips.java` |
@@ -47,7 +48,7 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `../docs/VALIDATION.md` | `release` | `../mod/<jar>`, `../mod/MANIFEST.json` from the verified receipt |
 | `../PLAN.md` | `plan status ID STATE "evidence"`, `plan reprove [check]` | the plan's Status and Evidence cells |
 
-`lib/` is the machinery (voxeliser, painter, renderer, animation toolkit, IK, pixel-art helpers, NBT writer); `mob/` is this mob.
+`lib/` is the machinery (model parts, voxeliser, painter and brushes, renderer, animation toolkit, IK, pixel-art helpers, NBT writer); `mob/` is this mob.
 A second mob shares this `lib/`: `minecraft-forge pipeline PROJECT --mob NAME --add` puts it in `mobs/NAME/`
 (`--dir DIR` picks another pipeline folder instead of `asset-pipeline` beside the project). `--layout mobs` gives the
 first mob the same kind of folder (`mobs/<first>/`, `build/<first>/`, `media/<first>/`); on an existing pipeline it
@@ -65,6 +66,24 @@ moves the first mob there.
 5. Springs: trace, `springs`, `rig`, rebuild, repeat until `springs --validate` passes.
 6. Sounds: `sfx`, `audio export`, then `sounds --validate` (runs the toolkit's `audio-check`); replace takes later.
 7. After a palette or material change run `stale`; one round per change is `all --validate` plus one client run and `shots`.
+
+## Modelling methods
+
+`lib/boxes.py` returns lists of parts to add up in `mob/model.py`; the table at its top says which part wants which function.
+
+| Function | Makes |
+|---|---|
+| `loft` | a smooth surface of trimmed plates around a line of rings: torso, limb, neck, skull |
+| `horn` | a curved, tapering spike with mitred joints |
+| `box`, `limb`, `chain` | turned boxes: single, joint to joint, one per bone of a chain |
+| `shell` | a grown copy of a box or a loft: armour, cuffs, clothing, a coat |
+| `card`, `fringe`, `tufts`, `panel` | cut-out planes: single, rows along an edge, rooted over a loft, any outline |
+| `blade` | one flat strip bent along a line: a feather, a strand, a ribbon |
+| `mirror`, `curve` | the right side of `_l` parts; a smooth line through points |
+
+`Part(kind="blob", shape=...)` voxelises an implicit shape: every slope comes out in steps, so use it where that look is wanted.
+`lib/brushes.py` paints the surfaces and cuts the cards (`fur`, `hide`, `scales`, `metal`, `bone`, `bark`, `stone`, `cloth`, `membrane`,
+`ragged`, `blades`, `holes`). `minecraft-forge guide modelling` has the reasoning.
 
 ## Oriented parts
 
@@ -84,8 +103,8 @@ pivoting at `a` whose local axis runs toward `b`; author the shape straight from
   frame); `model` refuses it otherwise.
 - Angles that are all multiples of 90 degrees are emitted as plain axis-aligned cubes.
 - `model-check` compares cubes of one rotation frame only. The voxeliser compares faces across frames itself (a
-  rotation about x keeps the east and west faces world-aligned) and `model --validate` fails on such a pair
-  (`frame_clashes` in `build/<mob>_report.json`).
+  rotation about x keeps the east and west faces world-aligned) and grows the smaller cube by hundredths of a pixel; `model
+  --validate` fails on a pair that is still in one plane after that (`frame_clashes` in `build/<mob>_report.json`).
 
 ## Paint helpers
 

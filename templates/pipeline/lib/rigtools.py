@@ -100,8 +100,30 @@ def java(m: dict) -> str:
     rows = [f'            new SpringBones.Follow({f["bone"].upper()}, {f["a"].upper()}, {f["b"].upper()}, {f["weight"]}f)'
             for f in m.get("follows", [])]
     lines.append(",\n".join(rows) + ");")
+    for names, text, reach in (("MODEL", "The model at rest, in blocks around the feet (radius at any yaw); 0 before the first model build.", bounds(clips=False)),
+                               ("REACH", "The same over every clip: the entity's culling box.", bounds())):
+        lines += ["", f"    /** {text} */", f"    public static final float {names}_RADIUS = {reach['radius']}f, "
+                  f"{names}_BOTTOM = {reach['bottom']}f, {names}_TOP = {reach['top']}f;"]
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def bounds(clips: bool = True) -> dict:
+    """The model's reach at rest (model step), and with `clips` over every clip too (anim step)."""
+    out = {"radius": 0.0, "bottom": 0.0, "top": 0.0}
+    for file in (paths.BUILD / "model_bounds.json", paths.BUILD / "clip_bounds.json")[:2 if clips else 1]:
+        if file.is_file():
+            got = json.loads(file.read_text(encoding="utf-8"))
+            out = {k: (min if k == "bottom" else max)(v, got[k]) for k, v in out.items()}
+    return out
+
+
+def write_bounds(reach: dict, source: str = "model") -> None:
+    """Called by the model and anim steps: remember the reach and put it into the generated Rig class."""
+    file = paths.BUILD / f"{source}_bounds.json"
+    if not file.is_file() or json.loads(file.read_text(encoding="utf-8")) != reach:
+        paths.write_json(file, reach)
+        paths.write_text(paths.JAVA_GEN / f"{paths.PASCAL}Rig.java", java(manifest()))
 
 
 def run(args) -> int:

@@ -230,6 +230,48 @@ def dezfight(cubes, eps: float = 0.01, bone_chains: dict | None = None) -> int:
     return len(inflated)
 
 
+def separate_frames(cubes, rounds: int = 12) -> tuple:
+    """Separate coplanar overlapping faces between cubes of different rotation frames, the pairs dezfight() and
+    model-check cannot compare: the smaller cube of each pair grows by STEP. Bones with rest rotations are compared in
+    their unrotated frame, as the placer does. Returns (cubes inflated, {part: clashes left})."""
+    grown = set()
+    for turn in range(rounds + 1):
+        rows = []
+        for i, c in enumerate(cubes):
+            lo = [v - c.inflate for v in c.lo]
+            hi = [v + c.inflate for v in c.hi]
+            for f in c.faces:
+                q, n = _quad(lo, hi, f, c.frame)
+                rows.append((i, q, n))
+        N = np.array([n for _, _, n in rows])
+        D = np.array([float(q[0] @ n) for _, q, n in rows])
+        turned = [k for k, (i, _, _) in enumerate(rows) if cubes[i].frame is not None]
+        pairs = set()
+        for k in turned:
+            near = np.nonzero((N @ N[k] > 1 - SAME_FACING) & (np.abs(D - D[k]) <= PLANE_WINDOW * 2))[0]
+            for m in near:
+                a, b = rows[k][0], rows[m][0]
+                fa, fb = cubes[a].frame, cubes[b].frame
+                if a == b or (fb is not None and fa.key() == fb.key()) or (min(a, b), max(a, b)) in pairs:
+                    continue
+                if _coplanar_overlap(rows[k][1], rows[k][2], rows[m][1], rows[m][2]):
+                    pairs.add((min(a, b), max(a, b)))
+        if not pairs or turn == rounds:
+            break
+        done = set()
+        for a, b in sorted(pairs):
+            size = [math.prod(v + 2 * cubes[i].inflate for v in cubes[i].size()) for i in (a, b)]
+            small = a if size[0] <= size[1] else b
+            if small not in done:                    # one step per round, or a cube in several pairs overshoots
+                cubes[small].inflate = round(cubes[small].inflate + STEP, 4)
+                done.add(small)
+                grown.add(small)
+    left: dict = {}
+    for a, b in pairs:
+        left[cubes[a].blob] = left.get(cubes[a].blob, 0) + 1
+    return len(grown), left
+
+
 def rest_chains(bones: list[dict]) -> dict:
     """bone -> rigid-frame key of its rest pose (model-check's): the (pivot, rotation) of every rotated bone on the
     path from the root; bones with no rotated ancestor share the model frame ()."""
@@ -520,6 +562,9 @@ def box_part(placer: Placer, name, lo, hi, bone, tpp, material="", faces=FACES, 
     clashes, placer.last_framed = placer.count(cand)
     placer.add(cand)
     return _cubes(name, bone, tpp, material, cand, single=True), clashes
+
+
+CORNERS = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
 
 
 def face_dims(face, size):

@@ -152,7 +152,7 @@ class PipelineLook(unittest.TestCase):
         (root / "mod").mkdir()
         cls.project = root / "mod" / "source"
         init_project(cls.project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        cls.pipe = Path(pipeline.add_pipeline(cls.project, "critter", example=True)["pipeline"])
+        cls.pipe = Path(pipeline.add_pipeline(cls.project, "critter", example="wisp")["pipeline"])
         cls.env = dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT), MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"]))
         cls.assets = cls.project / "src/main/resources/assets/probe"
 
@@ -434,7 +434,7 @@ class PipelineLook(unittest.TestCase):
             self.restore_example()
             (self.assets / "textures/entity/critter_probe.png").unlink(missing_ok=True)
 
-    def test_8_validate_fails_on_a_cross_frame_clash_model_check_misses(self):
+    def test_8_a_cross_frame_clash_model_check_misses_is_separated(self):
         self.restore_example()
         try:
             model = self.pipe / "mob/model.py"
@@ -449,10 +449,10 @@ class PipelineLook(unittest.TestCase):
             self.build("rig")
             done = subprocess.run([sys.executable, str(self.pipe / "build_assets.py"), "model", "--validate"], capture_output=True,
                                   text=True, env=self.env, timeout=600)
-            self.assertNotEqual(done.returncode, 0, done.stdout)
-            self.assertIn("z_fighting=0", done.stdout)                              # model-check cannot see this pair
-            self.assertIn("part probe_fin", done.stdout)
-            self.assertIn("another rotation frame", done.stdout)
+            self.assertEqual(done.returncode, 0, done.stdout)
+            rows = {row["blob"]: row for row in json.loads((self.pipe / "build/critter_faces.json").read_text(encoding="utf-8"))["cubes"]
+                    if row["blob"].startswith("probe")}
+            self.assertGreater(rows["probe_fin"].get("inflate", 0), rows["probe_block"].get("inflate", 0))    # the smaller one grew
         finally:
             self.restore_example()
 

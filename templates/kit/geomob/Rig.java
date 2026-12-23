@@ -19,4 +19,9 @@ public final class @PASCAL@Rig {
 
     /** Bones that carry a share of sprung bones' motion; written after the springs. */
     public static final List<SpringBones.Follow> FOLLOWS = List.of();
+
+    /** The model's reach at rest, in blocks around the feet; 0 until the pipeline measures the model. */
+    public static final float MODEL_RADIUS = 0f, MODEL_BOTTOM = 0f, MODEL_TOP = 0f;
+    /** The same over every clip: the entity's culling box. */
+    public static final float REACH_RADIUS = 0f, REACH_BOTTOM = 0f, REACH_TOP = 0f;
 }

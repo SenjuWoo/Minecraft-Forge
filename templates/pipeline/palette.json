@@ -1,5 +1,5 @@
 {
- "strict": true,
+ "strict": false,
  "ramps": {
   "base": ["#4A4A50", "#6E6E76", "#96969E", "#C2C2C8"]
  }

@@ -4,16 +4,17 @@ Write the checklist from the brief before modelling: one row per feature the own
 words, each mapped to the view that shows it. A feature without a row gets forgotten; a row without a current
 view is a claim nobody can check. Add close-ups (large scale, a centre point) for small features.
 
-yaw 0 shows the front, 180 the back, 90 the model's left side; pitch tilts the camera down; scale is screen
-pixels per model pixel; center is (x, y) in model pixels on screen; hide/show name bones (swap variants).
+yaw 0 shows the front, 180 the back, 90 the model's left side; pitch tilts the camera down; hide/show name bones (swap
+variants). A view fits the whole model by itself. A close-up gives scale (screen pixels per model pixel) and center,
+(x, y) in model pixels on screen: {"name": "face", "yaw": 28, "scale": 24.0, "center": (6, 30)}; size is the picture.
 """
 
 VIEWS = [
-    {"name": "front", "yaw": 0, "pitch": 6, "scale": 12.0, "center": (0, 10)},
-    {"name": "front34", "yaw": 35, "pitch": 10, "scale": 12.0, "center": (0, 10)},
-    {"name": "side", "yaw": 90, "pitch": 6, "scale": 12.0, "center": (0, 10)},
-    {"name": "back", "yaw": 180, "pitch": 6, "scale": 12.0, "center": (0, 10)},
-    {"name": "night", "yaw": 35, "pitch": 10, "scale": 12.0, "center": (0, 10), "light": 0.25},
+    {"name": "front", "yaw": 0, "pitch": 6},
+    {"name": "front34", "yaw": 35, "pitch": 10},
+    {"name": "side", "yaw": 90, "pitch": 6},
+    {"name": "back", "yaw": 180, "pitch": 6},
+    {"name": "night", "yaw": 35, "pitch": 10, "light": 0.25},
 ]
 
 # id: (what to look for, in the owner's words, [views that show it]). One row per feature of the brief.

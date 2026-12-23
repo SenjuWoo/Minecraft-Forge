@@ -361,7 +361,7 @@ class Pipeline(Temp):
         (self.root / "mod").mkdir()
         project = self.root / "mod" / "source"
         init_project(project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        return project, pipeline.add_pipeline(project, "cave_stalker", example=True)
+        return project, pipeline.add_pipeline(project, "cave_stalker", example="wisp")
 
     def test_scaffold_layout_ownership_and_refresh(self):
         project, result = self.scaffold()
@@ -442,7 +442,7 @@ class Guides(Temp):
     def test_bundled_guides_exist_and_new_topics_route(self):
         for name, file in cli.GUIDES.items():
             self.assertTrue((ROOT / "docs" / file).is_file(), name)
-        code, out, _ = self.invoke(["guide", "api"])
+        code, out, _ = self.invoke(["guide", "api", "--full"])
         self.assertEqual(code, 0)
         self.assertIn("GeckoLibCache", out)
         routed = plan.plan("a detailed animated companion mob with a custom model")

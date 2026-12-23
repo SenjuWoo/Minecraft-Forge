@@ -8,3 +8,7 @@ when a list here drifts from its owner.
 STYLES = ("auto", "stone", "wood", "gem", "metal", "organic", "arcane")
 CONTENT_KINDS = ("block", "item", "food", "sword", "pickaxe", "axe", "shovel", "hoe", "toolset", "armor", "mob", "furniture")
 PALETTES = ("stone", "wood", "gem", "metal", "organic", "arcane", "ruby", "gold", "bone", "flesh", "leather")
+
+# Worked creatures `pipeline --example NAME` writes (templates/pipeline/examples/NAME).
+EXAMPLES = ("mossback", "wisp")
+DEFAULT_EXAMPLE = "mossback"

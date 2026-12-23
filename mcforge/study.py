@@ -1,8 +1,8 @@
 """Measure what a finished mod JAR ships: models, clips, textures, sounds and the code features behind its mobs.
 
 Read-only and bounded like inventory: archive members are parsed in memory, nothing is extracted or executed.
-The numbers are a budget to aim a new mob at (how many cubes, clips and sounds a reference boss really has),
-not a quality verdict: a count says nothing about how good a model looks."""
+The numbers describe how a mod is built. They are not a target, a budget or a quality verdict: a count says nothing about
+how good a model looks, and a popular mod is not automatically a good one."""
 
 from __future__ import annotations
 

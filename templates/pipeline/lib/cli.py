@@ -42,9 +42,10 @@ COMMANDS = {
     "posecheck": "lib.posecheck",
     "covercheck": "lib.covercheck",
     "jointcheck": "lib.jointcheck",
+    "helpers": "lib.helpers",
 }
 ALL_ORDER = ["rig", "model", "texture", "cubes", "anim", "posecheck", "jointcheck", "covercheck", "sheets", "sprites", "sounds"]
-PROJECT_WIDE = {"plan", "release", "shots"}
+PROJECT_WIDE = {"plan", "release", "shots", "helpers"}
 
 
 def _split_mobs(argv: list[str]) -> tuple[list[str], list[str] | None]:

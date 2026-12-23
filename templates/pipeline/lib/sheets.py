@@ -8,8 +8,10 @@ seconds. The client run stays the proof.
 """
 from __future__ import annotations
 
+import json
+
 from . import animtools, modeltools, paths
-from .render import Model, render, sheet
+from .render import Model, frame, render, sheet
 
 OUT = paths.MEDIA / "look"
 
@@ -54,13 +56,25 @@ def run(args) -> int:
     images, labels = [], []
     for v in L.VIEWS:
         hidden = (base_hidden | set(v.get("hide", ()))) - set(v.get("show", ()))
-        img = render(m, v.get("yaw", 0), v.get("pitch", 8), v.get("scale", 8.0), size=v.get("size", (300, 380)),
-                     hidden=hidden, light=v.get("light", 1.0), center=v.get("center"))
+        size = v.get("size", (400, 440))
+        scale, center = v.get("scale"), v.get("center")
+        if scale is None:                                    # no scale: the whole model fills the view, whatever its size
+            scale, fitted = frame(m, v.get("yaw", 0), v.get("pitch", 8), size, hidden=hidden, margin=0.06)
+            center = center or fitted
+        img = render(m, v.get("yaw", 0), v.get("pitch", 8), scale, size=size,
+                     hidden=hidden, light=v.get("light", 1.0), center=center)
         from PIL import Image
         Image.fromarray(img).save(OUT / f"{v['name']}.png")
         images.append(img)
         labels.append(v["name"])
     sheet(images, labels, cols=min(4, len(images))).save(OUT / "sheet.png")
+    known = paths.BUILD / "look_views.json"                  # pictures of views that no longer exist would pass for current ones
+    for name in json.loads(known.read_text(encoding="utf-8")) if known.is_file() else []:
+        if name not in labels:
+            (OUT / f"{name}.png").unlink(missing_ok=True)
+    paths.write_json(known, labels)
+    if any((paths.MEDIA / "anim").glob("*_contact.png")):    # clip sheets, once made, stay as current as the look sheet
+        animtools.contact_sheets()
     by_view = dict(zip(labels, images))
     compared = 0
     for ref in references():

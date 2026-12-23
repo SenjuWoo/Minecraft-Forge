@@ -62,38 +62,64 @@ def default_uv(face: str, start, end) -> list[float]:
 
 # ---- mob rigs -------------------------------------------------------------
 
-def _part(name, pivot, cubes, role=None, face=False):
-    return {"name": name, "pivot": pivot, "cubes": [{"origin": origin, "size": size} for origin, size in cubes], "role": role, "face": face}
+def _part(name, pivot, cubes, role=None, face=False, turn=(0, 0, 0), children=()):
+    """turn: rest rotation in degrees, Java model space (y down): +x tips the front down and swings a hanging part back.
+    A part with a role is posed by the animation every frame, so its rest rotation goes on a child."""
+    return {"name": name, "pivot": pivot, "cubes": [{"origin": origin, "size": size} for origin, size in cubes], "role": role, "face": face,
+            "turn": turn, "children": list(children)}
+
+
+def _limb(name, pivot, upper, lower_name, knee, lower, role, bend=0):
+    """An animated upper limb with a lower one hanging from its knee or elbow."""
+    return _part(name, pivot, [upper], role, children=[_part(lower_name, knee, [lower], turn=(bend, 0, 0))])
 
 
 RIGS = {
-    "quadruped": {"hitbox": (0.9, 1.0), "shadow": 0.6, "parts": [
-        _part("head", (0, 10, -6), [((-4, -4, -8), (8, 8, 8)), ((-2, 0, -9), (4, 3, 1))], "head", True),
-        _part("body", (0, 12, 2), [((-5, -4, -8), (10, 8, 16))]),
-        _part("leg_front_right", (-3, 16, -5), [((-2, 0, -2), (4, 8, 4))], "leg_a"),
-        _part("leg_front_left", (3, 16, -5), [((-2, 0, -2), (4, 8, 4))], "leg_b"),
-        _part("leg_back_right", (-3, 16, 7), [((-2, 0, -2), (4, 8, 4))], "leg_b"),
-        _part("leg_back_left", (3, 16, 7), [((-2, 0, -2), (4, 8, 4))], "leg_a")]},
+    "quadruped": {"hitbox": (0.9, 1.1), "shadow": 0.6, "parts": [
+        _part("head", (0, 9, -9), [((-3, -4, -5), (6, 6, 6))], "head", True, children=[
+            _part("snout", (0, 0, -4), [((-2, -1, -5), (4, 3, 5))], turn=(12, 0, 0)),
+            _part("ear_right", (-2.5, -3.5, -1), [((-2, -4, 0), (3, 4, 1))], turn=(0, 18, -28)),
+            _part("ear_left", (2.5, -3.5, -1), [((-1, -4, 0), (3, 4, 1))], turn=(0, -18, 28))]),
+        _part("body", (0, 12, -3), [((-4.5, -5, -5), (9, 9, 9))], children=[
+            _part("neck", (0, -2, -4), [((-2.5, -3, -4), (5, 7, 6))], turn=(-24, 0, 0)),
+            _part("hips", (0, -0.5, 3), [((-4, -4, 0), (8, 8, 9))], turn=(-5, 0, 0), children=[
+                _part("tail", (0, -3, 8), [((-1, 0, -1), (2, 7, 2))], turn=(32, 0, 0), children=[
+                    _part("tail_tip", (0, 6.5, 0), [((-1.5, 0, -1.5), (3, 4, 3))], turn=(-14, 0, 0))])])]),
+        _limb("leg_front_right", (-3, 14, -5), ((-2, -2, -2), (4, 7, 4)), "shin_front_right", (0, 5, 0), ((-1.5, 0, -1.5), (3, 5, 3)), "leg_a"),
+        _limb("leg_front_left", (3, 14, -5), ((-2, -2, -2), (4, 7, 4)), "shin_front_left", (0, 5, 0), ((-1.5, 0, -1.5), (3, 5, 3)), "leg_b"),
+        _limb("leg_back_right", (-3, 14, 6), ((-2, -2, -2), (4, 7, 5)), "shin_back_right", (0, 5, 1), ((-1.5, 0, -1), (3, 5, 3)), "leg_b"),
+        _limb("leg_back_left", (3, 14, 6), ((-2, -2, -2), (4, 7, 5)), "shin_back_left", (0, 5, 1), ((-1.5, 0, -1), (3, 5, 3)), "leg_a")]},
     "biped": {"hitbox": (0.6, 1.95), "shadow": 0.5, "parts": [
-        _part("head", (0, 0, 0), [((-4, -8, -4), (8, 8, 8))], "head", True),
-        _part("body", (0, 0, 0), [((-4, 0, -2), (8, 12, 4))]),
-        _part("right_arm", (-5, 2, 0), [((-3, -2, -2), (4, 12, 4))], "leg_b"),
-        _part("left_arm", (5, 2, 0), [((-1, -2, -2), (4, 12, 4))], "leg_a"),
-        _part("right_leg", (-2, 12, 0), [((-2, 0, -2), (4, 12, 4))], "leg_a"),
-        _part("left_leg", (2, 12, 0), [((-2, 0, -2), (4, 12, 4))], "leg_b")]},
+        _part("head", (0, 0, 0), [((-4, -8, -4), (8, 8, 8))], "head", True, children=[
+            _part("brow", (0, -6.5, -4), [((-4.5, -1.5, -0.8), (9, 2, 2))], turn=(10, 0, 0)),
+            _part("jaw", (0, -1, -2), [((-3, -1, -3), (6, 2, 5))], turn=(10, 0, 0))]),
+        _part("body", (0, 0, 0), [((-3.5, 5, -2), (7, 7, 4))], children=[
+            _part("chest", (0, 6, 0), [((-4.5, -6.5, -2.5), (9, 7, 5))], turn=(6, 0, 0))]),
+        _part("right_arm", (-5.5, 2, 0), [((-3, -1.5, -2), (4, 7, 4))], "leg_b", children=[
+            _part("right_shoulder", (-1, -1, 0), [((-3, -2, -2.5), (5, 4, 5))], turn=(0, 0, -14)),
+            _part("right_wrist", (-1, 5, 0), [((-1.5, 0, -2), (3, 6, 4))], turn=(-14, 0, 0))]),
+        _part("left_arm", (5.5, 2, 0), [((-1, -1.5, -2), (4, 7, 4))], "leg_a", children=[
+            _part("left_shoulder", (1, -1, 0), [((-2, -2, -2.5), (5, 4, 5))], turn=(0, 0, 14)),
+            _part("left_wrist", (1, 5, 0), [((-1.5, 0, -2), (3, 6, 4))], turn=(-14, 0, 0))]),
+        _limb("right_leg", (-2, 12, 0), ((-2, 0, -2), (4, 6, 4)), "right_shin", (0, 6, 0), ((-1.5, 0, -1.5), (3, 6, 3)), "leg_a"),
+        _limb("left_leg", (2, 12, 0), ((-2, 0, -2), (4, 6, 4)), "left_shin", (0, 6, 0), ((-1.5, 0, -1.5), (3, 6, 3)), "leg_b")]},
     "blob": {"hitbox": (0.7, 0.8), "shadow": 0.45, "parts": [
-        _part("body", (0, 17, 0), [((-5, -5, -5), (10, 10, 10)), ((-2, -7, -1), (4, 2, 2))], "head", True),
-        _part("foot_right", (-3, 22, 0), [((-2, 0, -2), (4, 2, 4))], "leg_a"),
-        _part("foot_left", (3, 22, 0), [((-2, 0, -2), (4, 2, 4))], "leg_b")]},
+        _part("body", (0, 17, 0), [((-5, -4, -5), (10, 8, 10)), ((-4, -6, -4), (8, 2, 8))], "head", True, children=[
+            _part("horn_right", (-3, -5.5, -1), [((-1, -4, -1), (2, 4, 2))], turn=(-10, 0, -24)),
+            _part("horn_left", (3, -5.5, -1), [((-1, -4, -1), (2, 4, 2))], turn=(-10, 0, 24)),
+            _part("tail", (0, 1, 4), [((-1.5, -1.5, 0), (3, 3, 5))], turn=(22, 0, 0))]),
+        _part("foot_right", (-3, 21, 0), [((-2, 0, -3), (4, 3, 5))], "leg_a"),
+        _part("foot_left", (3, 21, 0), [((-2, 0, -3), (4, 3, 5))], "leg_b")]},
 }
 
 
 def mob_rig(archetype: str) -> dict:
     """Return a rig with packed box-UV offsets and a power-of-two texture size."""
     source = RIGS[archetype]
-    rig = {"archetype": archetype, "hitbox": source["hitbox"], "shadow": source["shadow"], "parts": []}
     x = y = shelf = 0
-    for part in source["parts"]:
+
+    def packed(part):
+        nonlocal x, y, shelf
         cubes = []
         for cube in part["cubes"]:
             width, height, depth = cube["size"]
@@ -103,10 +129,11 @@ def mob_rig(archetype: str) -> dict:
             cubes.append({"origin": cube["origin"], "size": cube["size"], "uv": (x, y)})
             x += footprint[0]
             shelf = max(shelf, footprint[1])
-        rig["parts"].append({"name": part["name"], "pivot": part["pivot"], "rotation": (0, 0, 0), "cubes": cubes,
-                             "role": part["role"], "face": part["face"], "children": []})
+        return {"name": part["name"], "pivot": part["pivot"], "rotation": tuple(math.radians(v) for v in part["turn"]), "cubes": cubes,
+                "role": part["role"], "face": part["face"], "children": [packed(child) for child in part["children"]]}
+    rig = {"archetype": archetype, "hitbox": source["hitbox"], "shadow": source["shadow"], "parts": [packed(part) for part in source["parts"]]}
     used = y + shelf
-    rig["texture"] = (64, 32 if used <= 32 else 64 if used <= 64 else 128)
+    rig["texture"] = (64, next(size for size in (32, 64, 128, 256) if used <= size))
     return rig
 
 
@@ -139,9 +166,11 @@ def rig_bbmodel(asset_id: str, rig: dict, png: bytes) -> dict:
     Blockbench mirrors X and measures Y up from the ground, the inverse of its
     own Java export: origin = (-pivot.x, 24 - pivot.y, pivot.z).
     """
-    elements, outliner = [], []
-    for part in rig["parts"]:
-        origin = [-part["pivot"][0], 24 - part["pivot"][1], part["pivot"][2]]
+    elements = []
+
+    def group(part, parent):
+        px, py, pz = part["pivot"]
+        origin = [parent[0] - px, parent[1] - py, parent[2] + pz]
         children = []
         for index, cube in enumerate(part["cubes"]):
             x, y, z = cube["origin"]
@@ -152,8 +181,11 @@ def rig_bbmodel(asset_id: str, rig: dict, png: bytes) -> dict:
                        "origin": origin, "rotation": [0, 0, 0], "box_uv": True, "uv_offset": list(cube["uv"]), "autouv": 0, "color": 0}
             elements.append(element)
             children.append(element["uuid"])
-        outliner.append({"name": part["name"], "uuid": _uuid(asset_id, part["name"], "group"), "origin": origin,
-                         "rotation": [0, 0, 0], "isOpen": True, "children": children})
+        children += [group(child, origin) for child in part["children"]]
+        rx, ry, rz = (round(math.degrees(v), 4) + 0.0 for v in part["rotation"])
+        return {"name": part["name"], "uuid": _uuid(asset_id, part["name"], "group"), "origin": origin,
+                "rotation": [-rx + 0.0, -ry + 0.0, rz], "isOpen": True, "children": children}
+    outliner = [group(part, [0, 24, 0]) for part in rig["parts"]]
     width, height = rig["texture"]
     return {"meta": {"format_version": "4.10", "model_format": "modded_entity", "box_uv": True}, "name": asset_id,
             "modded_entity_version": "1.17", "modded_entity_flip_y": True,

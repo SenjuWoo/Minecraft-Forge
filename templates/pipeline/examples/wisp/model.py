@@ -7,12 +7,10 @@ renderer scale 1. Every part belongs to one bone of mob/rig.py and one material 
 What worked across finished mobs:
 - Block out the whole silhouette first (large cells, flat colours), prove orientation and scale in a client, then
   refine. A wrong proportion found after painting costs the painting.
-- Cell size: 0.8-1.0 px on large forms reads as clean Minecraft steps; 0.5 px only where the detail lives (face,
-  hands, small features). Finer than 0.5 looks noisy under vanilla face lighting and doubles the cube count.
+- Cell size (`cell`) is the size of the steps: 1 px on the large forms here, 0.5 px on the face, hands and small features.
 - Texel density (tpp): 2 per pixel sits beside vanilla and 32x packs; 4 on the face and other detail areas; raw
   boxes for pixel-art plates (eyes, mouths) so they stay crisp.
-- Cube count has no engine limit; frame time decides. Finished mobs of up to about 2,000 cubes held about 1 ms of CPU per
-  instance: measure with the client run's perf probe and set BUDGET or CAP below only when the mob needs one.
+- Cube count has no engine limit; a client run's perf probe tells what a mob costs.
 - Overlapping parts on different bones (thigh into hip, arm into shoulder) hide the joint when it bends: let the
   child's shape start inside the parent's.
 - Parts that swap (expressions, props) are separate blobs on separate bones at the same place; give each a small

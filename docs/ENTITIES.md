@@ -110,7 +110,7 @@ v += (-k * x - c * v + force) * h;  x += v * h;
 - Soft-clamp outputs (`c * tanh(x / c)`) so the clamp is never a hard stop, and record the unclamped ratio in the trace so overshoot stays visible.
 - The trace statistic that repeats between runs is the 90th percentile of per-second maxima over a scripted scene (a NoAI subject moved by the driver); leave a fixed time after hits and landings out of it, they kick the springs on purpose. AI wandering changes peaks by a quarter from run to run.
 - Map displacement to rotation through the mass offset from the hinge (`theta = r x d / |r|^2`), to volume-preserving squash and stretch along it, and for soft masses to a little translation; one mass then drives all three.
-- Chains that must connect two points (hoses, ropes, tethers) are verlet chains on sibling segment bones, not springs: `guide mobs`.
+- Chains that must connect two points (hoses, ropes, tethers) are verlet chains on sibling segment bones, not springs: `guide animation`.
 
 ## Recipes that worked (NeoForge 1.21.1, GeckoLib 4.9.3)
 
@@ -122,13 +122,13 @@ v += (-k * x - c * v + force) * h;  x += v * h;
 
 ## Voxel models from implicit shapes (`voxel`)
 
-For organic parts with many cubes, describe shapes instead of placing boxes: `voxel SPEC.json --project PATH` (or `--out DIR`). Start from `templates/voxel/example.json`.
+For a deliberately voxel-sculpted prop or creature (slopes come out in steps; for smooth forms use `guide modelling`): `voxel SPEC.json --project PATH` (or `--out DIR`). Start from `templates/voxel/example.json`.
 
 - Shapes: `ellipsoid`, `superellipsoid` (exponent > 2 gives squarer, chunkier forms), tapered `capsule` (limbs, tails, horns), `box`, `torus` (rings, collars, rims), `union`, `smooth_union` (k about 0.3-0.8 blends parts softly), `subtract`, `intersect` and `halfspace` (cut lines: hems, openings, quarters of a skirt). Coordinates are Blockbench model pixels, y up, front north (-Z). Each blob belongs to a bone and has a colour; a blob may set its own `cell` and `texels_per_pixel`.
 - Each blob is voxelized on a grid and greedy-merged into a **partition** of boxes. A partition never has two same-facing coplanar faces that overlap, so a blob cannot z-fight with itself. Each blob then tries sub-pixel grid offsets (multiples of 0.03 px) until none of its visible faces lies within 0.012 px of a visible same-facing face of an earlier blob (`model-check` flags 0.01 px). The result includes a `model-check` report; a 941-cube model built this way reported zero visible overlaps without manual nudging.
 - For a full character with materials, painted shading, layers and animation, use `pipeline PROJECT --mob NAME`: the same voxeliser with numpy, a 3D painter and the rest of the asset chain. `voxel SPEC.json` stays the quick route for props, projectiles and simple creatures.
 - Faces covered by the blob's own voxels are left out of the per-face UV map. GeckoLib 4.9.3 builds no quad for a missing face (`BakedModelFactory.buildQuad` returns null when the face has no UV; `GeoRenderer.renderCube` skips it), so hidden faces cost neither draw time nor atlas space: about a quarter of all faces on a large model.
-- Cell size: 0.6-1.0 px reads as clean Minecraft steps; 0.5 px or finer looks noisy under vanilla face lighting and doubles the cube count. `texels_per_pixel` (default 2) sets texture density; `cell` can differ per blob (eyes, claws).
+- Cell size (`cell`) is the size of the steps every slope comes out in. `texels_per_pixel` (default 2) sets texture density; `cell` can differ per blob (eyes, claws).
 - Output: `geo/entity/NAME.geo.json`, `textures/entity/NAME.png` (flat blob colours with light noise, a base to paint over), and `blockbench/NAME.bbmodel` plus `NAME_uvtest.png` (dark-to-bright left to right per face, one hue per direction) for orientation checks.
 - Painting a large atlas: shade every texel from its rest-pose position and the analytic normal of its shape, vectorized per cube face (numpy). A per-texel Python loop is an order of magnitude slower at about 1,000 cubes.
 

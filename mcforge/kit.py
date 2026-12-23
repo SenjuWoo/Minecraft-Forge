@@ -123,11 +123,59 @@ ACTION_HANDLER_LINE = ("                .setCustomInstructionKeyframeHandler(eve
                        "event.getKeyframeData().getInstructions()))\n")
 
 
+# What 1.20.0 changed in the geomob entity, new text -> the text of 1.16.4 to 1.19.0 (tests check the result by hash).
+ENTITY_BEFORE_1_20 = (
+    ("import @PACKAGE@.gen.@PASCAL@Rig;\n", ""),
+    ("import net.minecraft.world.phys.AABB;\n", ""),
+    ("        // Not during a swing: both clips share the controller, and the hit would land with nothing to see.\n", ""),
+    ("if (hurt && attackTick < 0 && !level()", "if (hurt && !level()"),
+    ("        // The legs' own speed, not state.isMoving(): GeckoLib's 0.015 motion threshold leaves a slow walker in its idle clip.\n", ""),
+    ("walkAnimation.speed() > 0.05F ? WALK", "state.isMoving() ? WALK"),
+)
+
+
+def entity_before_1_20(template: str) -> str:
+    for new, old in ENTITY_BEFORE_1_20:
+        template = template.replace(new, old)
+    return template[:template.index("\n    /** The model reaches past the hitbox:")] + "}\n"
+
+
 def _untouched_geomob_entities(geomob: Path, values: dict[str, str]) -> set[str]:
     """The geomob entity exactly as this and earlier kit versions wrote it."""
-    current = _fill((geomob / "Entity.java").read_text(encoding="utf-8"), values)
-    head, action, tail = current.partition('"action", 2, state -> PlayState.STOP)\n' + ACTION_HANDLER_LINE)
-    return {current, head + action.removesuffix(ACTION_HANDLER_LINE) + tail} if action else {current}
+    template = (geomob / "Entity.java").read_text(encoding="utf-8")
+    known = {_fill(template, values)}
+    old = _fill(entity_before_1_20(template), values)
+    head, action, tail = old.partition('"action", 2, state -> PlayState.STOP)\n' + ACTION_HANDLER_LINE)
+    return known | {old, head + action.removesuffix(ACTION_HANDLER_LINE) + tail}
+
+
+def _refresh_rig(project: Path, java: Path, mob: str, values: dict[str, str], created: list[str], notes: list[str]) -> None:
+    """Model.java (1.18.0) reads <Mob>Rig.FOLLOWS, the entities (1.20.0) REACH_RADIUS: beside a class just written, an older
+    placeholder is replaced and older pipeline output gets a note to rerun."""
+    cls = values["PASCAL"]
+    rig = java / "gen" / f"{cls}Rig.java"
+    if not rig.is_file() or not any(file.endswith((f"/{cls}Model.java", f"/{cls}Entity.java")) for file in created):
+        return
+    text = rig.read_text(encoding="utf-8")
+    follows = any(file.endswith(f"/{cls}Model.java") for file in created)        # only the model class reads FOLLOWS
+    missing = [name for name in ("FOLLOWS", "REACH_RADIUS") if name not in text and (follows or name != "FOLLOWS")]
+    if not missing:
+        return
+    placeholder = text.startswith("// Placeholder written by the Minecraft Forge toolkit")
+    springs = java / "kit/SpringBones.java"
+    old_springs = springs.is_file() and "record Follow(" not in springs.read_text(encoding="utf-8")
+    if old_springs and (follows or not placeholder):
+        notes.append("kit/SpringBones.java predates SpringBones.Follow, which a current Rig class names: kit PROJECT springs --force "
+                     "replaces it (an edited one: carry your changes over)")
+    if placeholder:
+        new = _fill((ROOT / "templates/kit/geomob/Rig.java").read_text(encoding="utf-8"), values)
+        if "FOLLOWS" not in missing:                         # the constants alone: the rest may name classes this project lacks
+            new = text.rstrip().removesuffix("}") + "\n" + new[new.index("    /** The model's reach at rest"):]
+        rig.write_text(new, encoding="utf-8", newline="\n")
+        created.append(rig.relative_to(project).as_posix())
+    else:
+        notes.append(f"gen/{rig.name} predates {' and '.join(missing)} (read by the new {cls} classes): refresh the pipeline lib "
+                     f"(pipeline PROJECT --mob {mob} --force) and rerun its build_assets.py all")
 
 
 def _boss_files(project: Path, java: Path, mob: str, values: dict[str, str], force: bool,
@@ -327,17 +375,7 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
         target.write_text(text, encoding="utf-8", newline="\n")
         created.append(str(target.relative_to(project).as_posix()))
     if kit == "geomob":
-        # Model.java (1.18.0) reads <Mob>Rig.FOLLOWS: an older placeholder is replaced, older pipeline output needs a rerun.
-        rig = java / "gen" / f"{values['PASCAL']}Rig.java"
-        model_written = f"{(java / mob / 'client' / (values['PASCAL'] + 'Model.java')).relative_to(project).as_posix()}" in created
-        if model_written and rig.is_file() and "FOLLOWS" not in rig.read_text(encoding="utf-8"):
-            if rig.read_text(encoding="utf-8").startswith("// Placeholder written by the Minecraft Forge toolkit"):
-                rig.write_text(_fill((ROOT / "templates/kit/geomob/Rig.java").read_text(encoding="utf-8"), values),
-                               encoding="utf-8", newline="\n")
-                created.append(rig.relative_to(project).as_posix())
-            else:
-                notes.append(f"gen/{rig.name} predates FOLLOWS (read by the new {values['PASCAL']}Model): refresh the pipeline lib "
-                             f"(pipeline PROJECT --mob {mob} --force) and rerun its build_assets.py rig")
+        _refresh_rig(project, java, mob, values, created, notes)
         assets = project / "src/main/resources/assets" / mod_id
         egg = assets / "models/item" / f"{mob}_spawn_egg.json"
         if not egg.exists():
@@ -400,6 +438,7 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
         lock.setdefault("kits", {})[f"home:{mob}"] = {}
     elif kit == "boss":
         _boss_files(project, java, mob, values, force, created, kept, notes)
+        _refresh_rig(project, java, mob, values, created, notes)
         lock.setdefault("kits", {})[f"boss:{mob}"] = {}
     else:
         lock.setdefault("kits", {})[kit] = {}

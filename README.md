@@ -22,7 +22,7 @@ Point an agent at this folder and tell it to read **[AGENTS.md](AGENTS.md)**. No
 
 - **Seven pinned targets.** Official templates for NeoForge 1.21.1 and 26.3, Fabric 1.20.1, 1.21.1 and 26.3, and Forge 1.20.1 and 26.3, pinned by hash and built and server-loaded in CI. Any other version resolves on demand with `--fetch`.
 - **Content in one command.** `add` writes textures, models, blockstates, loot, lang and (on the four kit targets) the Java for blocks, items, food, tools, armor sets, furniture and mobs.
-- **Character mobs from code.** `pipeline` generates a GeckoLib asset pipeline: rig, voxel model, painted texture with glow, animation clips, springs, look sheets and sound wiring, each step with its own validator.
+- **Character mobs from code.** `pipeline` generates a GeckoLib asset pipeline: rig, model (smooth surfaces, horns, boxes, cut-out fur and cloth, or voxel sculpt: chosen per part), painted texture with glow, animation clips, springs, look sheets and sound wiring, each step with its own validator.
 - **Evidence, not claims.** `verify` builds, runs datagen and game tests, boots a headless server and writes a receipt that keeps compile, package, server load, client load and gameplay apart.
 - **Installed reality first.** `instances`, `inventory` and `links` read launcher instances and installed mods read-only, and `links` predicts `NoSuchMethodError` / `AbstractMethodError` crashes between mods before you launch.
 - **JSON everywhere.** Every metadata command prints JSON with stable exit codes (0 ok, 1 findings, 2 could not run). `capabilities` lists every command and option.
@@ -81,17 +81,19 @@ The same steps on the default NeoForge 1.21.1 target, run for real. NeoForge bef
 `add` also renders what it made, without launching the game (`preview` does the same for any block model, `.bbmodel` or `.geo.json`):
 
 <p align="center">
-  <img src="docs/presentation/preview-cave-boar.png" width="256" height="256" alt="Preview render written by add mob: a blocky pink-brown quadruped cave boar with a procedural speckled texture, four legs and a snout, lit from the upper left">
+  <img src="docs/presentation/preview-cave-boar.png" width="256" height="256" alt="Preview render written by add mob: a cave boar with a tilted snout, turned-out ears, jointed legs and a hanging tail, in a mottled grey hide">
   <img src="docs/presentation/preview-oak-chair.png" width="256" height="256" alt="Preview render written by add furniture: a wooden oak chair with a slatted back, a seat and four legs, in procedural plank texture">
 </p>
 
-`pipeline` goes further for a character mob. It writes a blockout skeleton to build the design from (`--example` writes a complete worked creature instead); the generated pipeline builds the mob from code and checks each step. Here it builds the worked example:
+`pipeline` goes further for a character mob. It writes a blockout skeleton to build the design from (`--example` writes a complete worked creature instead: `mossback`, smooth surfaces with fur and moss cards, or `wisp`, a voxel sculpt); the generated pipeline builds the mob from code and checks each step. The example is there to read how the functions are used; the brief decides what your mob looks like.
 
-![Terminal: minecraft-forge pipeline sets up the ember example mob; build_assets.py all --validate builds a rig of 20 bones, a model of 21 parts and 168 cubes with zero z-fighting, a 256 by 128 texture with glow, 5 animation clips and 7 look-sheet views, each step with 0 errors](docs/presentation/screenshot-pipeline.png)
+The `mossback` example in a real client, unedited development screenshots:
 
-Its look sheet, rendered by the pipeline from the generated model and texture:
+![In-game screenshots of the mossback example: a moss-backed beast with a bone mask, curved antlers, layered brown fur, dorsal spines, cloven hooves and glowing blue eyes, seen from the front left, the side and the back, and lowering its antlers in an attack](docs/presentation/mossback-in-game.png)
 
-![Look sheet rendered by the asset pipeline for the ember example mob: a green voxel creature with horns, glowing yellow eyes and a tan belly plate, shown from the front, three-quarter, side and back, two face close-ups with eyes open and closed, and a night view where only the eyes glow](docs/presentation/mob-look-sheet.png)
+The look sheet its pipeline renders without launching the game:
+
+![Look sheet rendered by the asset pipeline for the mossback example, from several sides and close to the face](docs/presentation/mob-look-sheet.png)
 
 ## What you can make
 
@@ -103,7 +105,7 @@ Its look sheet, rendered by the pipeline from the generated model and texture:
 | Armor sets (icons + worn layers) | `add P armor NAME --tier iron --repair ITEM` | `guide content` |
 | Furniture (shaped, facing, collision) | `add P furniture NAME --shape chair\|table\|stool\|bench\|shelf\|cabinet\|lamp\|pedestal` | `guide content` |
 | Mobs (entity, AI, model, renderer, spawn egg) | `add P mob NAME --shape quadruped\|biped\|blob [--hostile]` | `guide content` |
-| A character mob: generated model, textures, animation, springs, sounds wiring (GeckoLib, NeoForge 1.21.1) | `pipeline P --mob NAME`, `kit P geomob --mob NAME`, `devshots P`, `devlog P` | `guide mobs`, `guide api` |
+| A character mob: generated model, textures, animation, springs, sounds wiring (GeckoLib, NeoForge 1.21.1) | `pipeline P --mob NAME`, `kit P geomob --mob NAME`, `devshots P`, `devlog P` | `guide mobs`, `guide modelling`, `guide animation`, `guide behaviour` |
 | Animated GeckoLib entities, secondary motion, custom AI | `libs --add geckolib --project P`, `kit P springs\|layer\|bonemath`, `model-check FILE`, `ground ANIM --geo GEO --legs ... --clips ...` | `guide entities` |
 | Organic voxel models from shapes (no z-fighting) | `voxel SPEC.json --project P` | `guide entities` |
 | A home in the world: home block that forms the mob, structures from code, lava and Nether anchoring, natural spawns | `kit P home --mob NAME`, pipeline `world`, `verify P --client --world normal` | `guide worldgen` |
@@ -123,8 +125,8 @@ Its look sheet, rendered by the pipeline from the generated model and texture:
 | Find why mobs freeze at high FPS (server tick lag, freezes, who blocks the server thread) | `lag --log LOG --profile FILE --dumps DIR --instance PATH` | `guide performance` |
 | Find broken references between installed mods after an update | `links --instance PATH` / `inventory --instance PATH --links` | `guide launchers` |
 | Find what stops a pack from launching (dependencies, mixin collisions, unloaded nested JARs, the last launch) | `preflight --instance PATH` / `preflight --mods-dir COPY` | `guide launchers` |
-| Measure what finished mods ship before designing yours | `study JAR...` | `guide mobs` |
-| Turn a character mob into a boss (bar, phases, attack table, shake, music) | `kit P boss --mob NAME` | `guide mobs` |
+| See how another mod's mobs are built | `study JAR...` | `guide mobs` |
+| Turn a character mob into a boss (bar, phases, attack table, shake, music) | `kit P boss --mob NAME` | `guide boss` |
 | Route a request before writing anything | `plan "a fabric 1.20.1 mod with a boar mob"` | |
 
 Generated art is original and procedural (standard-library PNG writer): no downloads, accounts or paid services. Replace it with your own when the feature is final; the Blockbench projects make that a round trip.

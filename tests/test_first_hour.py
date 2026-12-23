@@ -39,7 +39,7 @@ class FirstHour(Temp):
         image = read_png(Path(shown["preview"]).read_bytes())
         self.assertEqual((len(image[0]) // 4, len(image)), (3 * 128 + 12, 2 * 128 + 6))
         facts = shown["measure"]
-        self.assertEqual((facts["size_px"], facts["lowest_above_ground_px"], facts["front_asymmetry"]), ([10.0, 18.0, 25.0], 0.0, 0.0))
+        self.assertEqual((facts["size_px"], facts["lowest_above_ground_px"], facts["front_asymmetry"]), ([12.115, 22.623, 31.642], 0.0, 0.0))
 
         # a missing leg and a floating body are numbers, not impressions
         source = project / "blockbench/bog_toad.bbmodel"
@@ -84,7 +84,7 @@ class ComesApart(Temp):
         (self.root / "mod").mkdir()
         project = self.root / "mod/source"
         init_project(project, "probe", "dev.example.probe", "Probe", target_id="neoforge-1.21.1")
-        self.pipe = Path(pipeline.add_pipeline(project, "critter", example=True)["pipeline"])
+        self.pipe = Path(pipeline.add_pipeline(project, "critter", example="wisp")["pipeline"])
         self.build("rig")
         self.build("model")
 
@@ -120,18 +120,16 @@ class ComesApart(Temp):
         # a stripe on one arm only is still found in the blended look
         paint.write_text(paint.read_text(encoding="utf-8").replace(
             "    rgb[marks[\"O\"]]", "    rgb[(ctx.P[..., 0] < -4) & (ctx.P[..., 1] > 10)] = (200, 30, 30)\n    rgb[marks[\"O\"]]"), encoding="utf-8")
-        self.assertRegex(self.build("texture", "--validate", code=1), r"arm_l/\w*arm_r: \d+ of \d+ mirrored texels differ")
+        self.assertRegex(self.build("texture", "--validate"), r"arm_l/\w*arm_r: \d+ of \d+ mirrored texels differ")      # a note: paint may be uneven
 
-    def test_a_long_ramp_needs_strict_off(self):
+    def test_a_ramp_may_have_any_length(self):
         palette = self.pipe / "palette.json"
         stock = json.loads(palette.read_text(encoding="utf-8"))
         ends = [[int(stock["ramps"]["hide"][i][k:k + 2], 16) for k in (1, 3, 5)] for i in (0, -1)]
         stock["ramps"]["hide"] = ["#" + "".join(f"{round(a + (b - a) * i / 8):02X}" for a, b in zip(*ends)) for i in range(9)]
-        for strict, code in ((True, 1), (False, 0)):
+        for strict in (True, False):
             palette.write_text(json.dumps(stock | {"strict": strict}), encoding="utf-8")
-            out = self.build("texture", "--validate", code=code)
-            self.assertEqual("ramp hide has 9 steps" in out, strict, out)
-            self.assertIn(f"texture validate: {code} error(s)", out)
+            self.assertIn("texture validate: 0 error(s)", self.build("texture", "--validate"))
 
 
 if __name__ == "__main__":

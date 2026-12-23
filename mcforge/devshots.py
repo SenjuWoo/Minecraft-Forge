@@ -118,7 +118,11 @@ def add_devshots(project: Path, subject: str | None = None, *, force: bool = Fal
         _write_block(project, lock["mod_id"])
         lock["devshots"] = {**(lock.get("devshots") if isinstance(lock.get("devshots"), dict) else {}), "subject": subject}
         _write_lock(lock_path, lock)
-        return {"project": str(project), "status": "subject_switched", "subject": subject, "run": "runDevShots",
+        current = (ROOT / TEMPLATE).read_text(encoding="utf-8").replace("@PACKAGE@", lock["package"])
+        stale = {} if target.read_text(encoding="utf-8").splitlines() == current.splitlines() else {
+            "note": f"{target.name} differs from this toolkit's driver (an older version, or edited): devshots PROJECT --subject {subject} "
+                    "--force replaces it; DevScenes.java is kept"}
+        return {"project": str(project), "status": "subject_switched", "subject": subject, "run": "runDevShots", **stale,
                 "next": "verify PROJECT --client [--scenes a,b] (the run reads the subject from mcforge-project.json)"}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text((ROOT / TEMPLATE).read_text(encoding="utf-8").replace("@PACKAGE@", lock["package"]),

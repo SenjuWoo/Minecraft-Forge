@@ -141,6 +141,30 @@ class Model:
         return low
 
 
+def reach(model: Model, poses, hidden=()):
+    """Per pose: (radius around the vertical axis, lowest y, bone of the lowest point, highest y), in px, from the posed cube corners."""
+    hid = model.hidden_closure(hidden)
+    corners = {}
+    for name in model.order:
+        if name in hid or not model.bones[name]["cubes"]:
+            continue
+        rows = []
+        for (lo, hi, _), C in zip(model.bones[name]["cubes"], model.bones[name]["cube_mats"]):
+            box = np.array([[x, y, z, 1.0] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+            rows.append(box if C is None else box @ C.T)
+        corners[name] = np.concatenate(rows)
+    out = []
+    for pose in poses:
+        mats, radius, low, who, high = model.matrices(pose), 0.0, 1e9, "", -1e9
+        for name, box in corners.items():
+            P = (box @ mats[name].T)[:, :3]
+            radius, high = max(radius, float(np.hypot(P[:, 0], P[:, 2]).max())), max(high, float(P[:, 1].max()))
+            if P[:, 1].min() < low:
+                low, who = float(P[:, 1].min()), name
+        out.append((radius, low, who, high))
+    return out
+
+
 def render(model: Model, yaw=0.0, pitch=10.0, scale=8.0, size=None, pose=None, hidden=(), light=1.0,
            bg=(40, 36, 58), glow=True, center=None, tex=None):
     """Return an RGB uint8 image. scale = screen px per model px."""
@@ -165,8 +189,12 @@ def render(model: Model, yaw=0.0, pitch=10.0, scale=8.0, size=None, pose=None, h
                 P = np.array([M @ np.array([*c, 1.0]) for c, _ in corners])[:, :3] @ Rw.T
                 n = M[:3, :3] @ np.array(NORMALS[f], float)
                 n = Rw @ (n / (np.linalg.norm(n) or 1))
-                if n @ fwd > 1e-6:   # back face
+                dims = [b - a for a, b in zip(lo, hi)]
+                flat = min(dims) < 1e-6
+                if n @ fwd > 1e-6 and not flat:   # back face; a zero-thickness card shows its one face from both sides
                     continue
+                if min(dims[0], dims[2]) < 1e-6 and n[1] < 0:    # GeckoLib (fixInvertedFlatCube) lights upright cards from above
+                    n = n * (1, -1, 1)
                 st = np.array([s for _, s in corners], float)
                 UV = np.stack([u + st[:, 0] * w, v + st[:, 1] * h], -1)
                 shade = min(1.0, 0.6 * (max(0, n @ L0) + max(0, n @ L1)) + 0.4)

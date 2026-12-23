@@ -270,11 +270,17 @@ public record EntityType<T extends Entity>(ResourceLocation id) {
     public EntityType<?> getType() { return type; }
     public double getX() { return x; } public double getY() { return y; } public double getZ() { return z; }
     public float getBbHeight() { return 2f; } public float getBbWidth() { return 1f; }
+    public net.minecraft.world.phys.AABB getBoundingBoxForCulling() { return new net.minecraft.world.phys.AABB(x - 0.5, y, z - 0.5, x + 0.5, y + 2, z + 0.5); }
     public boolean isRemoved() { return false; }
     public net.minecraft.world.level.Level level() { return null; }
     public void setPos(double a, double b, double c) { x = a; y = b; z = c; }
     public void setDeltaMovement(double a, double b, double c) { vx = a; }
     public void setYRot(float v) {} public void setXRot(float v) {}
+}""",
+    "net/minecraft/world/phys/AABB": """public class AABB {
+    public final double minX, minY, minZ, maxX, maxY, maxZ;
+    public AABB(double a, double b, double c, double d, double e, double f) { minX = a; minY = b; minZ = c; maxX = d; maxY = e; maxZ = f; }
+    public double getXsize() { return maxX - minX; } public double getYsize() { return maxY - minY; }
 }""",
     "net/minecraft/client/gui/screens/Screen": "public class Screen {}",
     "net/minecraft/client/gui/screens/AccessibilityOnboardingScreen": "public class AccessibilityOnboardingScreen extends Screen {}",
@@ -308,6 +314,8 @@ public class Minecraft {
     public void setScreen(Screen s) { screen = s; }
     public Flows createWorldOpenFlows() { return new Flows(); }
     public net.minecraft.server.MinecraftServer getSingleplayerServer() { return server; }
+    public static class Window { public int getWidth() { return 1280; } public int getHeight() { return 800; } }
+    public Window getWindow() { return new Window(); }
     public Object getMainRenderTarget() { return null; }
     public void setCameraEntity(Entity e) {}
     public int getFps() { return 60; }

@@ -258,7 +258,7 @@ def add_content(project: Path, kind: str, name: str, *, style: str = "auto", siz
             rig = shapes.mob_rig(archetype)
             image = pixelart.blank(*rig["texture"])
             rng = random.Random(seed)
-            for part in rig["parts"]:
+            for part in shapes.walk_parts(rig["parts"]):
                 for index, cube in enumerate(part["cubes"]):
                     pixelart.paint_box(image, *cube["uv"], cube["size"], pixelart.PALETTES[resolved], rng,
                                        face=("angry" if hostile else "calm") if part["face"] and index == 0 else None)

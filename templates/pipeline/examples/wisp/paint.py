@@ -4,7 +4,8 @@ smooth normals N, ambient occlusion, baked light, the part, the face) and return
 
 Work in 3D, not in UV space: a stripe is `P[..., 1] > 14`, a spot is a distance to a point, a marking on the
 left side is `P[..., 0] < 0`. Features then land in the right place on every face of every cube, whatever the
-voxel layout does. Colours come from palette.json ramps through ctx.ramp() so shading stays in hard bands.
+voxel layout does. Colours come from palette.json ramps through ctx.ramp(); this creature's palette is strict, so its
+shading stays in hard bands (a choice, not a rule).
 
 Detail is paint, not cubes (a two-texel feature as geometry costs cubes and still reads worse):
 - Relief and wear are whole ramp steps: `ctx.ramp(name, shift=...)` with -1 on `ctx.cavity()` (creases, pockets)

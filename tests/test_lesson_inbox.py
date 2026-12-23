@@ -153,6 +153,7 @@ class RigLook(Temp):
         stub = types.ModuleType("probe_paths_stub")
         stub.PASCAL, stub.PACKAGE, stub.MOB = "Probe", "dev.probe", "probe"
         stub.PIPE = stub.MOB_DIR = ROOT
+        stub.BUILD = ROOT / "local/no-such-build"            # no measured model yet: placeholder bounds
         stub.PRIMARY = "probe"
         stub.FLAT_PRIMARY = True
         sys.modules["probe_paths_stub"] = stub

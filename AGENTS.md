@@ -9,8 +9,8 @@ Entry: `Minecraft-Forge.ps1 <command>` in a checkout, `Minecraft-Forge.cmd <comm
 1. `doctor`: toolchain, payload and what this PC has (a missing game, JDK or optional tool is a named row with its `fix`). `instances` shows launcher instances with matching `init` options.
 2. `plan "<request>"` routes the request to commands, one guide and pitfalls. Writes nothing.
 3. `quickstart PATH --mod-id ID --package PACKAGE --name "Name" [--loader neoforge|fabric|forge] [--minecraft V] [--no-examples]`.
-4. `add PATH KIND NAME` (`block item food sword pickaxe axe shovel hoe toolset armor furniture mob`). Character mobs: `guide mobs` (`study`, `pipeline`, `kit`, `devshots`, `devlog`).
-5. `verify PATH` (NeoForge before 1.21.5, including 1.21.1: `tests PATH` once first; NeoForge 26.3 / Forge: `verify PATH --load`). A failed `verify` ends with `failures` (`check`, `file`, `cause`): read that before any log.
+4. `add PATH KIND NAME` (`block item food sword pickaxe axe shovel hoe toolset armor furniture mob`). That mob is a simple vanilla-style starter; a designed creature starts at `guide mobs` (`pipeline`, `kit`, `devshots`, `devlog`).
+5. `verify PATH` (`quickstart` has wired the tests; a NeoForge project before 1.21.5 made by plain `init`: `tests PATH` once first; NeoForge 26.3 / Forge: `verify PATH --load`). A failed `verify` ends with `failures` (`check`, `file`, `cause`): read that before any log.
 6. Only on the user's request: `deploy PATH --instance INSTANCE` (plan), then `--apply`.
 
 ## Commands
@@ -22,16 +22,17 @@ Entry: `Minecraft-Forge.ps1 <command>` in a checkout, `Minecraft-Forge.cmd <comm
 | Installed reality | `instances`, `inventory --instance PATH`, `links --instance PATH`, `jar PATH` - `guide launchers` |
 | A pack that crashes or lags | `preflight --instance PATH`, `lag --instance PATH`, `mod-add SLUG --instance DIR` - `guide launchers`, `guide performance` |
 | New mod, content | `quickstart`, `init`, `add`, `asset`, `libs --add SLUG --project PATH` - `guide content`, `guide libraries` |
-| Character mob (GeckoLib, NeoForge 1.21.1) | `study JAR`, `pipeline PATH --mob NAME`, `kit PATH geomob\|home\|boss\|actions --mob NAME`, `devshots PATH`, `devlog PATH` - `guide mobs`, `guide api` |
+| Character mob (GeckoLib, NeoForge 1.21.1) | `study JAR`, `pipeline PATH --mob NAME`, `kit PATH geomob\|home\|boss\|actions --mob NAME`, `devshots PATH`, `devlog PATH` - `guide mobs`, then per stage `guide modelling`, `animation`, `behaviour`, `boss`, `api` |
 | Models | `bbmodel`, `preview P FILE --view sheet` (all sides; judge by its `measure` numbers first), `model-check`, `voxel`, `ground`; optional MCP servers via `ai-tools` - `guide entities`, `guide tools` |
 | Packs (no Java) | `pack`, `packcheck`, `packcompat` - `guide packs`; maps: `worldpainter` |
 | Evidence | `verify PATH [--load] [--client]`, `verify PATH --check`, `audio-check PATH`, `texture-check PATH` - `guide testing` |
 | Build, sources, pins | `gradle PATH build`, `sources --project PATH "Symbol"`, `doctor --project PATH`, `updates PATH`, `setup-java --major 21` |
 
-Guides, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mobs|worldgen|api|backport|assets|audio|libraries|launchers|packs|performance|tools|testing`. `guide list` also names private guides kept on this machine (`local/guides/*.md` beside the toolkit or folders in `MCFORGE_GUIDES`; never packaged): read the ones that match the task.
+Guides, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mobs|modelling|animation|behaviour|boss|worldgen|api|backport|assets|audio|libraries|launchers|packs|performance|tools|testing`. A long guide opens as its outline: `guide TOPIC WORD` prints the matching section, `--full` everything, `guide find WORDS` searches all guides. `guide list` also names private guides kept on this machine (`local/guides/*.md` beside the toolkit or folders in `MCFORGE_GUIDES`; never packaged): read the ones that match the task.
 
 ## Rules
 
+- No quality ceiling and no house style. Guides, examples and measured mods hold engine facts and working methods, not a level to reach or a look to copy. The brief and references decide the style; go past the examples whenever you can.
 - Match the target the user's pack runs (`instances`). Moving a project to another Minecraft or loader version is a port, not an upgrade. Fetched (`--fetch`) targets were not built by this release; say so.
 - Read exact signatures in the prepared sources or version-specific official docs before writing Java. Generated content classes are a starting point the user owns.
 - Launcher instances, installed mods, configs, saves and supplied references are **read-only**. `deploy --apply`, `mod-add --apply` and `worldpainter --instance --apply` are the only writes into an instance and need the user's request.

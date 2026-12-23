@@ -1,6 +1,7 @@
 package @PACKAGE@.@NAME@;
 
 import @PACKAGE@.gen.@PASCAL@Clips;
+import @PACKAGE@.gen.@PASCAL@Rig;
 import @PACKAGE@.kit.AttackMachine;
 import @PACKAGE@.kit.BossAttackGoal;
 import @PACKAGE@.kit.BossFight;
@@ -33,6 +34,7 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
@@ -239,11 +241,30 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
         if (isDeadOrDying()) {
             return state.setAndContinue(DEATH);
         }
-        return state.setAndContinue(state.isMoving() ? WALK : IDLE);
+        // The legs' own speed, not state.isMoving(): GeckoLib's 0.015 motion threshold leaves a slow walker in its idle clip.
+        return state.setAndContinue(walkAnimation.speed() > 0.05F ? WALK : IDLE);
     }
 
     @Override
     public AnimatableInstanceCache getAnimatableInstanceCache() {
         return cache;
+    }
+
+    /** The model reaches past the hitbox: it stays drawn while any of it can be on screen. The reach of every clip plus room for
+     * springs; multiply by the renderer's own scale if you set one there. */
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        return modelBox(@PASCAL@Rig.REACH_RADIUS * 1.1, @PASCAL@Rig.REACH_BOTTOM, @PASCAL@Rig.REACH_TOP * 1.1);
+    }
+
+    /** The model at rest: what the screenshot driver fits into the picture. */
+    public AABB getModelBox() {
+        return modelBox(@PASCAL@Rig.MODEL_RADIUS, @PASCAL@Rig.MODEL_BOTTOM, @PASCAL@Rig.MODEL_TOP);
+    }
+
+    private AABB modelBox(double radius, double bottom, double top) {
+        double r = radius * getScale();
+        return getBoundingBox().minmax(new AABB(getX() - r, getY() + bottom * getScale(), getZ() - r,
+                getX() + r, getY() + top * getScale(), getZ() + r));
     }
 }

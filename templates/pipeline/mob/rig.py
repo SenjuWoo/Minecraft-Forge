@@ -13,7 +13,7 @@ Rules that save iterations:
 - Expressions, hands, props: one bone per variant under a common parent, listed in SWAP_GROUPS; code shows one.
 
 This is a blockout skeleton, not a design: build the mob from the brief and the owner's references. A complete worked
-example (a small biped) is written by `pipeline PROJECT --mob NAME --example`; read it for API usage, not for looks.
+example (a small biped) is written by `pipeline PROJECT --mob NAME --example wisp`; read it for API usage, not for looks.
 """
 
 # (name, parent, pivot[, rest rotation (rx, ry, rz) in Blockbench degrees])

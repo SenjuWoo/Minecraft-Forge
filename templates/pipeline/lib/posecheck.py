@@ -148,6 +148,6 @@ def run(args) -> int:
     worst.sort(reverse=True)
     for n, clip, key, t in worst[:40]:
         print(f"posecheck {paths.MOB}: {clip} t={t}: {key} {n} buried cubes")
-    print(f"posecheck {paths.MOB}: {len(report['groups'])} groups, {len(jobs)} poses, {len(worst)} pair(s) over {allow} "
+    print(f"posecheck {paths.MOB}: {len(report['groups'])} groups, rest pose and {len(jobs) - 1} clips x {frames} frames, {len(worst)} pair(s) over {allow} "
           f"outside joints and contacts; report {out}")
     return 1 if (strict and worst) else 0

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from . import paths, rigtools
 from .sdf import Shape
-from .voxel import FACES, Frame, Placer, assign_uv, box_part, dezfight, rest_chains, voxel_blob  # noqa: F401  (Frame re-exported for mob/model.py)
+from .voxel import FACES, Frame, Placer, assign_uv, box_part, dezfight, rest_chains, separate_frames, voxel_blob  # noqa: F401  (Frame re-exported for mob/model.py)
 
 
 @dataclass
@@ -33,11 +33,13 @@ class Part:
     hi: tuple = ()
     cell: float = 1.0
     tpp: float = 2
-    normal_shape: Shape | None = None   # a smoother shape to shade from (e.g. the union the part belongs to)
+    normal_shape: Shape | None = None   # a smoother shape to shade from (e.g. the union the part belongs to); on a box: model space
     hide: tuple = ()                # faces never shown (plate backs)
     geo: str = ""                   # "" = the main geometry; any other name builds <mob>_<geo>.geo.json with the same bones
     local: bool = False             # authored in its bone's unrotated frame (a bone with a rest rotation): no AO, not in the body union
     frame: Frame | None = None      # oriented part: authored in this local frame, cubes emitted with its pivot + rotation
+    round: float = 0.0              # boxes: shade the faces as if the box were rounded (0..1) and give it contact shadows
+    trim: tuple = ()                # plates: (outline in local x/y, margin px); texels of the north/south faces outside it are cut out
 
 
 def quad_plate(name, bone, mat, tl, tr, bl, br, thick=0.4, tpp=4, hide=("south",)) -> Part:
@@ -170,6 +172,48 @@ def check_part(p: Part, turned: set) -> None:
                          "local=True; its frame is then relative to the bone's unrotated frame")
 
 
+FLAT_PAIRS = (("west", "east"), ("down", "up"), ("north", "south"))
+
+
+def one_side(p: Part, faces: list) -> list:
+    """A box of zero thickness shows both sides from one face (the renderer does not cull): two faces in the same place
+    flicker in hatched stripes in game. Keeps the face that looks away from the model's axis, or up."""
+    from .voxel import NORMALS
+    for axis, pair in enumerate(FLAT_PAIRS):
+        if p.hi[axis] - p.lo[axis] > 1e-6 or not set(pair) <= set(faces):
+            continue
+        centre = [(a + b) / 2 for a, b in zip(p.lo, p.hi)]
+        normal = tuple(float(v) for v in NORMALS[pair[1]])
+        if p.frame is not None:
+            centre, normal = p.frame.to_world(centre), p.frame.vec_to_world(normal)
+        reach = (centre[0] ** 2 + centre[2] ** 2) ** 0.5 or 1.0
+        outward = (normal[0] * centre[0] + normal[2] * centre[2]) / reach + 0.5 * normal[1]
+        drop = pair[0] if outward >= -1e-6 else pair[1]
+        faces = [f for f in faces if f != drop]
+    return faces
+
+
+def model_bounds(cubes, bones) -> dict:
+    """The rest pose's reach in blocks around the feet: radius (any yaw), bottom, top. The kit's entity uses it for culling."""
+    from .voxel import CORNERS
+    by, chains = {b["name"]: b for b in bones}, {}
+    for b in bones:
+        chain, n = [], b["name"]
+        while n:
+            if any(by[n].get("rotation") or ()):
+                chain.append(Frame(tuple(by[n]["pivot"]), tuple(by[n]["rotation"])))
+            n = by[n].get("parent")
+        chains[b["name"]] = chain
+    radius, low, high = 0.0, 0.0, 0.0
+    for c in cubes:
+        for corner in CORNERS:
+            q = tuple(c.hi[i] if corner[i] else c.lo[i] for i in range(3))
+            for frame in ([c.frame] if c.frame is not None else []) + chains.get(c.bone, []):
+                q = frame.to_world(q)
+            radius, low, high = max(radius, (q[0] ** 2 + q[2] ** 2) ** 0.5), min(low, q[1]), max(high, q[1])
+    return {"radius": round(float(radius) / 16, 2), "bottom": round(float(low) / 16, 2), "top": round(float(high) / 16, 2)}
+
+
 def build(geo: str = ""):
     parts = [p for p in load_parts() if p.geo == geo]
     turned = _turned_bones() if any(p.frame is not None for p in parts) else set()
@@ -183,7 +227,7 @@ def build(geo: str = ""):
             else:
                 cs, clashes, off = voxel_blob(placer, p.name, p.shape, p.cell, p.bone, p.tpp, p.mat, hide_faces=p.hide, frame=p.frame)
         else:
-            faces = [f for f in FACES if f not in p.hide]
+            faces = one_side(p, [f for f in FACES if f not in p.hide])
             if p.frame is None:
                 cs, clashes = box_part(placer, p.name, p.lo, p.hi, p.bone, p.tpp, p.mat, faces=faces)
             else:
@@ -201,6 +245,13 @@ def build(geo: str = ""):
     # Authored boxes can share a plane inside one frame (voxel blobs already avoid this by offset):
     # grow the smaller cube of each clashing pair by 0.03 px of inflate instead of failing model-check.
     inflated = dezfight(cubes, bone_chains=rest_chains(rigtools.manifest()["bones"]))
+    # Boxes of different rotation frames can share a plane too (a turn about x keeps the side faces world-aligned).
+    if any(r.get("frame_clashes") for r in report):
+        grown, left = separate_frames(cubes)
+        inflated += grown
+        for row in report:
+            if "frame_clashes" in row:
+                row["frame_clashes"] = left.get(row["part"], 0)
     if inflated:
         report.append({"part": "(dezfight)", "bone": "", "cubes": inflated, "clashes": 0, "offset": 0.0})
     W, H = assign_uv(cubes)
@@ -281,7 +332,7 @@ def geos() -> list[str]:
 
 def run(args) -> int:
     from . import bbedit
-    total = 0
+    total, everything = 0, []
     for geo in geos():
         name = geo_name(geo)
         edit = bbedit.source(name)
@@ -291,6 +342,7 @@ def run(args) -> int:
             paths.write_json(paths.BUILD / f"{name}_faces.json", bbedit.faces_rows(edit["cubes"], edit["W"], edit["H"]), compact=True)
             paths.write_json(paths.BUILD / f"{name}_report.json", [])
             total += len(edit["cubes"])
+            everything += edit["cubes"]
             print(f"model {name}: {len(edit['cubes'])} cubes from the Blockbench edit {edit['path'].relative_to(paths.PIPE)} "
                   "(mob/model.py not used; bbimport drop returns to it)")
             continue
@@ -301,15 +353,17 @@ def run(args) -> int:
         faces = sum(len(c.faces) for c in cubes)
         clashes = sum(r["clashes"] for r in report)
         total += len(cubes)
+        everything += cubes
         rotated = sum(1 for c in cubes if c.frame is not None)
         print(f"model {name}: {len(parts)} parts, {len(cubes)} cubes, {faces} of {len(cubes) * 6} faces kept, atlas {W}x{H}, "
-              f"cross-blob clashes {clashes}" + (f", rotated cubes {rotated}" if rotated else ""))
+              f"overlapping planes moved apart {sum(r['cubes'] for r in report if r['part'] == '(dezfight)')}, cross-blob clashes {clashes}" + (f", rotated cubes {rotated}" if rotated else ""))
         big = sorted(report, key=lambda r: -r["cubes"])[:6]
         print("  largest:", ", ".join(f"{r['part']}={r['cubes']}" for r in big))
+    rigtools.write_bounds(model_bounds(everything, rigtools.manifest()["bones"]))
     return 0
 
 
-PLATE_THICKNESS = 0.5     # a cube thinner than this on one axis is a plate (eyes, mouths, decals); 0.5 px detail voxels are not
+PLATE_THICKNESS = 0.5     # a cube thinner than this on one axis is a plate (eyes, mouths, decals); 0.5 px voxels and loft plates are not
 
 
 def pierced_plates(bones: list, swap_groups: dict) -> list[str]:
@@ -320,7 +374,7 @@ def pierced_plates(bones: list, swap_groups: dict) -> list[str]:
     flat = [(b["name"], c) for b in bones for c in b.get("cubes", []) if not any(c.get("rotation") or ())]
     out, seen = [], set()
     for plate_bone, plate in flat:
-        if min(plate["size"]) >= PLATE_THICKNESS:
+        if min(plate["size"]) >= PLATE_THICKNESS - 1e-4:
             continue
         plo = [o for o in plate["origin"]]
         phi = [o + s for o, s in zip(plate["origin"], plate["size"])]

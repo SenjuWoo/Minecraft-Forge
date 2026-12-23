@@ -170,7 +170,8 @@ class BossKit(Temp):
     def test_entity_from_the_kit_before_the_action_handler_is_untouched(self):
         project = self.project()
         entity = project / f"{BASE}/{MOB}/StoneTitanEntity.java"
-        older = entity.read_text(encoding="utf-8").replace(kit.ACTION_HANDLER_LINE, "", 1)
+        template = (ROOT / "templates/kit/geomob/Entity.java").read_text(encoding="utf-8")
+        older = kit._fill(kit.entity_before_1_20(template), self.values()).replace(kit.ACTION_HANDLER_LINE, "", 1)
         self.assertNotEqual(older, entity.read_text(encoding="utf-8"))
         entity.write_text(older, encoding="utf-8", newline="\n")
         result = kit.add_kit(project, "boss", MOB)

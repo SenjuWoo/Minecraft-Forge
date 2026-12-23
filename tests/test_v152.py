@@ -134,7 +134,7 @@ class SeveralMobs(Temp):
         (self.root / "mod").mkdir()
         self.project = self.root / "mod" / "source"
         init_project(self.project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        self.pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker", example=True)["pipeline"])
+        self.pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
         self.env = dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT),
                         MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"]))
 
@@ -148,13 +148,13 @@ class SeveralMobs(Temp):
     def test_add_second_mob_shares_lib_and_keeps_outputs_apart(self):
         with self.assertRaisesRegex(ValueError, "pass --add"):
             pipeline.add_pipeline(self.project, "mire_hound")
-        added = pipeline.add_pipeline(self.project, "mire_hound", add=True, example=True)
+        added = pipeline.add_pipeline(self.project, "mire_hound", add=True, example="wisp")
         self.assertIn("mobs/mire_hound/rig.py", added["created"])
         config = json.loads((self.pipe / "pipeline.json").read_text(encoding="utf-8"))
         self.assertNotIn("mobs", config)   # mobs are discovered from mobs/<name>/rig.py, no central list to conflict on
         self.assertEqual(config["mob"], "cave_stalker")
         with self.assertRaisesRegex(ValueError, "already a mob"):
-            pipeline.add_pipeline(self.project, "mire_hound", add=True, example=True)
+            pipeline.add_pipeline(self.project, "mire_hound", add=True, example="wisp")
         # the second mob's own palette replaces the shared one; its rig imports lib.animtools at import time (the
         # import cycle a golem family hit)
         shared = json.loads((self.pipe / "palette.json").read_text(encoding="utf-8"))

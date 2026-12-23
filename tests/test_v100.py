@@ -446,7 +446,7 @@ class CliTests(Temp):
 
     def test_entity_and_audio_guides_print(self):
         for topic, marker in (("entities", "[-rx, -ry, rz]"), ("audio", "libvorbis")):
-            code, output, _ = self.invoke(["guide", topic])
+            code, output, _ = self.invoke(["guide", topic, "--full"])
             self.assertEqual(code, 0)
             self.assertIn(marker, output)
 

@@ -1,5 +1,5 @@
 """Texture painter: every texel is shaded from its rest-pose 3D position and the analytic normal of its shape, then
-quantised to the palette ramps (palette.json). Vectorised per cube face; a per-texel Python loop is an order of
+coloured from the palette ramps (palette.json). Vectorised per cube face; a per-texel Python loop is an order of
 magnitude slower at about 1,000 cubes.
 
 mob/paint.py supplies one function per material: it receives a Ctx (positions P, normals N, ambient occlusion,
@@ -8,12 +8,10 @@ light, the part and face) and returns rgb (h, w, 3 in 0..255) and optionally a g
 Outputs: textures/entity/<mob>.png, <mob>_glowmask.png (only when a material glows), <mob>_uvtest.png (the
 orientation proof for the client: -Dmcforge.uvtest=true), and media/<mob>.bbmodel for inspection in Blockbench.
 
-The default look, which holds up next to vanilla blocks: hard light bands (3-5 steps per ramp, no gradients, no
-anti-aliasing, no dithering), shadows shifted in hue instead of merely darker, one-texel highlights and creases
-for small relief instead of extra cubes, and 2 texels per pixel so the model sits beside 16x and 32x packs.
-Detail lives in paint, not cubes: trims and panel lines (Ctx.bands), plates and scales (Ctx.cells), emblems and
-eyes (Ctx.stamp), creases one step darker (Ctx.cavity) and worn convex edges one step lighter (Ctx.edge_wear), all
-decided in 3D and applied as whole ramp steps (Ctx.ramp(..., shift=...)), so every result stays on the palette.
+The look is the mob's own choice. palette.json "strict": true keeps every texel on an exact palette colour in whole ramp
+steps (hard-edged pixel art, cel shading); "strict": false blends between the steps (painted, realistic). lib/brushes.py has
+ready surfaces; on Ctx are trims and panel lines (bands), plates and scales (cells), emblems and eyes (stamp), creases
+(cavity) and worn edges (edge_wear), all decided in 3D so they run on across faces.
 
 Oriented parts: P and N are model-space rest values for every part (rotated with the part's frame), so position
 rules, ambient occlusion and the baked light are right on a tilted limb; Ctx.positions("local") gives the part's own
@@ -266,6 +264,11 @@ class Painter:
         blobs = [p.shape if getattr(p, "frame", None) is None else sdf.transformed(p.shape, p.frame)
                  for p in self.parts.values() if p.kind == "blob" and not p.local]
         self.body = sdf.union(*blobs) if blobs else None
+        # contact shadows of box parts with round > 0: every solid part of the model, boxes included (cards cast none)
+        solids = [sdf.box(p.lo, p.hi) if p.frame is None else sdf.transformed(sdf.box(p.lo, p.hi), p.frame)
+                  for p in self.parts.values() if p.kind == "box" and not p.local and min(h - l for l, h in zip(p.lo, p.hi)) >= 0.5]
+        solids += list({id(p.normal_shape): p.normal_shape for p in self.parts.values() if p.kind == "box" and p.normal_shape}.values())
+        self.solid = sdf.union(*(blobs + solids)) if blobs or solids else None
         pal = palette.load()
         self.ramps = {k: np.array([palette.rgb(h) for h in v], np.float32) for k, v in pal["ramps"].items()}
 
@@ -276,7 +279,20 @@ class Painter:
         turned = cube is not None and cube.frame is not None
         if part.kind == "box":
             n = face_normal(cube, face) if turned else NORMALS[face]
-            return np.broadcast_to(np.array(n, np.float32), P.shape).copy()
+            flat = np.broadcast_to(np.array(n, np.float32), P.shape).copy()
+            if part.normal_shape is not None:
+                N = sdf.gradient(part.normal_shape, P[..., 0], P[..., 1], P[..., 2])
+                N = N + flat * np.maximum(0.15 - (N * flat).sum(-1, keepdims=True), 0)     # stay on the visible side
+                return (N / np.linalg.norm(N, axis=-1, keepdims=True)).astype(np.float32)
+            if not part.round:
+                return flat
+            # one big box reads as a rounded mass when its faces are shaded toward the corners
+            c = (np.asarray(part.lo, float) + np.asarray(part.hi, float)) / 2
+            h = np.maximum((np.asarray(part.hi, float) - np.asarray(part.lo, float)) / 2, 0.5)
+            out = ((P if frame is None else frame.to_local(P)) - c) / h
+            out = out if frame is None else frame.vec_to_world(out)
+            N = flat + part.round * (out - flat * (out * flat).sum(-1, keepdims=True))
+            return (N / np.linalg.norm(N, axis=-1, keepdims=True)).astype(np.float32)
         shp = part.normal_shape or part.shape
         if frame is not None:
             fn_world = face_normal(cube, face) if cube is not None else np.asarray(NORMALS[face], float)
@@ -311,6 +327,16 @@ class Painter:
             dist = self.body(Q[..., 0], Q[..., 1], Q[..., 2])
             acc += np.clip((dk - np.maximum(dist, 0)) / dk, 0, 1) * (0.5 ** k)
         return np.clip(1.0 - acc * 0.42, 0.25, 1.0)
+
+    def contact(self, P, N):
+        """Occlusion of a box face by the other parts: soft darkening where a limb meets a body or a plate its host."""
+        if self.solid is None:
+            return np.ones(P.shape[:-1], np.float32)
+        acc = np.zeros(P.shape[:-1], np.float32)
+        for k, dk in enumerate((0.8, 2.0, 4.0)):
+            Q = P + N * dk
+            acc += np.clip((dk - np.maximum(self.solid(Q[..., 0], Q[..., 1], Q[..., 2]), 0)) / dk, 0, 1) * (0.6 ** k)
+        return np.clip(1.0 - acc * 0.30, 0.45, 1.0)
 
     def light(self, N, ao):
         # mostly sky (top lighter than sides, undersides darkest), a key from the front and a little fill: backs stay readable
@@ -355,12 +381,46 @@ def contexts(geo=""):
             count = int(np.prod(shape))
             aos[index] = flat[start:start + count].reshape(shape).copy()
             start += count
+    solid = [index for index, item in enumerate(faces) if item[2].kind == "box" and item[2].round and not item[2].local]
+    if solid:
+        flat = [np.broadcast_to(face_normal(faces[i][1], faces[i][3]), faces[i][4].shape).reshape(-1, 3) for i in solid]
+        points, start = [], 0
+        for i, n in zip(solid, flat):
+            Q, shape = faces[i][4].reshape(-1, 3), faces[i][2].normal_shape
+            if shape is not None:               # a plate cuts its smooth body's corners: sample from the smooth surface
+                Q = Q - n * np.clip(shape(Q[:, 0], Q[:, 1], Q[:, 2]), -1.5, 1.5)[:, None]
+            points.append(Q)
+        values = pt.contact(np.concatenate(points), np.concatenate(flat))
+        for index in solid:
+            shape = faces[index][4].shape[:-1]
+            count = int(np.prod(shape))
+            aos[index] = values[start:start + count].reshape(shape).copy()
+            start += count
     out = []
     for index, (c, cube, part, face, P, N, (u, v, w, h)) in enumerate(faces):
         ao = aos[index] if index in aos else np.ones((h, w), np.float32)
         out.append((c, Ctx(part, cube, face, P, N, ao, pt.light(N, ao), pt.ramps), (u, v, w, h)))
     _CTX_CACHE[geo] = (fj, out)
     return fj, out
+
+
+def trimmed(ctx):
+    """Mask of the texels a plate keeps (Part.trim): inside its outline or within the margin of it; None for all."""
+    trim = getattr(ctx.part, "trim", ())
+    if not trim or ctx.face not in ("north", "south"):
+        return None
+    outline, margin = np.asarray(trim[0], float), float(trim[1])
+    Q = ctx.positions("local")[..., :2]
+    inside, near = np.zeros(Q.shape[:-1], bool), np.full(Q.shape[:-1], np.inf)
+    for a, b in zip(outline, np.roll(outline, -1, axis=0)):
+        d = b - a
+        if not d.any():
+            continue
+        t = np.clip(((Q - a) @ d) / float(d @ d), 0, 1)[..., None]
+        near = np.minimum(near, np.linalg.norm(Q - (a + d * t), axis=-1))
+        if a[1] != b[1]:
+            inside ^= ((a[1] > Q[..., 1]) != (b[1] > Q[..., 1])) & (Q[..., 0] < d[0] * (Q[..., 1] - a[1]) / d[1] + a[0])
+    return inside | (near <= margin)
 
 
 def paint(geo="", bones=None, ramps=None):
@@ -389,6 +449,10 @@ def paint(geo="", bones=None, ramps=None):
             base[v:v + h, u:u + w, 3] = 255
         if gl is not None:
             glow[v:v + h, u:u + w] = np.clip(gl, 0, 255).astype(np.uint8)
+        keep = trimmed(ctx)
+        if keep is not None:
+            base[v:v + h, u:u + w][~keep] = 0
+            glow[v:v + h, u:u + w][~keep] = 0
     # GeckoLib 4.9.3 (GeoGlowingTextureMeta.createImageMask) takes a glowing texel's colour from the BASE texture and
     # only its alpha from the glowmask: a glow colour that lives only in the mask renders as the dark base texel.
     lit = glow[..., 3] > 0
@@ -573,26 +637,27 @@ OFF_RAMP = 24.0            # RGB distance a blended colour may lie off its ramp 
 
 
 def ramp_names(pal):
-    """colour -> the ramp it belongs to. Under "strict" that is an exact palette colour; without it a colour blended or
-    graded between the steps counts to the ramp it lies on (within OFF_RAMP), so a painted look is compared fairly."""
-    exact = {palette.rgb(h): name for name, ramp in pal["ramps"].items() for h in ramp}
+    """colour -> the ramps it can belong to. Under "strict" that is an exact palette colour's ramp; without it a colour
+    blended or graded between the steps counts to every ramp it lies on (within OFF_RAMP): dark ramps run close together,
+    and paint is only one-sided where no ramp fits both sides."""
+    exact = {palette.rgb(h): (name,) for name, ramp in pal["ramps"].items() for h in ramp}
+    if pal.get("strict", True):
+        return lambda colour: exact.get(colour, ("#%02x%02x%02x" % colour,))
     lines = [(name, np.array(palette.rgb(a), float), np.array(palette.rgb(b), float))
              for name, ramp in pal["ramps"].items() for a, b in zip(ramp, ramp[1:] or ramp)]
+    known: dict = {}
 
-    def name_of(colour) -> str:
-        if colour not in exact:
-            if pal.get("strict", True):
-                exact[colour] = "#%02x%02x%02x" % colour
-            else:
-                c, best = np.array(colour, float), []
-                for name, a, b in lines:
-                    along = b - a
-                    t = np.clip((c - a) @ along / max(along @ along, 1e-9), 0, 1)
-                    best.append((float(np.linalg.norm(c - a - t * along)), name))
-                far, name = min(best)
-                exact[colour] = name if far <= OFF_RAMP else f"off {name}"
-        return exact[colour]
-    return name_of
+    def names_of(colour) -> tuple:
+        if colour not in known:
+            c, best = np.array(colour, float), {}
+            for name, a, b in lines:
+                along = b - a
+                t = np.clip((c - a) @ along / max(along @ along, 1e-9), 0, 1)
+                best[name] = min(best.get(name, np.inf), float(np.linalg.norm(c - a - t * along)))
+            order = sorted(best, key=best.get)
+            known[colour] = tuple(n for n in order if best[n] <= OFF_RAMP) or (f"off {order[0]}",)
+        return known[colour]
+    return names_of
 
 
 def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
@@ -620,8 +685,8 @@ def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
         right = left[:-2] + "_r"
         if right not in texels or left[:-2] in asymmetric or left in asymmetric:
             continue
-        PL, FL = np.concatenate(texels[left][0]), np.asarray(texels[left][1])
-        PR, FR = np.concatenate(texels[right][0]), np.asarray(texels[right][1])
+        PL, PR = np.concatenate(texels[left][0]), np.concatenate(texels[right][0])
+        FL, FR = texels[left][1], texels[right][1]
         if not len(PL) or not len(PR):
             continue
         mirrored = PL * np.array([-1.0, 1.0, 1.0])
@@ -640,11 +705,11 @@ def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
             nearest[start:start + 1024] = arg
             dist[start:start + 1024] = np.sqrt(best)
         close = dist <= 1.0                       # different geometry is the model check's business, not paint
-        differs = close & (FL != FR[nearest])
+        differs = close & np.array([not set(a) & set(FR[i]) for a, i in zip(FL, nearest)], bool)
         if close.sum() and differs.sum() > SYMMETRY_TOLERANCE * close.sum():
             box = PL[differs]
             lo, hi = box.min(0).round(1).tolist(), box.max(0).round(1).tolist()
-            pairs = sorted({f"{a} vs {b}" for a, b in zip(FL[differs], FR[nearest][differs])})[:3]
+            pairs = sorted({f"{FL[i][0]} vs {FR[nearest[i]][0]}" for i in np.nonzero(differs)[0]})[:3]
             problems.append(f"{left}/{right}: {int(differs.sum())} of {int(close.sum())} mirrored texels differ in ramp "
                             f"({', '.join(pairs)}) in {lo}..{hi} (paint line decals last; list a deliberate asymmetry "
                             "in mob/look.py ASYMMETRIC)")
@@ -689,7 +754,14 @@ def validate(args) -> int:
                 asymmetric = set(getattr(ML, "ASYMMETRIC", ()))
             except ImportError:
                 asymmetric = set()
-            errs += [f"{name}: {e}" for e in symmetry_problems(fj, img, pal, asymmetric)]
+            uneven = [f"{name}: {e}" for e in symmetry_problems(fj, img, pal, asymmetric)]
+            if pal.get("strict", True):
+                errs += uneven
+            elif uneven:            # painted looks carry uneven dirt, moss and mottling on purpose: a note to look at, no failure
+                print(f"texture note: {len(uneven)} mirrored part(s) painted from different ramps; fine for natural variation, a bug "
+                      "when a strap, seam or marking is missing on one side:")
+                for e in uneven[:4]:
+                    print("  " + e.split(" (paint line decals")[0])
         mask = paths.TEX / f"{name}_glowmask.png"
         if mask.exists():
             g = np.asarray(Image.open(mask).convert("RGBA"))
@@ -701,9 +773,6 @@ def validate(args) -> int:
     from mob import paint as MP
     if hasattr(MP, "validate_extra"):              # mob-specific texture checks
         errs += MP.validate_extra()
-    for n, ramp in pal["ramps"].items():
-        if len(ramp) > 6 and pal.get("strict", True):
-            errs.append(f"ramp {n} has {len(ramp)} steps; hard pixel-art ramps use 3-5 (\"strict\": false allows any length)")
     for e in errs:
         print("TEXTURE ERROR:", e)
     print(f"texture validate: {len(errs)} error(s)")

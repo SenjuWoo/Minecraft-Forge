@@ -1,5 +1,14 @@
 # Decisions
 
+## 1.20.0
+
+- No house style. Every guide, template and example used to lead to the voxeliser, so every mob came out terraced whatever the brief said. The skeleton now offers methods per part with their costs and no default look; two examples in different styles show that neither is the standard.
+- No quality ceiling. A number or a named mod written down as the bar becomes the most an agent aims for, and models improve faster than guides. Guides keep engine facts, traps and costs; `study` describes, it does not grade. A test scans the shipped text for the old phrasings.
+- Smooth surfaces are trimmed plates, not meshes: GeckoLib geometry has cubes only, and a mesh in Blockbench does not export. Plates are cut by texture alpha, so the outline is as fine as the texel density; the trim margin of half a texel is the measured value that leaves almost no pinholes.
+- A card keeps one face. The client proved it: two opposite faces at zero thickness z-fight under a no-cull render type, and model-check compares same-facing faces only. In other people's models it is counted, not failed.
+- The culling box comes from the measured model instead of a hand-written constant: the hitbox is gameplay and is rightly smaller than the antlers.
+- Long guides open as an outline. A 50 KB guide read whole pushed the task out of an agent's context; a section answers the question at hand.
+
 ## 1.15.1
 
 - The kit model hides swap variants itself rather than leaving it to each mob: every rig with a swap group drew all variants until someone noticed, and the offline sheets could not show it because the renderer hides variants. Projects keep their copied model class (kits are owned source); the changelog names the loop to add.

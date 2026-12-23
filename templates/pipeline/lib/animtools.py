@@ -317,15 +317,26 @@ def java_clips(clips) -> str:
 
 
 def run(args) -> int:
+    from .render import reach
     clips = load_clips()
-    anims = {}
+    anims, reaches, floor = {}, [], {}
     rests = {row["name"]: tuple(row["rotation"]) for row in rigtools.manifest()["bones"]}
     for name, c in clips.items():
         times, frames = sample(c)
         anims[name] = to_json(c, times, frames, rests)
+        posed = frames[::3] + frames[-1:]
+        when = times[::3] + times[-1:]
+        span = reach(model(), [as_tuples(p) for p in posed], default_hidden())
+        reaches += span
+        k = min(range(len(span)), key=lambda i: span[i][1])
+        floor[name] = {"px": round(span[k][1], 2), "t": round(when[k], 2), "bone": span[k][2]}
     target = paths.ANIM / f"{paths.MOB}.animation.json"
     paths.write_json(target, {"format_version": "1.8.0", "animations": anims}, compact=True)
     paths.write_text(paths.JAVA_GEN / f"{paths.PASCAL}Clips.java", java_clips(list(clips.values())))
+    paths.write_json(paths.BUILD / "clip_floor.json", floor)
+    if reaches:                                              # a lunge or a raised arm reaches past the rest pose
+        rigtools.write_bounds({"radius": round(max(r[0] for r in reaches) / 16, 2), "bottom": round(min(0.0, *(r[1] for r in reaches)) / 16, 2),
+                               "top": round(max(r[3] for r in reaches) / 16, 2)}, "clip")
     groups = {}
     for c in clips.values():
         groups.setdefault(c.group, []).append(c.name)
@@ -336,9 +347,21 @@ def run(args) -> int:
     return 0
 
 
+def sheet_frames(c: Clip, times, count: int) -> list[int]:
+    """`count` frame numbers of a clip: the first, the last and every event frame, then the widest gaps are halved."""
+    last = len(times) - 1
+    picks = {0, last} | {min(range(len(times)), key=lambda i: abs(times[i] - t)) for ts in c.events.values() for t in ts}
+    while len(picks) < min(count, len(times)):
+        row = sorted(picks)
+        a, b = max(zip(row, row[1:]), key=lambda pair: pair[1] - pair[0])
+        picks.add((a + b) // 2)
+    return sorted(picks) + [last] * (count - len(picks))
+
+
 def contact_sheets(groups=None, frames_per_clip=6, yaw=30.0):
-    """media/anim/<group>_contact.png: six frames of every clip under game lighting. Look at them before the client.
-    Framed from the model's rest bounds (render.frame), so the same sheet fits a small critter and a tall mob."""
+    """media/anim/<group>_contact.png: six frames of every clip, event frames included, under game lighting. Look at them before the client.
+    Framed from the model's rest bounds (render.frame), so the same sheet fits a small critter and a tall mob. Sprung and
+    gravity-hung parts (SPRINGS) are drawn rigid: code moves them in the game."""
     from .render import frame, render, sheet
     m = model()
     hidden = default_hidden()
@@ -350,14 +373,15 @@ def contact_sheets(groups=None, frames_per_clip=6, yaw=30.0):
             by_group.setdefault(c.group, []).append(c)
     for g, clips in by_group.items():
         ims, labs = [], []
+        columns = max([frames_per_clip] + [len({t for ts in c.events.values() for t in ts}) + 2 for c in clips])
         for c in clips:
             times, frames = sample(c)
-            for k in np.linspace(0, len(frames) - 1, frames_per_clip).astype(int):
+            for k in sheet_frames(c, times, columns):
                 ims.append(render(m, yaw, 8, scale, size=size, pose=as_tuples(frames[k]), hidden=hidden, center=center))
                 labs.append(f"{c.name} {times[k]:.2f}")
         out = paths.MEDIA / "anim" / f"{g}_contact.png"
         out.parent.mkdir(parents=True, exist_ok=True)
-        sheet(ims, labs, cols=frames_per_clip).save(out)
+        sheet(ims, labs, cols=columns).save(out)
         print(f"sheet: {out} ({len(clips)} clips)")
 
 
@@ -437,6 +461,10 @@ def validate(args) -> int:
             if worst > 0.05:
                 errs.append(f"{c.name}: grounding is off by {worst:.3f} px")
     errs += semantic_problems(clips)
+    # Not an error (a burrower means it), but no other check sees a body or a trailing part under the floor.
+    for name, row in json.loads((paths.BUILD / "clip_floor.json").read_text(encoding="utf-8")).items():
+        if row["px"] < -1.0:
+            print(f"anim note: {name}: {row['bone']} is {-row['px']:.1f} px below the floor at {row['t']} s")
     for e in errs[:40]:
         print("ANIM ERROR:", e)
     print(f"anim validate: {len(anim['animations'])} clips, {len(errs)} error(s)")

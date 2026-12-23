@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.20.0 - 2026-12-23
+
+Character mobs no longer come out as stacks of voxels unless that is the look you want, starter mobs have turned parts, and the guides stop naming a quality level to reach.
+
+- Pipeline modelling methods (`lib/boxes.py`), chosen per part: `loft` (a smooth surface of trimmed plates around a line of rings), `horn`, `box`, `limb`, `chain`, `shell`, cut-out `card`, `fringe`, `tufts` and `panel`, `mirror`, `curve`. Implicit shapes with the voxeliser stay as one method among them. The skeleton names no style, cell size or cube count.
+- Pipeline paint brushes (`lib/brushes.py`): `fur`, `hide`, `scales`, `metal`, `bone`, `bark`, `stone`, `cloth`, `membrane`, cut-outs `ragged`, `blades`, `holes`, and the fields they are made of. New pipelines blend between palette steps (`"strict": false`); `true` keeps exact palette colours. Ramps may have any length in both.
+- `pipeline --example [mossback|wisp]`: a second worked creature with smooth surfaces, antlers, fur and moss cards. `--example` alone now writes `mossback`; the earlier example is `--example wisp`.
+- Fixed: a zero-thickness card drew both of its faces in the same place, which flickers in hatched stripes in game. The build keeps one face, which shows from both sides; `preview` and `sheets` draw it that way, and `model-check` counts such pairs in any GeckoLib or Blockbench model (`double_sided_planes`).
+- Fixed: a model wider or taller than its hitbox vanished at the screen edge and was cropped in the scripted screenshots. The pipeline measures the model at rest and over every clip (`<Mob>Rig.MODEL_*` and `REACH_*`): the kit's entity widens its culling box to the reach, and the screenshot driver fits the rest size into the picture.
+- `build_assets.py helpers [WORD]` lists the modelling, paint, clip and IK functions with their signatures. New modelling function `blade`: one feather, strand or ribbon along a line.
+- Fixed (kits): a slow walker stayed in its idle clip, because GeckoLib's `isMoving()` has a motion threshold; being hit during a swing replaced the attack clip while the damage still landed.
+- `anim --validate` notes parts that go below the floor. Clip sheets always include the event frames and are refreshed by `all` once made; pictures of removed views are deleted.
+- `sources --project PATH NAME`: when the game and loader sources do not hold the name, the project's library JARs are searched and the exact `javap` call is printed.
+- Look-sheet views fit the whole model by default, so a tall or wide creature is no longer cut off; `scale` and `center` are for close-ups.
+- Fixed: faces of differently turned parts in one plane are separated by the build instead of failing it.
+- With a blended palette, uneven paint on mirrored parts is a note instead of an error.
+- `add mob`: the quadruped, biped and blob starters have snouts, ears, jaws, tails, shoulders and jointed limbs, many of them turned at rest, instead of upright boxes only. `blockbench/NAME.bbmodel` keeps the bone tree.
+- Guides: the character-mob guide is split into `mobs` (the path), `modelling`, `animation`, `behaviour` and `boss`. A long guide opens as its outline; `guide TOPIC WORD` prints a section, `--full` everything, `guide find WORDS` searches every guide.
+- Guides, `plan` and `study` no longer present cube counts, attack counts or other mods as a target. The brief and the references decide the style.
+- `kit PROJECT boss` on a project from an older kit: an entity nobody edited is recognised and replaced, the constants it needs are added, and a note names what to refresh.
+- `devshots --subject` says when the project's driver is older than the toolkit's; `--force` replaces it and keeps the scenes.
+- Existing pipelines: `pipeline PROJECT --mob NAME --force` refreshes `lib/` and keeps `mob/`. An entity from an older kit needs the `getBoundingBoxForCulling` override from `guide modelling engine`.
+
 ## 1.19.0 - 2026-12-22
 
 Models are judged by numbers as well as pictures, a check finds parts that come off the body, and the asset pipeline no longer limits cube count or forces the banded pixel-art look.

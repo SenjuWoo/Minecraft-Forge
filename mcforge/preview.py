@@ -348,6 +348,9 @@ def render(boxes: list[dict], *, size: int = 256, direction: Vector = (-0.62, -0
                     continue
                 point = tuple(local_origin[i] + local_direction[i] * t_near for i in range(3))
                 pixel = box["sample"](box["names"][hit_axis * 2 + hit_side], point)
+                if pixel is None and box["max"][hit_axis] - box["min"][hit_axis] < 1e-6:
+                    # a zero-thickness card with one face: the game does not cull it, so it shows from behind too
+                    pixel = box["sample"](box["names"][hit_axis * 2 + 1 - hit_side], point)
                 if pixel is None or pixel[3] < 16:
                     continue
                 normal = [0.0, 0.0, 0.0]

@@ -89,3 +89,41 @@ def resolve_sources(project: Path) -> dict:
     raise ValueError(f"No prepared sources for NeoForge {version} in this project. "
                      f"Run: gradle \"{project}\" createMinecraftArtifacts. "
                      "ModDevGradle skips sources with CI=true; set CI=false only for the preparation command if needed")
+
+
+def library_classes(project: Path, query: str, limit: int = 20) -> dict:
+    """Class files of the project's Modrinth libraries whose constant pool holds `query`: those JARs ship no sources, so the
+    answer is where to point javap. Reads the Gradle cache only; nothing is executed."""
+    from .workbench import gradle_homes
+    names = {query.encode(), query.replace(".", "/").encode()}
+    wanted = query.replace("/", ".")
+
+    def rank(row):                                           # the class of that name, one whose name holds it, then its users
+        name = row["class"]
+        return (name != wanted, name.rsplit(".", 1)[-1] != wanted.rsplit(".", 1)[-1], wanted.casefold() not in name.casefold())
+    build = next((project / n for n in ("build.gradle", "build.gradle.kts") if (project / n).is_file()), None)
+    pins = re.findall(r"maven\.modrinth:([\w.-]+):([\w.+-]+)", build.read_text(encoding="utf-8")) if build else []
+    found, searched = [], []
+    for slug, version in dict.fromkeys(pins):
+        for jar in sorted(jar for home in gradle_homes()
+                          for jar in (home / "caches/modules-2/files-2.1/maven.modrinth" / slug / version).glob("*/*.jar")):
+            searched.append(f"{slug}:{version}")
+            try:
+                with zipfile.ZipFile(jar) as archive:
+                    if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
+                        continue
+                    for item in archive.infolist():
+                        if item.filename.endswith(".class") and item.file_size <= MAX_METADATA_BYTES \
+                                and any(name in data for data in (archive.read(item),) for name in names):
+                            found.append({"library": slug, "jar": str(jar), "class": item.filename[:-6].replace("/", ".")})
+            except (OSError, zipfile.BadZipFile):
+                continue
+    found.sort(key=rank)
+    result = {"libraries": searched, "library_classes": found[:limit]}
+    if found:
+        result["next"] = f'javap -p -cp "{found[0]["jar"]}" {found[0]["class"]}'
+    elif not pins:
+        result["note"] = "only the Minecraft and loader sources were searched: the build file names no Modrinth library (libs --add writes one)"
+    elif not searched:
+        result["note"] = "only the Minecraft and loader sources were searched: the project's library JARs are not in the Gradle cache yet (build once)"
+    return result

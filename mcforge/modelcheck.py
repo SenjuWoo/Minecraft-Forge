@@ -179,6 +179,11 @@ def check_model(path: Path, eps: float = 0.01) -> dict:
     for box in boxes:
         frames.setdefault(box["frame"], []).append(box)
     findings = []
+    # Both sides of a zero-thickness cube: entity render types do not cull, so the two faces flicker against each other.
+    doubled = [] if kind == "block" else [
+        {"cube": box["name"], "bone": box["bone"], "faces": list(pair)} for box in boxes for axis, pair in enumerate(
+            ((NAMES[(0, -1)], NAMES[(0, 1)]), (NAMES[(1, -1)], NAMES[(1, 1)]), (NAMES[(2, -1)], NAMES[(2, 1)])))
+        if box["max"][axis] - box["min"][axis] < 1e-6 and set(pair) <= set(box["faces"])]
     for members in frames.values():
         for axis in range(3):
             sides = [b for b in range(3) if b != axis]
@@ -202,6 +207,9 @@ def check_model(path: Path, eps: float = 0.01) -> dict:
                                          "overlap": [round(high - low, 4) for low, high in rect]})
     return {"file": str(path), "format": kind, "cubes": len(boxes), "frames": len(frames), "eps": eps,
             "z_fighting": findings, "status": "z_fighting" if findings else "clean",
+            **({"double_sided_planes": len(doubled), "double_sided_examples": doubled[:5],
+                "double_sided_note": "zero-thickness cubes with both faces: they flicker in game under a no-cull render type; "
+                                     "delete one face of each"} if doubled else {}),
             "note": "Cubes are compared within one rigid frame (same rotations about the same pivots) at the rest pose; "
                     "posed frames and cubes in different frames are not checked. Every cube counts as opaque, so an overlap "
                     "covered by another cube is skipped."}

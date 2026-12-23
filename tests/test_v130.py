@@ -205,6 +205,7 @@ class DevShotsTests(Temp):
             devshots.SUBJECT_PROVIDER, "systemProperty 'mcforge.devshots.subject', 'multi:moobloom'"), encoding="utf-8")
         result = devshots.add_devshots(project, "multi:glare")
         self.assertEqual(result["status"], "subject_switched")
+        self.assertIn("--force replaces it", result["note"])          # the edited (or older) driver is named, not silently kept
         self.assertEqual(json.loads((project / "mcforge-project.json").read_text())["devshots"], {"subject": "multi:glare"})
         text = build.read_text(encoding="utf-8")
         self.assertEqual(text.count(devshots.BEGIN), 1)

@@ -17,13 +17,15 @@ import sys
 # Startup cost is paid by every command: the network stack, logging, archive readers and the pack inspector are
 # imported by the commands that use them (about 80 ms of a 175 ms start before).
 from . import __version__
-from .names import CONTENT_KINDS, PALETTES, STYLES
+from .names import CONTENT_KINDS, DEFAULT_EXAMPLE, EXAMPLES as EXAMPLES_AVAILABLE, PALETTES, STYLES
 from .workbench import ROOT, check_java, guard_output, init_project, java_candidates, quickstart_project, run_gradle, verify_vendor
 
 GUIDES = {"workflow": "WORKFLOW.md", "neoforge": "NEOFORGE.md", "fabric": "FABRIC.md", "forge": "FORGE.md", "content": "CONTENT.md",
           "assets": "ASSETS.md", "libraries": "LIBRARIES.md", "launchers": "LAUNCHERS.md", "packs": "PACKS.md",
           "tools": "TOOLS.md", "testing": "TESTING.md", "entities": "ENTITIES.md", "audio": "AUDIO.md", "api": "API.md",
-          "mobs": "MOBS.md", "worldgen": "WORLDGEN.md", "backport": "BACKPORT.md", "performance": "PERFORMANCE.md"}
+          "mobs": "MOBS.md", "modelling": "MODELLING.md", "animation": "ANIMATION.md", "behaviour": "BEHAVIOUR.md",
+          "boss": "BOSSES.md", "worldgen": "WORLDGEN.md", "backport": "BACKPORT.md", "performance": "PERFORMANCE.md"}
+GUIDE_OUTLINE_BYTES = 14_000       # a longer guide opens as its introduction and section list; --full or a section word prints text
 LOCAL_GUIDE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-")
 
 
@@ -62,6 +64,53 @@ def guide_text(topic: str) -> str:
         return extra[topic].read_text(encoding="utf-8-sig")
     raise ValueError(f"Unknown guide {topic!r}: bundled {', '.join(sorted(GUIDES))}"
                      + (f"; local {', '.join(sorted(extra))}" if extra else ""))
+
+
+def guide_sections(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """(introduction, [(heading, block with its heading)]) at the `## ` level; headings inside code fences do not count."""
+    intro, blocks, fenced = [], [], False
+    for line in text.splitlines():
+        fenced ^= line.lstrip().startswith("```")
+        if line.startswith("## ") and not fenced:
+            blocks.append((line[3:].strip(), [line]))
+        else:
+            (blocks[-1][1] if blocks else intro).append(line)
+    return "\n".join(intro).strip(), [(name, "\n".join(lines).strip()) for name, lines in blocks]
+
+
+def guide_view(topic: str, words: list[str] | None = None, full: bool = False) -> dict:
+    """What `guide` prints: one section, the whole text, or for a long guide the introduction and an outline."""
+    text = guide_text(topic)
+    intro, blocks = guide_sections(text)
+    names = [name for name, _ in blocks]
+    if words:
+        want = [word.casefold() for word in words]
+        hits = [block for name, block in blocks if all(word in name.casefold() for word in want)]
+        if not hits:        # no heading says it: the sections whose text does
+            hits = [block for _, block in blocks if all(word in block.casefold() for word in want)]
+            if not hits:
+                raise ValueError(f"guide {topic} has no section about {' '.join(words)!r}; sections: {'; '.join(names)}")
+        return {"text": "\n\n".join(hits), "sections": names, "complete": False}
+    if full or len(text.encode("utf-8")) <= GUIDE_OUTLINE_BYTES or len(blocks) < 3:
+        return {"text": text, "sections": names, "complete": True}
+    rows = [f"- {name}  ({max(1, round(len(block) / 1000))} KB)" for name, block in blocks]
+    return {"text": f"{intro}\n\nSections (`guide {topic} WORD` prints the ones whose heading has the word, "
+                    f"`guide {topic} --full` everything):\n\n" + "\n".join(rows), "sections": names, "complete": False}
+
+
+def guide_find(words: list[str]) -> list[dict]:
+    """Sections of every guide that mention all the words: heading hits first."""
+    want, found = [word.casefold() for word in words], []
+    for topic in [*sorted(GUIDES), *sorted(local_guides())]:
+        for name, block in guide_sections(guide_text(topic))[1]:
+            low = block.casefold()
+            if all(word in low for word in want):
+                line = next((row.strip() for row in block.splitlines()[1:] if any(word in row.casefold() for word in want)), "")
+                found.append({"guide": topic, "section": name, "heading": all(word in name.casefold() for word in want),
+                              "hits": sum(low.count(word) for word in want), "line": line[:160]})
+    return sorted(found, key=lambda row: (not row["heading"], -row["hits"]))[:15]
+
+
 OPTIONAL_TOOLS = ("blockbench", "magick", "ffmpeg", "krita", "gimp", "aseprite", "audacity", "blender", "rg")
 
 
@@ -782,8 +831,10 @@ def parser() -> argparse.ArgumentParser:
     pipe.add_argument("--dir", type=Path, dest="directory", help="pipeline folder (default: asset-pipeline beside the project)")
     pipe.add_argument("--force", action="store_true", help="refresh lib/ and the entry script; mob/, palette.json and pipeline.json are kept")
     pipe.add_argument("--add", action="store_true", help="add another mob to an existing pipeline (mobs/NAME/, one shared lib)")
-    pipe.add_argument("--example", action="store_true", help="write the worked example creature into mob/ instead of the blockout "
-                      "skeleton (to read for API usage; a finished example anchors a new design to its body plan)")
+    pipe.add_argument("--example", nargs="?", const=DEFAULT_EXAMPLE, choices=EXAMPLES_AVAILABLE, metavar="NAME",
+                      help=f"write a worked creature into mob/ instead of the blockout skeleton: {', '.join(EXAMPLES_AVAILABLE)} (default "
+                           f"{DEFAULT_EXAMPLE}: smooth surfaces, horns, cards; wisp: voxel sculpt). To read for API usage: a "
+                           "finished example anchors a new design to its body plan")
     pipe.add_argument("--layout", choices=["mobs", "primary"], help="mobs: every mob in its own mobs/NAME/ folder, the first one "
                       "too (on an existing flat pipeline: moves the first mob there); primary (default for new pipelines): the "
                       "first mob in mob/")
@@ -829,7 +880,9 @@ def parser() -> argparse.ArgumentParser:
     gradle.add_argument("--log", type=Path, help="write to a new log file; default is a unique file in PROJECT/build/mcforge/logs")
     gradle.add_argument("--json", action="store_true", help="one JSON result (exit_code, log, failure tail) instead of progress lines")
     guide = commands.add_parser("guide", help="load just one focused agent reference (guide list shows bundled and local ones)")
-    guide.add_argument("topic", help="one of: " + ", ".join(sorted(GUIDES)) + ", list, or a local guide name")
+    guide.add_argument("topic", help="one of: " + ", ".join(sorted(GUIDES)) + ", list, find, or a local guide name")
+    guide.add_argument("section", nargs="*", help="only the sections about these words (after find: words to look for in every guide)")
+    guide.add_argument("--full", action="store_true", help="a long guide whole instead of its outline")
     guide.add_argument("--json", action="store_true", help="the guide as JSON {topic, path, text} instead of plain text")
     search = commands.add_parser("search", help="query Modrinth, filtered to one loader and an exact Minecraft version")
     search.add_argument("query")
@@ -1156,11 +1209,15 @@ def main(argv=None) -> int:
             if args.topic == "list":
                 emit({"bundled": sorted(GUIDES), "local": {name: str(path) for name, path in sorted(local_guides().items())},
                       "local_folders": [str(folder) for folder in local_guide_dirs()]})
+            elif args.topic == "find":
+                if not args.section:
+                    raise ValueError("guide find needs the words to look for, e.g. guide find glow mask")
+                emit({"find": args.section, "sections": guide_find(args.section), "read": "guide TOPIC WORDS-OF-THE-SECTION"})
             elif args.json:
                 path = ROOT / "docs" / GUIDES[args.topic] if args.topic in GUIDES else local_guides().get(args.topic)
-                emit({"topic": args.topic, "path": str(path) if path else None, "text": guide_text(args.topic)})
+                emit({"topic": args.topic, "path": str(path) if path else None, **guide_view(args.topic, args.section, args.full)})
             else:
-                print(guide_text(args.topic))
+                print(guide_view(args.topic, args.section, args.full)["text"])
         elif args.command == "search":
             emit(search_mods(args.query, args.minecraft, args.loader))
         elif args.command == "sources":
@@ -1178,9 +1235,15 @@ def main(argv=None) -> int:
                         print(f"Source: {archive}", flush=True)
                     codes.append(search_sources(Path(archive), args.path) if collected is None
                                  else search_sources(Path(archive), args.path, collected))
+                extra = {}
+                if 0 not in codes:                           # not in the game or loader: say where in the libraries it is
+                    from .sources import library_classes
+                    extra = library_classes(Path(args.project), args.path)
                 if collected is not None:
-                    emit({"query": args.path, "results": collected})
-                return 0 if 0 in codes else max(codes)
+                    emit({"query": args.path, "results": collected} | extra)
+                elif extra:
+                    emit(extra)
+                return 0 if 0 in codes or extra.get("library_classes") else max(codes)
             if args.path is None or args.query is None:
                 raise ValueError("Use sources SOURCE_PATH QUERY or sources --project PROJECT [QUERY]")
             if args.json:
