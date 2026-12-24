@@ -1,7 +1,5 @@
-"""The geometry of the worked beast, one method per part: lofts for the trunk and muscles, boxes for hooves and the bone
-mask, horns for the antlers and spines, a chain for the tail, cards for mane and moss, panels for the ears.
-
-Read it for how the methods combine, not for a look to repeat: the next design picks its own mix (lib/boxes.py).
+"""Test fixture: exercises lofts, horns, boxes, chains, cards and panels of lib/boxes.py in one build. Not a model to learn from: its
+head reads as stacked slabs, its legs as barrels with ring seams, its antlers as planks.
 """
 from lib.boxes import box, card, chain, curve, fringe, horn, limb, loft, mirror, panel, tufts
 from lib.modeltools import Part

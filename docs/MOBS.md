@@ -16,9 +16,9 @@ Read this page, then one guide per stage, when you reach that stage:
 | GameTests, client runs, traces | `testing` |
 | Signatures, rendering conventions | `api`, `entities` |
 
-**How good should it be?** As good as you can make it. No guide, example or measurement in this toolkit is the level to reach:
-they hold engine facts, traps and working methods, written by earlier builders. When you know or find a better way,
-use it. Examples are for API usage; copying their body plan, style or numbers gives every mod the same mob.
+**How good should it be?** As good as you can make it. Nothing in this toolkit is the level to reach or the way it has to be built:
+it holds engine facts, traps and helpers, written by earlier builders. When you know or find a better way, use it.
+Copying the body plan, construction, style or numbers of another mob, this owner's earlier ones included, gives every mod the same mob.
 
 ## The path
 
@@ -50,17 +50,19 @@ Risk first, art last. Each stage has its own proof.
 
 1. **Brief to checklist.** Write `mob/look.py` CHECKLIST in the owner's words: one row per requested feature, mapped to the view that
    shows it. List the behaviour the same way, as planned GameTests. A feature without a row gets forgotten.
-2. **Design.** Decide silhouette, materials and what makes this creature unlike the last one, before opening `model.py`. With
-   references, name what each contributes.
-3. **Rig and blockout.** Bones, pivots, swap groups in `mob/rig.py`; flat-colour shapes in `mob/model.py`, one method per kind
-   of part (`guide modelling methods`). `all --validate`, then the client `turntable` and `uv` scenes: orientation, scale against the
-   hitbox, UV proof, once.
+2. **Design.** Decide silhouette, forms, materials and what makes this creature unlike the last one, before opening `model.py` or
+   reading what the helpers make: the design picks the construction, never the other way round. With references, name what
+   each contributes. A plan that names a helper instead of a form ("body from lofts") has skipped this step.
+3. **Rig and blockout.** Bones, pivots, swap groups in `mob/rig.py`; flat-colour masses in `mob/model.py`. `all --validate`, then the client `turntable` and `uv` scenes: orientation, scale against the
+   hitbox, UV proof, once. Pixels per block are free: `SCALE` in `<Mob>Renderer.java` is 16 / (your px per block), and `modelBox` in
+   the entity takes the same factor.
 4. **The riskiest mechanic.** Whatever defines the mob (a chain, a transformation, a ranged attack, a two-entity
    interaction): one working slice in a real client, measured with traces, before final art. If it fails twice, take the
    planned fallback.
 5. **Final form, then paint, then clips.** `sheets` and `anim sheet` after every change (seconds), the client run per stage
    (minutes). Criticise the sheet, fix the weakest thing, repeat.
-6. **Behaviour** as server-side state machines timed by ticks, each with GameTests.
+6. **Behaviour** as server-side state machines timed by ticks, each with GameTests. The kit's entity (a walker with one melee
+   swing and five clips) is a stand-in like the two boxes: replace its goals, attack and clip names with the design's.
 7. **Secondary motion**, traced and tuned (`build_assets.py springs`).
 8. **Sounds**: `build_assets.py sfx` synthesises a complete set first, so `audio-check` is green early; generated or
    recorded takes replace single events later.
@@ -101,7 +103,7 @@ Scripts are exact, mirrored and rerunnable; Blockbench is the better place to lo
    clips and every validator run as before. `bbimport drop` returns to the generators.
 
 `mob/rig.py` stays the authority for bones: every group must be a rig bone with the rig's pivot and rest rotation. Meshes are
-refused (GeckoLib geometry is cubes), locators skipped; colours outside the palette, shared or mirrored UVs and textures at a whole multiple of
+refused (the importer writes cubes only; `guide modelling draws` has the mesh route), locators skipped; colours outside the palette, shared or mirrored UVs and textures at a whole multiple of
 the UV size are fine. `extra_textures()` overlays are not regenerated from an edit. `texture` never overwrites a file
 saved in Blockbench since it last wrote it. Do shape work in code first: once an edit is imported it is the model.
 

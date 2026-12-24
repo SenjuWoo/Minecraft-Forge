@@ -16,6 +16,7 @@ import wave
 
 from mcforge import audiocheck, devshots, kit, pipeline
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 from tests.test_v130 import ogg
 from tests.test_v140 import HAVE_NUMPY
@@ -65,7 +66,7 @@ class PipelineLessons(Temp):
         (self.root / "mod").mkdir()
         self.project = self.root / "mod" / "source"
         init_project(self.project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        self.pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
+        self.pipe = Path(pipeline_fixture.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
         kit.add_kit(self.project, "geomob", "cave_stalker")
         self.env = dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT),
                         MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"]))

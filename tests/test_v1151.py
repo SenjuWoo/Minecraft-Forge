@@ -13,6 +13,7 @@ import unittest
 
 from mcforge import pipeline
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 from tests.test_v140 import HAVE_NUMPY
 
@@ -33,7 +34,7 @@ class Pipeline(Temp):
         (self.root / "mod").mkdir()
         self.project = self.root / "mod" / "source"
         init_project(self.project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        self.pipe = Path(pipeline.add_pipeline(self.project, "critter", example="wisp")["pipeline"])
+        self.pipe = Path(pipeline_fixture.add_pipeline(self.project, "critter", example="wisp")["pipeline"])
         self.env = dict(os.environ, PIPELINE_NO_VENV="1", PYTHONPATH=str(ROOT),
                         MCFORGE_COMMAND=json.dumps([sys.executable, "-m", "mcforge"]))
 
@@ -89,12 +90,15 @@ class Pipeline(Temp):
             bones = [{"name": "head", "cubes": [snout, behind]}, {"name": "eyes_open", "cubes": [plate]},
                      {"name": "eyes_closed", "cubes": [closed]}]
             swaps = {"eyes": ["eyes_open", "eyes_closed"]}
+            names = [bone["name"] for bone in bones]
             print(json.dumps({"hit": pierced_plates(bones, swaps),
+                              "meant": pierced_plates(bones, swaps, [(b, a) for a in names for b in names]),
                               "clean": pierced_plates([bones[0] | {"cubes": [behind]}, *bones[1:]], swaps)}))
         """).strip().splitlines()[-1])
         self.assertEqual(len(out["hit"]), 2)          # each eye plate once; open/closed siblings never count
         self.assertTrue(all("head" in e for e in out["hit"]))
         self.assertEqual(out["clean"], [])
+        self.assertEqual(out["meant"], [])            # pairs the mob lists in PLATE_JOINTS
 
     def test_reference_compare_sheet(self):
         self.build("all")

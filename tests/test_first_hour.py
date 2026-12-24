@@ -16,6 +16,7 @@ import unittest
 from mcforge import pipeline
 from mcforge.pixelart import read_png
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 from tests.test_v140 import HAVE_NUMPY
 
@@ -84,7 +85,7 @@ class ComesApart(Temp):
         (self.root / "mod").mkdir()
         project = self.root / "mod/source"
         init_project(project, "probe", "dev.example.probe", "Probe", target_id="neoforge-1.21.1")
-        self.pipe = Path(pipeline.add_pipeline(project, "critter", example="wisp")["pipeline"])
+        self.pipe = Path(pipeline_fixture.add_pipeline(project, "critter", example="wisp")["pipeline"])
         self.build("rig")
         self.build("model")
 

@@ -32,7 +32,7 @@ Guides, one at a time: `guide workflow|neoforge|fabric|forge|content|entities|mo
 
 ## Rules
 
-- No quality ceiling and no house style. Guides, examples and measured mods hold engine facts and working methods, not a level to reach or a look to copy. The brief and references decide the style; go past the examples whenever you can.
+- No quality ceiling, no house style, no default construction. Guides, helpers and measured mods hold engine facts and tools, not a level to reach, a look to copy or the way a part has to be built. The brief, the references and your own judgement decide; go past them whenever you can.
 - Match the target the user's pack runs (`instances`). Moving a project to another Minecraft or loader version is a port, not an upgrade. Fetched (`--fetch`) targets were not built by this release; say so.
 - Read exact signatures in the prepared sources or version-specific official docs before writing Java. Generated content classes are a starting point the user owns.
 - Launcher instances, installed mods, configs, saves and supplied references are **read-only**. `deploy --apply`, `mod-add --apply` and `worldpainter --instance --apply` are the only writes into an instance and need the user's request.

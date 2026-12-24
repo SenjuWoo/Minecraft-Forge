@@ -15,6 +15,7 @@ import unittest
 
 from mcforge import devlog, javagen, pipeline, scaffold
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 from tests.test_v140 import HAVE_NUMPY
 
@@ -177,11 +178,11 @@ class Pipeline(Temp):
         self.assertEqual(stale.returncode, 1)
         self.assertIn("STALE: sprites", stale.stdout)
         self.assertNotIn("STALE: texture", stale.stdout)
-        other = Path(pipeline.add_pipeline(self.project, "wisp", self.root / "mod" / "example-pipe", example="wisp")["pipeline"])
+        other = Path(pipeline_fixture.add_pipeline(self.project, "wisp", self.root / "mod" / "example-pipe", example="wisp")["pipeline"])
         self.assertIn('("tail", "hips"', (other / "mob/rig.py").read_text(encoding="utf-8"))
 
     def test_lib_fixes(self):
-        pipe = Path(pipeline.add_pipeline(self.project, "critter", example="wisp")["pipeline"])
+        pipe = Path(pipeline_fixture.add_pipeline(self.project, "critter", example="wisp")["pipeline"])
         self.build(pipe, "rig")
         out = json.loads(self.snippet(pipe, """
             import numpy as np
@@ -213,7 +214,7 @@ class Pipeline(Temp):
         self.assertLessEqual(out["peak"], 10 ** (-1 / 20) + 1e-6)
 
     def test_clip_validators_and_read_only_spring_validate(self):
-        pipe = Path(pipeline.add_pipeline(self.project, "critter", example="wisp")["pipeline"])
+        pipe = Path(pipeline_fixture.add_pipeline(self.project, "critter", example="wisp")["pipeline"])
         self.build(pipe, "all", "--validate")
         clips = pipe / "mob/clips.py"
         good = clips.read_text(encoding="utf-8")

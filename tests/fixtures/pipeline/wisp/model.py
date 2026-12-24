@@ -1,37 +1,5 @@
-"""The geometry of this mob as implicit shapes and hand-placed boxes. Edit this file; lib/modeltools.py voxelises
-it, removes buried faces, keeps blobs from z-fighting and writes the GeckoLib geometry.
-
-Coordinates are Blockbench pixels (y up, front -Z, +X the model's own right side); 16 px is one block at
-renderer scale 1. Every part belongs to one bone of mob/rig.py and one material of mob/paint.py.
-
-What worked across finished mobs:
-- Block out the whole silhouette first (large cells, flat colours), prove orientation and scale in a client, then
-  refine. A wrong proportion found after painting costs the painting.
-- Cell size (`cell`) is the size of the steps: 1 px on the large forms here, 0.5 px on the face, hands and small features.
-- Texel density (tpp): 2 per pixel sits beside vanilla and 32x packs; 4 on the face and other detail areas; raw
-  boxes for pixel-art plates (eyes, mouths) so they stay crisp.
-- Cube count has no engine limit; a client run's perf probe tells what a mob costs.
-- Overlapping parts on different bones (thigh into hip, arm into shoulder) hide the joint when it bends: let the
-  child's shape start inside the parent's.
-- Parts that swap (expressions, props) are separate blobs on separate bones at the same place; give each a small
-  `stagger` so their coplanar faces differ.
-
-Oriented parts (frame=):
-- Anything that sits at an angle to the world axes (a limb, horn, tail, ear, blade, wing, a tilted plate) gets a
-  frame: `f = Frame.along(a, b, axis)` and author the shape straight along that local axis from a to f.local(b).
-  It is voxelised in its own frame and GeckoLib turns its cubes, so the steps follow the limb: a tilted capsule
-  costs what an upright one costs (often a third of the world-aligned cubes) and loses its stair-steps. Pick the
-  axis nearest the direction ("-y" for legs and arms, "+y" for ears and horns, "+z" for tails).
-- Frame coordinates are model coordinates turned about the pivot (f.local(pivot) == pivot), not offsets from it:
-  author every framed shape, box and lo/hi where the part sits, near the pivot, converting model points with
-  f.local(p); a shape centred on the origin lands far from its bone.
-- Leave the body masses (torso, head, pelvis) unframed: they are upright, and the body union, AO and position rules
-  in mob/paint.py are simplest in model space. Material rules still see model-space P and N on framed parts.
-- A frame is static rest geometry inside its bone; animation turns the bone on top of it. Pivot frames at the joint
-  the bone turns about. A bone with a rest rotation needs local=True on its framed parts.
-- both() mirrors the frame with the shape. Two parts of different frames that touch flat-on fail `model --validate`
-  (model-check cannot see that pair): move one by a fraction of a pixel or let one sink into the other.
-- Detail that is two texels wide is paint, not cubes: trims, plates, scales and markings live in mob/paint.py.
+"""Test fixture: exercises the voxeliser, framed parts, swap plates and mirrored blobs in one build. Not a model to learn from: every
+slope comes out in steps.
 """
 from lib.modeltools import Frame, Part
 from lib.sdf import box, capsule, ellipsoid, mirror_x, smooth_union, superellipsoid  # noqa: F401  (box: a blob alternative)

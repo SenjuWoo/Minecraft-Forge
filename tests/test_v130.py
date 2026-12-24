@@ -104,10 +104,10 @@ class VoxelTests(Temp):
         report = built["report"]
         self.assertGreater(report["faces_omitted"], 0)
         self.assertEqual(report["warnings"], [])
-        path = self.root / "toad.geo.json"
+        path = self.root / "example.geo.json"
         path.write_text(json.dumps(built["geo"]), encoding="utf-8")
         self.assertEqual(modelcheck.check_model(path)["status"], "clean")
-        bbmodel = self.root / "toad.bbmodel"
+        bbmodel = self.root / "example.bbmodel"
         bbmodel.write_text(json.dumps(built["bbmodel"]), encoding="utf-8")
         self.assertEqual(modelcheck.check_model(bbmodel)["status"], "clean")
         description = built["geo"]["minecraft:geometry"][0]["description"]
@@ -128,8 +128,8 @@ class VoxelTests(Temp):
         code, output, _ = self.invoke(["voxel", str(ROOT / "templates/voxel/example.json"), "--project", str(project)])
         self.assertEqual(code, 0)
         result = json.loads(output)
-        self.assertTrue((project / "src/main/resources/assets/probe/geo/entity/bog_toad.geo.json").is_file())
-        self.assertTrue((project / "blockbench/bog_toad_uvtest.png").is_file())
+        self.assertTrue((project / "src/main/resources/assets/probe/geo/entity/voxel_example.geo.json").is_file())
+        self.assertTrue((project / "blockbench/voxel_example_uvtest.png").is_file())
         self.assertEqual(result["model_check"]["status"], "clean")
         self.assertEqual(self.invoke(["voxel", str(ROOT / "templates/voxel/example.json"), "--project", str(project)])[0], 2)
 

@@ -1,5 +1,5 @@
-"""1.20.0: models that are not stacks of voxels by default - lofts, horns, cards and paint brushes in the pipeline, two
-worked examples, starter mobs with turned parts, guides that open by section, and no quality ceiling in any of them."""
+"""1.20.0: models that are not stacks of voxels by default - lofts, horns, cards and paint brushes in the pipeline,
+starter mobs with turned parts, guides that open by section. 1.21.0: no text that ties a form to a construction."""
 from __future__ import annotations
 
 import hashlib
@@ -19,9 +19,10 @@ import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 
 from mcforge import __main__ as cli, kit, modelcheck, pipeline, shapes, sources
-from mcforge.names import DEFAULT_EXAMPLE, EXAMPLES
+from mcforge.product import product_files
 from mcforge.pixelart import blank, png_bytes, put, read_png
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 from tests.test_v140 import HAVE_NUMPY
 
@@ -64,7 +65,7 @@ class Guides(unittest.TestCase):
         self.assertEqual(json.loads(out)["sections"][0]["guide"], "modelling")
         code, out, _ = run("guide", "modelling", "zebra-crossing", "--json")
         self.assertEqual(code, 2)
-        self.assertIn("Methods", json.loads(out)["error"])
+        self.assertIn("Helpers", json.loads(out)["error"])
         self.assertEqual(run("guide", "find", "--json")[0], 2)
         view = json.loads(run("guide", "testing", "--json")[1])
         self.assertEqual((view["topic"], view["complete"]), ("testing", False))
@@ -84,6 +85,32 @@ class Guides(unittest.TestCase):
         self.assertGreater(len(files), 60)
         for path in files:
             self.assertIsNone(banned.search(path.read_text(encoding="utf-8")), path)
+
+    def test_no_text_ties_a_body_part_to_a_construction_or_points_at_a_finished_creature(self):
+        """1.20.0 cured one default (voxel steps) by naming another (lofts for torsos and limbs), and every mob came out slabby."""
+        part = r"(?:torso|bell(?:y|ies)|skull|muscle|limb|neck|trunk|thigh|haunch|antler|claw|body|bodies)s?"
+        how = r"(?:`?loft`?s?|`?horn\(|voxel sculpt|`blob`|superellipsoids?|`?sdf`?|trimmed plates)"
+        steer = re.compile(rf"(?:build|make|model|sculpt)\w* (?:the |a |every )?{part}\b[^.\n]{{0,40}}\b(?:with|from|as|of) {how}|"
+                           rf"\b{part}\b[^.|\n]{{0,40}}(?:\||:) *{how}|{how}[^.|\n]{{0,60}}: [^.\n]{{0,40}}\b{part}\b|"
+                           r"(?:pick|choose) the (?:modelling )?method|method per (?:kind of )?part|--example|mossback|geometry has cubes only|"
+                           r"geometry is cubes|meshes cannot|organic (?:parts|voxel)|enough for smooth", re.I)
+        files = [ROOT / "README.md", ROOT / "AGENTS.md", *(ROOT / "docs").glob("*.md"), *(ROOT / "skills").rglob("*.md"),
+                 *(ROOT / "templates/pipeline").rglob("*.py"), *(ROOT / "templates/pipeline").rglob("*.md"), *(ROOT / "mcforge").glob("*.py")]
+        for path in files:
+            found = steer.search(path.read_text(encoding="utf-8"))
+            self.assertIsNone(found, f"{path}: {found and found[0]}")
+        for old in ("Pick the modelling method per part", "build the body with `loft`", "torso, belly, muscle, skull | `loft(points)`",
+                    "a smooth surface of trimmed plates around a line of rings: torso, limb", "Meshes are refused (GeckoLib geometry is cubes)"):
+            self.assertIsNotNone(steer.search(old), old)
+        # the kit's entity is a stand-in: the clip names it needs are the ones mob/clips.py lists as free to change
+        entity = (ROOT / "templates/kit/geomob/Entity.java").read_text(encoding="utf-8")
+        clips = (ROOT / "templates/pipeline/mob/clips.py").read_text(encoding="utf-8")
+        played = {name.lower() for name in re.findall(r"Clips\.([A-Z]+)\b", entity)}
+        listed = re.search(r"the kit's entity plays: ([^.]+)\.", clips)[1]
+        self.assertEqual(played, set(re.findall(r"\w+", re.sub(r"\([^)]*\)", "", listed))))
+        # the stand-in uses plain boxes, nothing with a look of its own
+        skeleton = (ROOT / "templates/pipeline/mob/model.py").read_text(encoding="utf-8").split("def parts()")[1]
+        self.assertEqual(set(re.findall(r"boxes\.(\w+)|sdf\.(\w+)", skeleton)), {("box", "")})
 
 
 class Cards(Temp):
@@ -295,7 +322,7 @@ class Pipeline(Temp):
         return done.stdout
 
     def test_mossback_builds_clean_and_is_not_made_of_upright_cubes(self):
-        result = pipeline.add_pipeline(self.project, "moss_beast", example="mossback")
+        result = pipeline_fixture.add_pipeline(self.project, "moss_beast", example="mossback")
         out = self.build(Path(result["pipeline"]), "all", "--validate")
         self.assertIn("z_fighting=0", out)
         cubes, turned = re.search(r"model validate moss_beast: (\d+) cubes, (\d+) rotated", out).groups()
@@ -353,15 +380,17 @@ class Pipeline(Temp):
         listed = self.build(pipe, "helpers", "ribbon")
         self.assertIn("boxes.blade(name, bone, mat, points, width", listed)
         self.assertNotIn("sdf.torus", listed)
+        for word, line in (("surface_plates", "modeltools.surface_plates(name, bone"), ("stamp", "painter.Ctx.stamp(rows, center"),
+                           ("along", "voxel.Frame.along(a, b"), ("ramp_from_image", "palette.ramp_from_image(image_path")):
+            self.assertIn(line, self.build(pipe, "helpers", word))
 
-    def test_example_names(self):
-        self.assertEqual({p.name for p in (ROOT / "templates/pipeline/examples").iterdir() if p.is_dir()}, set(EXAMPLES))
-        self.assertIn(DEFAULT_EXAMPLE, EXAMPLES)
-        with self.assertRaisesRegex(ValueError, "mossback, wisp"):
-            pipeline.add_pipeline(self.project, "a_mob", example="dragon")
-        self.assertFalse((self.project.parent / "asset-pipeline").exists())
-        args = cli.parser().parse_args(["pipeline", "P", "--mob", "x", "--example"])
-        self.assertEqual(args.example, DEFAULT_EXAMPLE)
+    def test_no_finished_creature_ships(self):
+        """One in an agent's reach becomes the body plan and construction of its next mob."""
+        shipped = [path.relative_to(ROOT).as_posix() for path in product_files(ROOT)]
+        self.assertEqual([name for name in shipped if "fixtures" in name or "example" in name], ["templates/voxel/example.json"])
+        spec = json.loads((ROOT / "templates/voxel/example.json").read_text(encoding="utf-8"))
+        self.assertEqual([blob["name"] for blob in spec["blobs"]], ["a", "b"])
+        self.assertNotIn("example", vars(cli.parser().parse_args(["pipeline", "P", "--mob", "x"])))
 
     def test_lofts_cards_brushes_and_frame_separation(self):
         pipe = Path(pipeline.add_pipeline(self.project, "a_mob")["pipeline"])

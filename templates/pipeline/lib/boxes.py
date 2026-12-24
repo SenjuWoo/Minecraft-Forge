@@ -1,29 +1,16 @@
-"""Geometry built from placed pieces: turned boxes, curved chains, smooth faceted surfaces and cut-out planes.
+"""Placed pieces for mob/model.py: turned boxes, tubes of flat plates and cut-out planes. An inventory, not a recommendation: no
+function belongs to a body part, none is the default, and a shape none of them makes is a function you write in mob/.
 
-There is no house style. Pick the method per part from what the part is and what the brief asks for, and mix them freely:
+Every function returns a list of lib.modeltools.Part, so a model is a sum of them:
 
-| The part | Method |
-|---|---|
-| Flat or hard-edged: plates, crates, blades, skulls, blocky vanilla-like masses | box, limb, shell |
-| Bends or tapers along a line: horns, claws, tines / tails, necks, tentacles, fingers | horn (mitred spike) / chain (one turned box per bone) |
-| Round or organic and meant to look smooth: torsos, muscles, bellies, heads, thick limbs | loft (tilted plates trimmed to shape: a low-poly surface without stair-steps) |
-| Thin or ragged: fur, manes, cloth, leaves, feathers, fins, wing membranes | card, fringe, panel; tufts (cards rooted all over a loft) |
-| A voxel-sculpted look, or a form only an implicit shape describes | lib/sdf.py with Part(kind="blob"): every curve comes out in steps |
-
-Every function returns a list of lib.modeltools.Part, so mob/model.py adds them up:
-
-    p  = loft("torso", "torso", "hide", [(0, 20, 6), (0, 27, 2), (0, 33, -5)], [(12, 11), (17, 15), (13, 12)], sides=10)
-    p += limb("thigh_l", "thigh_l", "hide", hip, knee, w=7, d=8)              # one box from joint to joint
-    p += horn("antler_l", "head", "bone", [(-4, 44, -8), (-9, 50, -6), (-8, 58, -10)], 3.2, 0.8, segments=6)
-    p += chain("tail", ["tail_1", "tail_2", "tail_3"], "hide", points, sizes)  # one box per bone along a line
-    p += fringe("mane", "torso", "fur", (-8, 38, 3), (8, 38, 3), length=9, lean=25, rows=2)
-    p += tufts("shag", "fur", on=p[:20], length=6, lift=22, where=lambda at, normal: normal[1] > 0)
-    p += panel("web_l", "wing_l", "membrane", [shoulder, elbow, tip, hip])     # any flat outline, seen from both sides
+    p  = box("block", "body", "mat", (0, 8, 0), (6, 6, 6), (0, 20, 0))         # name, bone, material first
     p += mirror(left_parts)                                                    # *_l parts and bones -> *_r
+
+`build_assets.py helpers` prints all signatures. `guide modelling helpers` says how each construction shows up close.
 
 Coordinates are Blockbench pixels (y up, front -Z, +X the model's own right side), rotations Blockbench degrees, sizes
 full widths. `tpp` is texels per pixel, free per part. `round` (0..1) bends the shading of a box's faces toward its
-corners so a big box reads as a rounded mass; the painter gives all these parts contact shadows from each other. Parts
+corners; the painter gives all these parts contact shadows from each other. Parts
 that share a face plane are separated for you (voxel.separate_frames), so place them where the design wants them.
 """
 from __future__ import annotations
@@ -111,7 +98,7 @@ def _sizes(sizes, n):
 
 
 def chain(name, bones, mat, points, sizes, over=0.75, **kw) -> list:
-    """One turned box per segment of points[0] -> points[1] -> ...: tails, necks, tentacles, spines, fingers. `bones` is
+    """One turned box per segment of points[0] -> points[1] -> ... `bones` is
     one bone or one per segment (pivot each at its segment's first point); `sizes` is one size, (first, last), or one
     per segment, each a number or (w, d). Bend the line with curve(points, n)."""
     n = len(points) - 1
@@ -127,8 +114,8 @@ def chain(name, bones, mat, points, sizes, over=0.75, **kw) -> list:
 
 
 def horn(name, bone, mat, points, thick, tip, segments=4, sides=4, **kw) -> list:
-    """A curved, tapering spike on one bone: horns, antler tines, claws, thorns, hooked blades. `sides` corners with
-    mitred joints (4 a square bar, 6-8 round); sides=0 stacks one turned box per segment instead."""
+    """A curved, tapering loft on one bone: one flat plate per side and segment, mitred at every bend. sides=4 is a square bar;
+    sides=0 stacks one turned box per segment instead."""
     line = curve(points, segments)
     if not sides:
         kw.setdefault("over", 0.4)
@@ -137,7 +124,7 @@ def horn(name, bone, mat, points, thick, tip, segments=4, sides=4, **kw) -> list
 
 
 def card(name, bone, mat, at, size, rot=(0, 0, 0), pivot=None, **kw) -> list:
-    """A cut-out plane (one entry of `size` is 0): fur tufts, fringe, torn cloth, leaves, wing membranes, manes. Its
+    """A cut-out plane (one entry of `size` is 0). Its
     material returns RGBA and leaves the texels outside the outline transparent (lib/brushes.py ragged, blades,
     outline). Seen from both sides."""
     if sorted(size)[0] != 0:
@@ -147,8 +134,8 @@ def card(name, bone, mat, at, size, rot=(0, 0, 0), pivot=None, **kw) -> list:
 
 
 def fringe(name, bone, mat, a, b, length, lean=20.0, rows=1, step=None, out=None, **kw) -> list:
-    """Rows of cut-out cards hanging from the edge a -> b and leaning `lean` degrees away from the body: fur collars,
-    skirts of moss or cloth, feathers. `out` is the way they lean (default: horizontally across the edge, away from the
+    """Rows of cut-out cards hanging from the edge a -> b and leaning `lean` degrees away from the body.
+    `out` is the way they lean (default: horizontally across the edge, away from the
     model's axis). Further rows hang `step` px lower (default half the length) and lean a little more."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     if np.linalg.norm(b - a) < 1e-6:
@@ -187,7 +174,7 @@ def fringe(name, bone, mat, a, b, length, lean=20.0, rows=1, step=None, out=None
 
 
 def tufts(name, mat, on, length, along=(0, -1, 0), lift=20.0, width=1.15, where=None, bone=None, **kw) -> list:
-    """Cut-out cards rooted on the surface of a loft, one per plate: shaggy fur, feathers, moss, scales that stand off.
+    """Cut-out cards rooted on the surface of a loft, one per plate.
     on: the parts a loft() returned; each card hangs along `along` laid into its plate and stands `lift` degrees off it.
     length: px, or a function of the plate's centre; width: share of the plate's width; where(centre, normal) picks the
     plates (points and directions in model space)."""
@@ -240,8 +227,7 @@ def _plate(name, bone, mat, outline, x, y, thick, margin, hide, lift=0.0, **kw) 
 
 
 def panel(name, bone, mat, points, up=None, **kw) -> list:
-    """A flat cut-out plane with any outline (3 or more points, in order, concave allowed): wing membranes, fins, capes,
-    banners, big leaves. Seen from both sides; the outline is cut into the texture for you."""
+    """A flat cut-out plane with any outline (3 or more points, in order, concave allowed). Seen from both sides; the outline is cut into the texture for you."""
     P = np.asarray(points, float)
     normal = np.zeros(3)
     for a, b in zip(P, np.roll(P, -1, axis=0)):
@@ -258,7 +244,7 @@ def panel(name, bone, mat, points, up=None, **kw) -> list:
 
 
 def blade(name, bone, mat, points, width, tip=None, face=None, **kw) -> list:
-    """One flat strip along a line: a feather, a strand of kelp or hair, a ribbon, a grass blade. points: root to tip, two
+    """One flat strip (a ribbon) along a line. points: root to tip, two
     or more (bend it with curve()); width at the root, `tip` at the end (default the same); face: the direction the flat
     side looks (default away from the model's axis). One card per segment, edges shared; its texture runs root to tip, so a
     cut-out material (brushes.ragged, blades) tears the edge."""
@@ -321,7 +307,7 @@ def _section(what, points):
 
 
 def _loft_shape(P, S, O, half) -> sdf.Shape:
-    """The smooth body the plates approximate: shading normals and contact shadows come from it."""
+    """The round body the plates approximate: shading normals and contact shadows come from it."""
     def f(X, Y, Z):
         Q = np.stack([X, Y, Z], -1)
         best = None
@@ -342,12 +328,12 @@ def _loft_shape(P, S, O, half) -> sdf.Shape:
 
 
 def loft(name, bone, mat, points, sizes, sides=8, square=2.0, caps=(True, True), turn=0.0, thick=0.5, **kw) -> list:
-    """A smooth, low-poly surface around a line: torsos, muscles, bellies, skulls, thick limbs, necks. One tilted plate
-    per side and segment, trimmed to its exact outline, so slopes stay straight instead of climbing in steps.
+    """A tube of flat plates around a line of rings: one tilted plate per side and segment, trimmed to its outline. Up close it
+    shows its facets, its straight ring edges and the seams between plates, whatever `sides` is.
 
     points: ring centres along the line (bend it with curve()); sizes: the full width of each ring, a number or
-    (across, other), one per ring or fewer (interpolated); sides: corners per ring (6 angular, 8-12 round, more is
-    smoother); square: 2 an ellipse, 3-6 a rounder-cornered box; caps: close the (first, last) ring; turn: degrees the
+    (across, other), one per ring or fewer (interpolated); sides: corners per ring;
+    square: 2 an ellipse, higher a rounder-cornered box; caps: close the (first, last) ring; turn: degrees the
     rings are turned (0 puts a flat side to the front when sides is a multiple of 4). `across` is model x unless the
     line itself runs along x, then z. Plates cost sides x (rings - 1) cubes."""
     if len(points) < 2 or sides < 3:
@@ -434,7 +420,7 @@ def _grown_outlines(plates, grow) -> list:
 
 
 def shell(part, name, mat, grow=0.5, **kw) -> list:
-    """A second skin around `part`, `grow` px bigger on every side, for armour, clothing or a fur coat whose material cuts
+    """A second skin around `part`, `grow` px bigger on every side, whose material may cut
     holes in it (RGBA). Pass a Part or the list a function above returned: a box gets a bigger box, a loft a bigger loft."""
     out = []
     parts = part if isinstance(part, list) else [part]
@@ -474,7 +460,7 @@ def mirror(parts) -> list:
     shapes: dict = {}
     for p in parts:
         if p.kind != "box":
-            raise ValueError(f"mirror takes box parts; {p.name} is a {p.kind} (use both() of the sculpt style)")
+            raise ValueError(f"mirror takes box parts; {p.name} is a {p.kind} (give the other side shape=sdf.mirror_x(shape) and frame=frame.mirror())")
         name = _swap(p.name)
         out.append(dataclasses.replace(
             p, name=name if name != p.name else p.name + "_r", bone=_swap(p.bone), lo=(-p.hi[0], p.lo[1], p.lo[2]),

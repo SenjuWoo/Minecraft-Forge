@@ -1,8 +1,8 @@
 """Implicit shapes -> Minecraft-style voxel cubes for GeckoLib (geo.json + texture + Blockbench project).
 
-Organic parts are written as implicit shapes (ellipsoids, superellipsoids, tapered
-capsules, boxes, unions, smooth unions, subtractions), voxelized on an axis-aligned
-grid and greedy-merged into a *partition* of boxes. Two boxes of a partition never
+Implicit shapes (ellipsoids, superellipsoids, tapered capsules, boxes, unions, smooth
+unions, subtractions) are voxelized on an axis-aligned grid, so slopes come out in
+steps, and greedy-merged into a *partition* of boxes. Two boxes of a partition never
 have overlapping same-facing coplanar faces, so a blob cannot z-fight with itself.
 Each blob tries sub-pixel grid offsets (multiples of 0.03 px) until none of its
 visible faces lies on a visible face of an earlier blob. Faces whose whole outside neighbour layer belongs to the
@@ -12,10 +12,10 @@ space. Coordinates are Blockbench model pixels (y up, the model faces north/-Z).
 
 Spec (JSON):
 
-    {"name": "bog_toad", "cell": 0.8, "texels_per_pixel": 2,
+    {"name": "shapes", "cell": 0.8, "texels_per_pixel": 2,
      "bones": [{"name": "root", "pivot": [0, 0, 0]},
                {"name": "body", "parent": "root", "pivot": [0, 6, 0]}],
-     "blobs": [{"name": "belly", "bone": "body", "color": "#6f8f3a",
+     "blobs": [{"name": "a", "bone": "body", "color": "#6f8f3a",
                 "shape": {"smooth_union": {"k": 0.4, "of": [
                     {"ellipsoid": {"center": [0, 6, 0], "radii": [6, 4.5, 7]}},
                     {"capsule": {"a": [0, 8, -5], "b": [0, 10, -8], "ra": 3, "rb": 2.2}}]}}}]}

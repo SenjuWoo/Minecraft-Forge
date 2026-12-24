@@ -15,7 +15,10 @@ import software.bernie.geckolib.renderer.GeoEntityRenderer;
 
 /** Renderer (toolkit: kit PROJECT geomob @NAME@). Yours to edit. */
 public class @PASCAL@Renderer extends GeoEntityRenderer<@PASCAL@Entity> implements CubePasses.Filtered {
-    /** Model pixels to blocks: 1 means 16 px per block. Springs and BoneMath need the same value. */
+    /**
+     * Model pixels to blocks: 1 means 16 px per block, 16f / 27 a model drawn at 27 px per block. Springs and BoneMath need
+     * the same value, and so does modelBox in the entity: the pipeline measures the model at 16 px per block.
+     */
     public static final float SCALE = 1.0f;
 
     public @PASCAL@Renderer(EntityRendererProvider.Context context) {

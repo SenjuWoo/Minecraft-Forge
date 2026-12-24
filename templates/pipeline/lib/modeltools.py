@@ -88,14 +88,14 @@ def _same_plane(tl, tr, ml, mr, bl, br, tol):
 
 def surface_plates(name, bone, mat, shape, bands, half_width, cols=(-1.0, -0.5, 0.0, 0.5, 1.0), z_range=(-16.0, 2.0),
                    gap=0.3, thick=0.4, tpp=4, merge_tol=0.06) -> list[Part]:
-    """Cloth or armour plates draped over the front of a shape: an apron over a round belly, a breastplate, tassets.
+    """Flat plates laid over the front of a shape, following it.
 
     bands: y values from top to bottom; half_width(y) -> half width of the cover at that height; cols: column
     fractions of that width (-1 left edge .. 1 right edge); z_range: (front, back) of the ray search (front is -Z).
     Each grid point sits on the surface offset by `gap`, held at the outermost reachable x where a column hangs past
     the shape's side and never tucked behind the cloth above it. One quad_plate per cell; consecutive rows that lie
     in one plane (within merge_tol px) merge into one plate, so a flat hang has no coplanar seams; the interior
-    up/down faces of stacked rows are hidden. Plain plate() slabs over a round form read as stacked boxes in game.
+    up/down faces of stacked rows are hidden.
     Mirrors nothing: cols spans both sides."""
     grid = {}
     for i, y in enumerate(bands):
@@ -366,10 +366,12 @@ def run(args) -> int:
 PLATE_THICKNESS = 0.5     # a cube thinner than this on one axis is a plate (eyes, mouths, decals); 0.5 px voxels and loft plates are not
 
 
-def pierced_plates(bones: list, swap_groups: dict) -> list[str]:
+def pierced_plates(bones: list, swap_groups: dict, joints=()) -> list[str]:
     """Plates (unrotated cubes under 0.5 px thick) that another bone's cube passes through: an eye plate with the snout's top
     cube inside it shows the snout through the eyes in game, and model-check (coplanar faces only) cannot see it.
-    Swap-group siblings (eyes_open / eyes_closed) share their space on purpose and are skipped."""
+    Swap-group siblings (eyes_open / eyes_closed) share their space on purpose and are skipped, and so are the bone pairs in
+    joints (PLATE_JOINTS in mob/model.py): a thin part that starts inside its host by design."""
+    meant = {frozenset(pair) for pair in joints}
     sibling = {m: set(group) for group in swap_groups.values() for m in group}
     flat = [(b["name"], c) for b in bones for c in b.get("cubes", []) if not any(c.get("rotation") or ())]
     out, seen = [], set()
@@ -379,7 +381,7 @@ def pierced_plates(bones: list, swap_groups: dict) -> list[str]:
         plo = [o for o in plate["origin"]]
         phi = [o + s for o, s in zip(plate["origin"], plate["size"])]
         for bone, cube in flat:
-            if bone == plate_bone or bone in sibling.get(plate_bone, ()):
+            if bone == plate_bone or bone in sibling.get(plate_bone, ()) or frozenset((plate_bone, bone)) in meant:
                 continue
             lo, hi = cube["origin"], [o + s for o, s in zip(cube["origin"], cube["size"])]
             depth = [min(phi[i], hi[i]) - max(plo[i], lo[i]) for i in range(3)]
@@ -387,7 +389,8 @@ def pierced_plates(bones: list, swap_groups: dict) -> list[str]:
             if min(depth) > 0.02 and key not in seen:
                 seen.add(key)
                 out.append(f"plate on {plate_bone} at {[round(v, 2) for v in plate['origin']]} is pierced by a cube of {bone} "
-                           f"at {[round(v, 2) for v in cube['origin']]} (move the plate in front of it or shrink the part)")
+                           f"at {[round(v, 2) for v in cube['origin']]} (it shows through: move the plate in front of it; a thin part "
+                           f"that starts inside its host on purpose: PLATE_JOINTS = [({plate_bone!r}, {bone!r})] in mob/model.py)")
     return out
 
 
@@ -418,7 +421,7 @@ def validate(args) -> int:
                     errs.append(f"{name} part {r['part']}: {r['frame_clashes']} coplanar face overlap(s) with a part of another "
                                 "rotation frame (move or resize one; model-check cannot see these)")
         swaps = rigtools.manifest().get("swap_groups", {})
-        errs += [f"{name}: {e}" for e in pierced_plates(data["bones"], swaps)]
+        errs += [f"{name}: {e}" for e in pierced_plates(data["bones"], swaps, getattr(M, "PLATE_JOINTS", ()))]
         rotated = sum(1 for b in data["bones"] for c in b.get("cubes", []) if any(c.get("rotation") or ()))
         W, H = data["description"]["texture_width"], data["description"]["texture_height"]
         for b in data["bones"]:

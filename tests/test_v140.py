@@ -12,6 +12,7 @@ from unittest.mock import patch
 from mcforge import __main__ as cli
 from mcforge import devlog, devshots, kit, libs, modelcheck, pipeline, plan, preview, product, verification, voxel
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 
 HAVE_NUMPY = importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None
@@ -361,7 +362,7 @@ class Pipeline(Temp):
         (self.root / "mod").mkdir()
         project = self.root / "mod" / "source"
         init_project(project, "probe", "dev.example.probe", "Probe Mod", target_id="neoforge-1.21.1")
-        return project, pipeline.add_pipeline(project, "cave_stalker", example="wisp")
+        return project, pipeline_fixture.add_pipeline(project, "cave_stalker", example="wisp")
 
     def test_scaffold_layout_ownership_and_refresh(self):
         project, result = self.scaffold()

@@ -8,12 +8,7 @@ Sign conventions on this rig (check them once with `build_assets.py anim sheet` 
   Measured with lib.render Model.bone_matrix on this rig; a sign error on arms is the most common clip mistake, so
   probe the hand position once (or look at `anim sheet`) before writing many clips.
 
-What reads as alive at Minecraft scale:
-- Overlap: let the torso, arms and head lag the hips by a fraction of the cycle instead of moving together.
-- Asymmetry: weight on one leg at rest, a hip pop once per idle loop, slightly different arm swing per side.
-- Anticipation and follow-through on every action: a wind-up before the strike (back_out easing) and a settle
-  after it; the contact frame is a tick the server knows (events), the rest is free.
-- Springs do the secondary motion (ears, tail): do not key those bones.
+Test fixture for the clip exporter, IK and events.
 """
 from lib.animtools import R, S, T, add, back_out, clip, ease_in, ease_out, keyed, osc, sides, smooth_pulse  # noqa: F401
 

@@ -3,13 +3,11 @@
 For `mob/clips.py` and the springs in `mob/rig.py` of a `pipeline` project. The build order is in `guide mobs`. The facts below are
 about export, contact and measurement; how the creature moves is yours to design.
 
-## What makes a clip read
+## Before the first clip
 
-- Weight: the mass leads and the ends follow. Offset chest, neck, head and arms by a fraction of the cycle.
-- Anticipation, a fast middle, a settle. The contact frame is a tick the server knows; everything around it is free.
-- Holds matter as much as motion: a pose the player can read for a few ticks tells them what is coming.
-- Give every action its own body line. Two attacks that share a wind-up are one attack to the player.
-- Look at `anim sheet` for the pose and at client burst frames for the timing; a sheet cannot show timing.
+How this creature moves comes from its body and character, not from this page. Two attacks that share a
+wind-up are one attack to the player. The contact frame is a tick the server knows; everything around it is free. Look at
+`anim sheet` for the pose and at client burst frames for the timing; a sheet cannot show timing.
 
 ## Clips
 

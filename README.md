@@ -22,7 +22,7 @@ Point an agent at this folder and tell it to read **[AGENTS.md](AGENTS.md)**. No
 
 - **Seven pinned targets.** Official templates for NeoForge 1.21.1 and 26.3, Fabric 1.20.1, 1.21.1 and 26.3, and Forge 1.20.1 and 26.3, pinned by hash and built and server-loaded in CI. Any other version resolves on demand with `--fetch`.
 - **Content in one command.** `add` writes textures, models, blockstates, loot, lang and (on the four kit targets) the Java for blocks, items, food, tools, armor sets, furniture and mobs.
-- **Character mobs from code.** `pipeline` generates a GeckoLib asset pipeline: rig, model (smooth surfaces, horns, boxes, cut-out fur and cloth, or voxel sculpt: chosen per part), painted texture with glow, animation clips, springs, look sheets and sound wiring, each step with its own validator.
+- **Character mobs from code.** `pipeline` generates a GeckoLib asset pipeline: rig, model, painted texture with glow, animation clips, springs, look sheets and sound wiring, each step with its own validator.
 - **Evidence, not claims.** `verify` builds, runs datagen and game tests, boots a headless server and writes a receipt that keeps compile, package, server load, client load and gameplay apart.
 - **Installed reality first.** `instances`, `inventory` and `links` read launcher instances and installed mods read-only, and `links` predicts `NoSuchMethodError` / `AbstractMethodError` crashes between mods before you launch.
 - **JSON everywhere.** Every metadata command prints JSON with stable exit codes (0 ok, 1 findings, 2 could not run). `capabilities` lists every command and option.
@@ -85,15 +85,7 @@ The same steps on the default NeoForge 1.21.1 target, run for real. NeoForge bef
   <img src="docs/presentation/preview-oak-chair.png" width="256" height="256" alt="Preview render written by add furniture: a wooden oak chair with a slatted back, a seat and four legs, in procedural plank texture">
 </p>
 
-`pipeline` goes further for a character mob. It writes a blockout skeleton to build the design from (`--example` writes a complete worked creature instead: `mossback`, smooth surfaces with fur and moss cards, or `wisp`, a voxel sculpt); the generated pipeline builds the mob from code and checks each step. The example is there to read how the functions are used; the brief decides what your mob looks like.
-
-The `mossback` example in a real client, unedited development screenshots:
-
-![In-game screenshots of the mossback example: a moss-backed beast with a bone mask, curved antlers, layered brown fur, dorsal spines, cloven hooves and glowing blue eyes, seen from the front left, the side and the back, and lowering its antlers in an attack](docs/presentation/mossback-in-game.png)
-
-The look sheet its pipeline renders without launching the game:
-
-![Look sheet rendered by the asset pipeline for the mossback example, from several sides and close to the face](docs/presentation/mob-look-sheet.png)
+`pipeline` goes further for a character mob: the generated project builds model, texture, clips and springs from code, checks each step and renders look sheets without launching the game. It starts from stand-in files, not from a finished creature: the brief decides what your mob looks like and how it is built.
 
 ## What you can make
 
@@ -107,7 +99,7 @@ The look sheet its pipeline renders without launching the game:
 | Mobs (entity, AI, model, renderer, spawn egg) | `add P mob NAME --shape quadruped\|biped\|blob [--hostile]` | `guide content` |
 | A character mob: generated model, textures, animation, springs, sounds wiring (GeckoLib, NeoForge 1.21.1) | `pipeline P --mob NAME`, `kit P geomob --mob NAME`, `devshots P`, `devlog P` | `guide mobs`, `guide modelling`, `guide animation`, `guide behaviour` |
 | Animated GeckoLib entities, secondary motion, custom AI | `libs --add geckolib --project P`, `kit P springs\|layer\|bonemath`, `model-check FILE`, `ground ANIM --geo GEO --legs ... --clips ...` | `guide entities` |
-| Organic voxel models from shapes (no z-fighting) | `voxel SPEC.json --project P` | `guide entities` |
+| Models cut from implicit shapes into stepped boxes (no z-fighting) | `voxel SPEC.json --project P` | `guide entities` |
 | A home in the world: home block that forms the mob, structures from code, lava and Nether anchoring, natural spawns | `kit P home --mob NAME`, pipeline `world`, `verify P --client --world normal` | `guide worldgen` |
 | Scripted screenshots from a real client, recorded as evidence, and a gate over its log | `devshots P`, `verify P --client [--scenes a,b] [--world normal]`, `devlog P [--rules FILE]` | `guide testing` |
 | Start from scratch (no example block/item) | `quickstart P ... --no-examples` | `guide testing` |

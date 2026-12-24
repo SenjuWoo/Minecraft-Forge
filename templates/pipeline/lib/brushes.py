@@ -8,7 +8,7 @@ give cards their outline.
     def mane(ctx):  return B.blades(ctx, B.fur(ctx, "mane", length=8), side="down", depth=0.7)
     def web(ctx):   return B.holes(ctx, B.membrane(ctx, "web", toward=(-20, 30, 4)), amount=0.03)
 
-They are building blocks, not a look: every one is a plain function of lib.painter.Ctx, returns rgb (h, w, 3) or RGBA, and
+They are building blocks, not a look, and none is needed: every one is a plain function of lib.painter.Ctx, returns rgb (h, w, 3) or RGBA, and
 can be layered, retuned, copied into mob/paint.py and rewritten. A material the design needs and this file lacks is
 written the same way, from the fields below.
 

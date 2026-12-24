@@ -1,4 +1,4 @@
-"""The clips of the worked beast: a grazing idle, a four-beat walk, an antler toss, a flinch and a collapse.
+"""The clips of the test fixture mossback: a grazing idle, a four-beat walk, an antler toss, a flinch and a collapse.
 
 Signs on this rig: leg or neck forward and up is +rotX, a lower leg folds back with -rotX, turn to the model's left is
 +rotY. The ears, beard and tail are springs: no clip keys them.

@@ -14,8 +14,8 @@ it and the generators are the source again (the edit is kept as mob/edited/<mob>
 mob/rig.py stays the authority for bones: Java constants, procedural bones, springs and clips are built from it. Every
 Blockbench group must be a rig bone with the rig's pivot and rest rotation (to move a joint, change rig.py, rerun
 `rig` and `texture`, and edit the new media file). Blockbench formats: the generic model the painter writes and
-GeckoLib/Bedrock entity projects; a cube saved without face UVs is refused with a reason. Meshes cannot be
-GeckoLib geometry and are refused; locators and null objects are skipped.
+GeckoLib/Bedrock entity projects; a cube saved without face UVs is refused with a reason. This importer
+writes cubes only and refuses meshes (`guide modelling draws` has the mesh route); locators and null objects are skipped.
 """
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def convert(bb: dict, manifest: dict, base: Path = Path(".")):
             notes.append(f"{kind} {label} skipped")
             continue
         if kind != "cube":
-            errors.append(f"element {label!r} is a {kind}; GeckoLib geometry is cubes only")
+            errors.append(f"element {label!r} is a {kind}; this importer writes cubes only (guide modelling draws has the mesh route)")
             continue
         bone = owner.get(element.get("uuid"))
         if bone is None:

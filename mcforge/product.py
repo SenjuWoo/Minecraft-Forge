@@ -39,6 +39,8 @@ PRODUCT_GLOBS = {
     "tests": ("*.py",),
     "scripts": ("*.py",),
 }
+# Finished creatures the repository's tests build. They never ship: one in an agent's reach becomes its next design.
+NOT_SHIPPED = "tests/fixtures"
 
 
 # The agent-facing documents. Every toolkit file they name must ship (package and install), or a fresh agent in the
@@ -69,7 +71,7 @@ def product_files(root: Path) -> list[Path]:
     files.extend(root / name for name in kit_templates() + pipeline_templates())
     for directory, patterns in PRODUCT_GLOBS.items():
         for pattern in patterns:
-            files.extend((root / directory).rglob(pattern))
+            files.extend(path for path in (root / directory).rglob(pattern) if (root / NOT_SHIPPED) not in path.parents)
     unique = sorted(set(files))
     missing = [path.relative_to(root).as_posix() for path in unique if not path.is_file()]
     if missing:

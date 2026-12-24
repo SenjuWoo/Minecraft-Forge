@@ -1,4 +1,4 @@
-"""The materials of the worked beast, layered from lib/brushes.py."""
+"""The materials of the test fixture mossback, layered from lib/brushes.py."""
 import numpy as np
 
 from lib import brushes as B

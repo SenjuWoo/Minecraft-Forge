@@ -12,13 +12,12 @@ Rules that save iterations:
   Chains driven by a solver (hoses, ropes) are sibling segment bones under one identity bone.
 - Expressions, hands, props: one bone per variant under a common parent, listed in SWAP_GROUPS; code shows one.
 
-This is a blockout skeleton, not a design: build the mob from the brief and the owner's references. A complete worked
-example (a small biped) is written by `pipeline PROJECT --mob NAME --example wisp`; read it for API usage, not for looks.
+This is a blockout skeleton, not a design: build the mob from the brief and the owner's references.
 """
 
 # (name, parent, pivot[, rest rotation (rx, ry, rz) in Blockbench degrees])
 # A rest rotation turns the bone's cubes about its pivot, so parts authored axis-aligned in that bone come out tilted
-# but crisp. Mark those parts `local=True` in mob/model.py.
+# as one piece. Mark those parts `local=True` in mob/model.py.
 # Blockout: a body and a head. Replace with the bone tree the design needs (limbs, tail, ears, props, swap variants).
 BONES = [
     ("root", None, (0, 0, 0)),

@@ -7,7 +7,7 @@ build() returns a short summary. Pick what the mob needs:
     W.biome_tag(NAME, [...]); W.structure_set(NAME + "s", [(NAME, 1)], spacing, separation); W.structures_tag(...)
     W.anchored_structure(NAME, "minecraft:lava", min_y, max_y)                           a fluid-anchored home (kit home)
 A block of `kit PROJECT home --mob <mob>` (`<mod>:<mob>_home`) placed in a template forms the mob there.
-`pipeline PROJECT --mob NAME --example wisp` writes a worked den.
+`guide worldgen` has the files a structure needs.
 """
 from lib import paths  # noqa: F401
 from lib import worldgen as W  # noqa: F401

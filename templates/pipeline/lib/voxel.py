@@ -116,7 +116,7 @@ class Frame:
 
     def mirror(self) -> "Frame":
         """The frame on the other side of the model (x -> -x): pivot x negated, rotation (rx, -ry, -rz), as rig
-        mirroring does. Pair it with sdf.mirror_x on the local shape (mob/model.py both() does both)."""
+        mirroring does. Pair it with sdf.mirror_x on the local shape."""
         px, py, pz = self.pivot
         rx, ry, rz = self.rotation
         return Frame((-px, py, pz), (rx, -ry, -rz))

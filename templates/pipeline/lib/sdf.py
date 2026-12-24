@@ -5,12 +5,12 @@ distances (superellipsoids are normalised implicit functions); they are compared
 (normals) and for a soft ambient-occlusion estimate, so a consistent scale near the surface is enough.
 Every constructor returns a Shape with .f and .bounds ((x0, y0, z0), (x1, y1, z1)).
 
-Modelling notes:
-- superellipsoid n > 2 gives squarer, chunkier forms that read well as Minecraft cubes; n = 2 is an ellipsoid.
-- smooth_union k 0.3-0.8 blends parts softly (shoulders into torso); a plain union keeps a crease.
-- Cut lines (hems, collars, openings) are intersect/subtract with a halfspace or a second shape, not paint.
+Notes (Part(kind="blob") cuts a shape into upright boxes, so its slopes come out in steps):
+- superellipsoid n = 2 is an ellipsoid, n > 2 is squarer.
+- smooth_union k sets how wide two shapes blend; a plain union keeps a crease.
+- intersect/subtract with a halfspace or a second shape cuts a real edge.
 - A thin shell around a body (clothing, gel) is inflate(body, d) minus the body or simply the inflated shape on its
-  own layer; 0.35-0.9 px reads as a separate layer without looking padded.
+  own layer.
 """
 from __future__ import annotations
 

@@ -20,7 +20,7 @@ in `guide boss`; signatures in `guide api`.
 - Never sync a world position as a float: at large coordinates it is off by about 0.1 block. A seat or camera uses an entity's own double position.
 - A boss: one per structure through its home block, no biome spawns; music as a looping streamed sound started and stopped on the client with boss-bar membership. "At most one per world, only after X" is a server spawner gated on SavedData, not a biome modifier.
 - Effects on any mob (possession, curses, merges) live in a data attachment on the host, not in a replacement entity: the host keeps its model, loot and identity, and it works on modded mobs and players.
-- A titan: author at a native size near 42 px and scale the renderer (1.75 gives a 4.6-block boss); detail density is then per screen, not per block.
+- A very large mob can be authored at any size and scaled in the renderer; the texel size on screen scales with it.
 - A creature of any block: texture it at runtime from the block atlas (per-face sprites, procedural UV from rest-pose positions, block tint) instead of baking per block; hand-made variants seed the painter with the vanilla block texture.
 - One-of-a-kind companions: `updateInterval(1)` on the entity type makes client-side motion reading smooth.
 

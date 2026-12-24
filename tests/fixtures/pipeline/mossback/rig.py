@@ -1,4 +1,4 @@
-"""The rig of the worked beast: a heavy quadruped with a jaw, ears, a beard and a four-segment tail on springs."""
+"""The rig of the test fixture mossback: a heavy quadruped with a jaw, ears, a beard and a four-segment tail on springs."""
 
 BONES = [
     ("root", None, (0, 0, 0)),

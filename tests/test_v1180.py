@@ -14,6 +14,7 @@ import unittest
 
 from mcforge import kit, pipeline
 from mcforge.scaffold import init_project
+from tests import pipeline_fixture
 from tests.test_v100 import ROOT, Temp
 from tests.test_v140 import HAVE_NUMPY
 
@@ -71,7 +72,7 @@ class Pipeline(Temp):
         return done.stdout
 
     def test_lib_units(self):
-        pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
+        pipe = Path(pipeline_fixture.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
         self.build(pipe, "rig")
         self.build(pipe, "model")
         out = self.snippet(pipe, """
@@ -151,7 +152,7 @@ class Pipeline(Temp):
         self.assertEqual(lines["layout"], "primary True")
 
     def test_followers_hang_and_checks_through_all(self):
-        pipe = Path(pipeline.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
+        pipe = Path(pipeline_fixture.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
         rig = pipe / "mob/rig.py"
         # the tail spring hangs, a bone beside it (same parent and pivot) follows it
         rig.write_text(rig.read_text(encoding="utf-8") + textwrap.dedent("""
@@ -187,7 +188,7 @@ class Pipeline(Temp):
         pipeline.add_pipeline(self.project, "cave_stalker", self.root / "fresh", force=True)
         self.assertFalse((fresh / "mob").exists())
 
-        flat = Path(pipeline.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
+        flat = Path(pipeline_fixture.add_pipeline(self.project, "cave_stalker", example="wisp")["pipeline"])
         added = pipeline.add_pipeline(self.project, "mire_hound", add=True)
         self.assertTrue(any("--layout mobs" in step for step in added["next"]))
         self.build(flat, "rig")

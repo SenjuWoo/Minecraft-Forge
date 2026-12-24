@@ -17,7 +17,7 @@ import sys
 # Startup cost is paid by every command: the network stack, logging, archive readers and the pack inspector are
 # imported by the commands that use them (about 80 ms of a 175 ms start before).
 from . import __version__
-from .names import CONTENT_KINDS, DEFAULT_EXAMPLE, EXAMPLES as EXAMPLES_AVAILABLE, PALETTES, STYLES
+from .names import CONTENT_KINDS, PALETTES, STYLES
 from .workbench import ROOT, check_java, guard_output, init_project, java_candidates, quickstart_project, run_gradle, verify_vendor
 
 GUIDES = {"workflow": "WORKFLOW.md", "neoforge": "NEOFORGE.md", "fabric": "FABRIC.md", "forge": "FORGE.md", "content": "CONTENT.md",
@@ -831,10 +831,6 @@ def parser() -> argparse.ArgumentParser:
     pipe.add_argument("--dir", type=Path, dest="directory", help="pipeline folder (default: asset-pipeline beside the project)")
     pipe.add_argument("--force", action="store_true", help="refresh lib/ and the entry script; mob/, palette.json and pipeline.json are kept")
     pipe.add_argument("--add", action="store_true", help="add another mob to an existing pipeline (mobs/NAME/, one shared lib)")
-    pipe.add_argument("--example", nargs="?", const=DEFAULT_EXAMPLE, choices=EXAMPLES_AVAILABLE, metavar="NAME",
-                      help=f"write a worked creature into mob/ instead of the blockout skeleton: {', '.join(EXAMPLES_AVAILABLE)} (default "
-                           f"{DEFAULT_EXAMPLE}: smooth surfaces, horns, cards; wisp: voxel sculpt). To read for API usage: a "
-                           "finished example anchors a new design to its body plan")
     pipe.add_argument("--layout", choices=["mobs", "primary"], help="mobs: every mob in its own mobs/NAME/ folder, the first one "
                       "too (on an existing flat pipeline: moves the first mob there); primary (default for new pipelines): the "
                       "first mob in mob/")
@@ -1168,8 +1164,7 @@ def main(argv=None) -> int:
             emit(add_kit(args.path, args.kit, args.mob, force=args.force, hitbox=hitbox))
         elif args.command == "pipeline":
             from .pipeline import add_pipeline
-            emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add, example=args.example,
-                              layout=args.layout))
+            emit(add_pipeline(args.path, args.mob, args.directory, force=args.force, add=args.add, layout=args.layout))
         elif args.command == "audio-check":
             from .audiocheck import check_audio
             result = check_audio(args.path, measure=not args.no_loudness, levels=args.level, target_lufs=args.target_lufs,

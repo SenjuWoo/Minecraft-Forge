@@ -2,8 +2,8 @@
 optional ordered dither, shapes, outlines, inventory-style panels and slots. `sprites` (below) runs the drawing
 functions listed in mob/sprites.py and writes them under assets/<mod>/textures/.
 
-Conventions that read as Minecraft: 16x16 items with a 1 px darker outline, light from the top left, 3-5 colours
-per material from palette.json; particles 8x8 with strong silhouettes; GUI panels 176 px wide with 18 px slots.
+Vanilla sizes, where something must line up with vanilla: items and blocks 16x16, inventory panels 176 px wide, slots 18 px. The
+game takes other texture sizes; size, outline, light and colour count follow the design.
 """
 from __future__ import annotations
 

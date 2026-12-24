@@ -5,13 +5,11 @@ rerunnable, diffable, free of z-fighting by construction, and a fix is "change t
 project used to start by copying and reshaping the previous project's scripts; this command ships that kit.
 
 It writes `asset-pipeline/` (default: beside the project folder, so nothing in it is a build input of the mod):
-`lib/` the machinery (smooth surfaces, boxes, cards, implicit shapes and voxeliser, painter and brushes, game-lit preview renderer, animation toolkit with
+`lib/` the machinery (geometry helpers, painter and brushes, game-lit preview renderer, animation toolkit with
 grounding, events and IK, sounds wiring, NBT structures, spring tuner, release staging, plan helpers) and `mob/`
-a blockout skeleton (a body and a head, placeholder clips) that runs end to end and carries the rules in its
-docstrings but no design: a finished example in the files a builder edits anchors the new mob to its body plan,
-part names and palette. `--example [NAME]` writes a complete worked creature (templates/pipeline/examples/NAME) instead,
-to read for API usage. The pipeline needs numpy and Pillow; it creates its own virtual environment
-on first run. The toolkit core stays standard-library only.
+a stand-in (two boxes, placeholder clips) that runs end to end and carries the conventions in its docstrings but no
+design. No finished creature ships: one in reach becomes the body plan, construction and palette of the next mob.
+The pipeline needs numpy and Pillow; it creates its own virtual environment on first run. The toolkit core stays standard-library only.
 
 `--force` refreshes `lib/` and the entry script; `mob/`, `palette.json` and `pipeline.json` are never replaced.
 `--add` puts another mob into an existing pipeline (`mobs/<name>/`): one shared
@@ -30,7 +28,6 @@ from pathlib import Path
 import re
 import shutil
 
-from .names import DEFAULT_EXAMPLE, EXAMPLES
 from .workbench import ROOT, guard_output, read_json
 
 TEMPLATE = "templates/pipeline"
@@ -59,25 +56,8 @@ def _rel_or_abs(target: Path, start: Path) -> str:
         return Path(target).resolve().as_posix()
 
 
-def _example(name: str | bool | None) -> str | None:
-    """The example's folder name: True is the default one, None or False the skeleton."""
-    name = DEFAULT_EXAMPLE if name is True else name or None
-    if name is not None and name not in EXAMPLES:
-        raise ValueError(f"--example takes {', '.join(EXAMPLES)}")
-    return name
-
-
-def _owned_source(name: str, example: str | None) -> Path:
-    """The template file for an owned path (mob/... or palette.json): the skeleton, or the worked example's copy."""
-    if example:
-        candidate = ROOT / TEMPLATE / "examples" / example / (name[len(OWNED[0]):] if name.startswith(OWNED[0]) else name)
-        if candidate.is_file():
-            return candidate
-    return ROOT / TEMPLATE / name
-
-
-def add_mob(target: Path, mob: str, example: str | None = None) -> list[str]:
-    """Copy the mob skeleton (or with example the worked example) to mobs/<mob>/; returns the created paths.
+def add_mob(target: Path, mob: str) -> list[str]:
+    """Copy the mob skeleton to mobs/<mob>/; returns the created paths.
 
     Nothing central is rewritten: lib/paths.py discovers mobs from their folders, so
     several builders adding mobs at once never conflict on pipeline.json (or on the
@@ -107,12 +87,8 @@ def add_mob(target: Path, mob: str, example: str | None = None) -> list[str]:
             continue
         destination = package / mob / name[len(OWNED[0]):]
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(_owned_source(name, example).read_bytes())
+        destination.write_bytes((ROOT / relative).read_bytes())
         created.append(destination.relative_to(target).as_posix())
-    if example:
-        palette = package / mob / "palette.json"
-        palette.write_bytes(_owned_source("palette.json", example).read_bytes())
-        created.append(palette.relative_to(target).as_posix())
     return created
 
 
@@ -169,8 +145,7 @@ def move_to_mobs_layout(target: Path) -> dict:
 
 
 def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, force: bool = False, add: bool = False,
-                 example: str | bool | None = None, layout: str | None = None) -> dict:
-    example = _example(example)
+                 layout: str | None = None) -> dict:
     project = Path(project).resolve()
     guard_output(project)
     lock = read_json(project / "mcforge-project.json")
@@ -189,7 +164,7 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
         if layout == "primary":
             raise ValueError("--layout primary applies to a new pipeline only")
         relaid = move_to_mobs_layout(target) if layout == "mobs" else None
-        created = add_mob(target, mob, example)
+        created = add_mob(target, mob)
         script = target / "build_assets.py"
         config = read_json(config_path)
         flat = config.get("layout") != "mobs" and (target / "mob" / "rig.py").is_file()
@@ -228,8 +203,6 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
     created, kept, refreshed = [], [], []
     for relative in template_files():
         name = relative[len(TEMPLATE) + 1:]
-        if name.startswith("examples/"):
-            continue                        # the worked example only replaces owned files, with --example
         destination = target / (".gitignore" if name == "gitignore.txt" else name)
         owned = name.startswith(OWNED[0]) or name == OWNED[1]
         if all_in_mobs and name.startswith(OWNED[0]):
@@ -242,7 +215,7 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
         else:
             created.append(destination.relative_to(target).as_posix())
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes((_owned_source(name, example) if owned else ROOT / relative).read_bytes())
+        destination.write_bytes((ROOT / relative).read_bytes())
     if not config_path.is_file():
         config = {"mod_id": lock["mod_id"], "mob": mob, "package": lock["package"],
                   "project": _rel_or_abs(project, target), "media": "../media", "toolkit": "minecraft-forge"}
@@ -261,6 +234,5 @@ def add_pipeline(project: Path, mob: str, directory: Path | None = None, *, forc
             "next": [f"python -I \"{script}\" check", f"python -I \"{script}\" all --validate",
                      f"kit PROJECT geomob --mob {mob}  (entity, model, renderer, registration)",
                      f"devshots PROJECT --subject {lock['mod_id']}:{mob}, then verify PROJECT --client and devlog PROJECT",
-                     (f"read the worked example in {'mobs/' + mob if all_in_mobs else 'mob'}/ for API usage, then replace it with the design" if example else
-                      f"build the design in {'mobs/' + mob if all_in_mobs else 'mob'}/ from the brief and the owner's references: "
-                      "look.py (the checklist) first, then rig, model, paint, clips; the files hold a blockout and the rules, no design")]}
+                     f"build the design in {'mobs/' + mob if all_in_mobs else 'mob'}/ from the brief and the owner's references: "
+                      "look.py (the checklist) first, then rig, model, paint, clips; the files hold stand-ins and conventions, no design"]}

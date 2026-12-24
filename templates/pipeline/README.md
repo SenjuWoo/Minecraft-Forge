@@ -4,10 +4,8 @@ Rerunnable generators for the model, textures, animations, sounds wiring and gen
 (scaffolded by `minecraft-forge pipeline`; the files are yours). Never hand-edit their output: change the generator
 and rerun. Nothing in this folder ships in the mod JAR.
 
-`mob/` starts as a blockout skeleton (a body and a head, placeholder clips, every convention in the docstrings), not a
-design: build the mob from the brief and the owner's references. `minecraft-forge pipeline ... --example [mossback|wisp]`
-writes a complete worked creature instead, for reading how the API is used: mossback has smooth surfaces, horns, fur and moss
-cards and a painted texture; wisp is a voxel sculpt with hard-banded colours.
+`mob/` starts as a stand-in (two boxes, placeholder clips, the conventions in the docstrings), not a design: build the mob from
+the brief and the owner's references.
 
 ```
 python -I asset-pipeline/build_assets.py check
@@ -27,7 +25,7 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | You edit | Command | Writes |
 |---|---|---|
 | `mob/rig.py` bones, procedural bones, swap groups, springs | `rig` | `gen/<Mob>Rig.java`, `build/rig_manifest.json` |
-| `mob/model.py` parts per bone: `lib/boxes.py` surfaces, horns, boxes and cards, `lib/sdf.py` voxel shapes | `model` | `geo/entity/<mob>.geo.json`, `build/<mob>_faces.json` |
+| `mob/model.py` parts per bone | `model` | `geo/entity/<mob>.geo.json`, `build/<mob>_faces.json` |
 | `mob/paint.py` one function per material, `palette.json` | `texture` | `textures/entity/<mob>.png`, `_glowmask.png`, `_uvtest.png`, `media/<mob>.bbmodel` |
 | `media/<mob>.bbmodel` edited and saved in Blockbench | `bbimport [FILE]` (`bbimport drop` undoes it) | `mob/edited/<mob>.bbmodel`: from then on `model` and `texture` build from it instead of `mob/model.py` and `mob/paint.py` |
 | `mob/clips.py` one function per clip | `anim` (`anim sheet` for contact sheets) | `animations/entity/<mob>.animation.json`, `gen/<Mob>Clips.java` |
@@ -57,7 +55,7 @@ moves the first mob there.
 ## Order that avoids rework
 
 1. Write `mob/look.py` CHECKLIST from the brief, in the owner's words, before modelling.
-2. Rig and a blockout model with flat materials. `all --validate`, then prove orientation and scale in a client:
+2. Rig and the design's masses with flat materials. `all --validate`, then prove orientation and scale in a client:
    `minecraft-forge kit PROJECT geomob --mob <mob>`, `minecraft-forge devshots PROJECT`, start the run with
    `-Dmcforge.uvtest=true` once and look at the `turntable` and `uv` shots.
 3. The riskiest mechanic next (a chain, a transformation, a ranged attack): one working slice in a real client
@@ -67,31 +65,19 @@ moves the first mob there.
 6. Sounds: `sfx`, `audio export`, then `sounds --validate` (runs the toolkit's `audio-check`); replace takes later.
 7. After a palette or material change run `stale`; one round per change is `all --validate` plus one client run and `shots`.
 
-## Modelling methods
+## Modelling and paint helpers
 
-`lib/boxes.py` returns lists of parts to add up in `mob/model.py`; the table at its top says which part wants which function.
-
-| Function | Makes |
-|---|---|
-| `loft` | a smooth surface of trimmed plates around a line of rings: torso, limb, neck, skull |
-| `horn` | a curved, tapering spike with mitred joints |
-| `box`, `limb`, `chain` | turned boxes: single, joint to joint, one per bone of a chain |
-| `shell` | a grown copy of a box or a loft: armour, cuffs, clothing, a coat |
-| `card`, `fringe`, `tufts`, `panel` | cut-out planes: single, rows along an edge, rooted over a loft, any outline |
-| `blade` | one flat strip bent along a line: a feather, a strand, a ribbon |
-| `mirror`, `curve` | the right side of `_l` parts; a smooth line through points |
-
-`Part(kind="blob", shape=...)` voxelises an implicit shape: every slope comes out in steps, so use it where that look is wanted.
-`lib/brushes.py` paints the surfaces and cuts the cards (`fur`, `hide`, `scales`, `metal`, `bone`, `bark`, `stone`, `cloth`, `membrane`,
-`ragged`, `blades`, `holes`). `minecraft-forge guide modelling` has the reasoning.
+`build_assets.py helpers [WORD]` lists every function with its signature. `lib/boxes.py` returns lists of parts to add up in
+`mob/model.py`, `Part(kind="blob", shape=...)` cuts an implicit shape of `lib/sdf.py` into boxes, `lib/brushes.py` paints surfaces and
+cuts planes. They are an inventory: none belongs to a body part, none is the default, and `mob/` may hold any function of your own.
+`minecraft-forge guide modelling` says what each construction looks like up close and what the engine draws besides cubes.
 
 ## Oriented parts
 
 `Part(..., frame=Frame(pivot, rotation))` (`from lib.modeltools import Frame, Part`) builds a part in its own unrotated
-frame and writes every cube it makes with that cube `pivot` and `rotation`, so a tilted limb, tail, ear, horn or plate
-keeps clean steps along its own axis and costs what an upright one costs. `Frame.along(a, b, axis="-y")` is the frame
+frame and writes every cube it makes with that cube `pivot` and `rotation`, so a tilted part costs what an upright one costs. `Frame.along(a, b, axis="-y")` is the frame
 pivoting at `a` whose local axis runs toward `b`; author the shape straight from `a` to `frame.local(b)`.
-`frame.mirror()` is the other side (`both()` in `mob/model.py` mirrors it with the shape).
+`frame.mirror()` with `sdf.mirror_x(shape)` is the other side.
 
 - Everything a framed part is authored with (shape, `normal_shape`, `lo`/`hi`, `hide` face names) is local to it.
   Frame coordinates are model coordinates turned about the pivot (`f.local(pivot) == pivot`), not offsets from it:

@@ -1,10 +1,16 @@
 # Decisions
 
+## 1.21.0
+
+- No default construction. 1.20.0 replaced "everything goes to the voxeliser" with a table that sent every organic part to `loft`; the next mobs were plated tubes, and one project's plan quoted the guide as its design decision. A cure that names the other method is the same lock. The helpers are now an inventory with the artefact each one leaves, no text maps a body part to a function, and a test scans for it.
+- No finished creature ships. "Read it for API use" did not hold: its body plan, part list and construction came back in new mobs. The two creatures are test fixtures in the repository only (`tests/pipeline_fixture.py`; the tests skip in a package); `helpers` prints the signatures an example was needed for.
+- Corrected: "GeckoLib geometry has cubes only" (1.20.0 below, `guide mobs`) was wrong. GeckoLib 4.9.3 parses `poly_mesh` and its default baker ignores it; its quads take any four vertices and the baker can be replaced per namespace. The guides say so. A mesh path in the pipeline is not built.
+
 ## 1.20.0
 
 - No house style. Every guide, template and example used to lead to the voxeliser, so every mob came out terraced whatever the brief said. The skeleton now offers methods per part with their costs and no default look; two examples in different styles show that neither is the standard.
 - No quality ceiling. A number or a named mod written down as the bar becomes the most an agent aims for, and models improve faster than guides. Guides keep engine facts, traps and costs; `study` describes, it does not grade. A test scans the shipped text for the old phrasings.
-- Smooth surfaces are trimmed plates, not meshes: GeckoLib geometry has cubes only, and a mesh in Blockbench does not export. Plates are cut by texture alpha, so the outline is as fine as the texel density; the trim margin of half a texel is the measured value that leaves almost no pinholes.
+- `loft` surfaces are trimmed plates, not meshes: the default baker takes cubes only (see 1.21.0), and a mesh in Blockbench does not export. Plates are cut by texture alpha, so the outline is as fine as the texel density; the trim margin of half a texel is the measured value that leaves almost no pinholes.
 - A card keeps one face. The client proved it: two opposite faces at zero thickness z-fight under a no-cull render type, and model-check compares same-facing faces only. In other people's models it is counted, not failed.
 - The culling box comes from the measured model instead of a hand-written constant: the hitbox is gameplay and is rightly smaller than the antlers.
 - Long guides open as an outline. A 50 KB guide read whole pushed the task out of an agent's context; a section answers the question at hand.

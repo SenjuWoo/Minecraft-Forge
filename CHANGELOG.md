@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.21.0 - 2026-12-23
+
+Nothing in the toolkit tells an agent how to build a creature any more. 1.20.0 replaced one default construction (voxels) with another (tubes of flat plates), and mobs went from blocky to slabby.
+
+- The method-per-part table is gone from the guides, `plan`, the pipeline README and the docstrings. The modelling and paint helpers are an inventory: each is listed with what it emits and what its construction looks like up close, none belongs to a body part, and none is the default. The design comes first and picks the construction; a shape no helper makes is a function in `mob/`.
+- New rule in `guide modelling`: when a render shows how the model was put together before it shows the creature, and the brief did not ask for that look, change the construction of that part, not its settings.
+- `pipeline --example` is removed and no finished creature ships, in the templates, the voxel example or the bundled tests. Agents copied the body plan and construction of the examples into new mobs. `build_assets.py helpers [WORD]` now also prints `Part`, `Frame`, the paint context and the palette functions with their signatures.
+- `model --validate` failed a thin part that starts inside its host, such as a fin. `PLATE_JOINTS` in `mob/model.py` names such pairs, and the error says so.
+- `pipeline` starts from two plain stand-in boxes instead of a plated body.
+- Corrected: the guides said GeckoLib geometry has cubes only. GeckoLib 4.9.3 parses a bone's `poly_mesh`, its default baker ignores it, and a mod can register its own baker. `guide modelling draws` describes the route; the pipeline itself still exports cubes.
+- The kit's entity is named as a stand-in too: the guide and `mob/clips.py` say that its clip names and melee swing are to be replaced, and where a model drawn at another density than 16 pixels per block sets its scale.
+- Tests scan every guide, docstring and plan text for wording that ties a body part to a construction.
+- Existing pipelines: `pipeline PROJECT --mob NAME --force` refreshes `lib/` and keeps `mob/`, including the old advice in the docstrings there. Models already built do not change.
+
 ## 1.20.0 - 2026-12-23
 
 Character mobs no longer come out as stacks of voxels unless that is the look you want, starter mobs have turned parts, and the guides stop naming a quality level to reach.

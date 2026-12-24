@@ -8,12 +8,8 @@ Sign conventions of a biped rig built the usual way (check them once with `build
   Measured with lib.render Model.bone_matrix on this rig; a sign error on arms is the most common clip mistake, so
   probe the hand position once (or look at `anim sheet`) before writing many clips.
 
-What reads as alive at Minecraft scale:
-- Overlap: let the torso, arms and head lag the hips by a fraction of the cycle instead of moving together.
-- Asymmetry: weight on one leg at rest, a hip pop once per idle loop, slightly different arm swing per side.
-- Anticipation and follow-through on every action: a wind-up before the strike (back_out easing) and a settle
-  after it; the contact frame is a tick the server knows (events), the rest is free.
-- Springs do the secondary motion (ears, tail): do not key those bones.
+How the creature moves is part of its design. Two facts of the machinery: the contact frame is a tick the server knows (events), the
+rest of the timing is free; bones on springs (mob/rig.py SPRINGS) are not keyed here.
 """
 from lib.animtools import R, S, T, add, back_out, clip, ease_in, ease_out, keyed, osc, sides, smooth_pulse  # noqa: F401
 
@@ -23,8 +19,9 @@ from lib.animtools import R, S, T, add, back_out, clip, ease_in, ease_out, keyed
 REACH = {}
 JOINT_RANGES = {}
 
-# Placeholder clips with the names the geomob kit plays (idle, walk, attack with a contact event, hurt, death).
-# They only move the blockout body; write the real motion for the design's rig.
+# Stand-ins with the five names the kit's entity plays: idle, walk, attack (with a contact event), hurt, death. Neither the
+# set nor the melee swing is part of your design: rename, drop or add clips and change <Mob>Entity.java with them. It reads
+# gen/<Mob>Clips.java, so a clip that is gone stops the build with `cannot find symbol`.
 
 
 @clip("idle", 4.0, ground="all")

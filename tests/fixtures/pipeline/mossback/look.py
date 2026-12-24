@@ -1,4 +1,4 @@
-"""Views and the look checklist of the worked beast (lib/sheets.py renders and gates them)."""
+"""Views and the look checklist of the test fixture mossback (lib/sheets.py renders and gates them)."""
 
 VIEWS = [
     {"name": "front34", "yaw": 35, "pitch": 12, "size": (560, 560)},
