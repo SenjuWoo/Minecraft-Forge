@@ -7,6 +7,7 @@ Kits are source the project owns afterwards; nothing is rewritten unless --force
     springs   kit/SpringBones.java       data-driven secondary motion (adds bonemath and trace)
     layer     kit/SharedBoneLayer.java   a second geometry that follows the main bones
     passes    kit/CubePasses.java        glow and overlay passes that redraw only the cubes carrying their texels
+    mesh      kit/MeshModels.java        real meshes (`poly_mesh`) in this mod's GeckoLib models, with smooth normals
     actions   kit/ActionMachine.java     one-shot actions (clip + server effects at event ticks) ticked from tick(),
               ended on death, with a 24-entry transition history for GameTest messages
     geomob    a GeckoLib mob skeleton: entity, model, renderer, registration, spawn egg (adds all of the above but actions)
@@ -31,8 +32,9 @@ from .workbench import ROOT, guard_output, read_json
 
 COMMON = {"bonemath": ["BoneMath.java"], "trace": ["DevTrace.java"],
           "springs": ["BoneMath.java", "DevTrace.java", "SpringBones.java"], "layer": ["SharedBoneLayer.java"],
-          "passes": ["CubePasses.java"], "actions": ["ActionMachine.java"],
-          "geomob": ["BoneMath.java", "DevTrace.java", "SpringBones.java", "SharedBoneLayer.java", "CubePasses.java"], "home": [],
+          "passes": ["CubePasses.java"], "mesh": ["MeshModels.java"], "actions": ["ActionMachine.java"],
+          "geomob": ["BoneMath.java", "DevTrace.java", "SpringBones.java", "SharedBoneLayer.java", "CubePasses.java",
+                     "MeshModels.java"], "home": [],
           "boss": []}
 HOME = ("HomeBlock", "HomeBlockEntity", "HomeStructure", "HomePiece", "HomeContent")
 # kit boss: shared classes for every boss of the project (<package>/kit, <package>/kit/client), then the per-mob files.
@@ -298,6 +300,23 @@ def _write_lock(path: Path, lock: dict):
         temp.unlink(missing_ok=True)
 
 
+def _mesh_calls(java: Path, rewritten: set) -> list[str]:
+    """What an existing GeckoLib renderer and its registration still need before a poly_mesh shows; files are left alone."""
+    notes, sources = [], []
+    for path in sorted(java.rglob("*.java")) if java.is_dir() else []:
+        if path not in rewritten:
+            sources.append((path, path.read_text(encoding="utf-8", errors="replace")))
+    for path, text in sources:
+        if re.search(r"extends\s+Geo\w*Renderer\b", text) and "MeshModels.render(" not in text:
+            notes.append(f"{path.relative_to(java).as_posix()}: make this the first line of renderCube, for smooth light on meshes: "
+                         "if (MeshModels.render(poseStack, cube, buffer, packedLight, packedOverlay, colour)) return; "
+                         "(inside the cube filter if there is one; override renderCube if there is none)")
+        if "EntityRenderersEvent.RegisterRenderers" in text and "MeshModels.register(" not in text:
+            notes.append(f"{path.relative_to(java).as_posix()}: call MeshModels.register(MOD_ID) in the RegisterRenderers handler; "
+                         "GeckoLib skips every poly_mesh without it")
+    return notes
+
+
 def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = False, hitbox: tuple[float, float] = (0.7, 1.9)) -> dict:
     project = Path(project).resolve()
     guard_output(project)
@@ -365,6 +384,8 @@ def add_kit(project: Path, kit: str, mob: str | None = None, *, force: bool = Fa
             plan.append((tests / f"{cls}BossTests.java", _fill((source / "BossTests.java").read_text(encoding="utf-8"), values), False))
         else:
             notes.append("no test mod with ArenaTests: run tests PROJECT, then kit PROJECT boss again for the GameTests")
+    if kit in ("mesh", "geomob"):
+        notes += _mesh_calls(java, {target for target, _, _ in plan} if kit == "geomob" and force else set())
     created, kept = [], []
     for target, text, placeholder in plan:
         guard_output(target)

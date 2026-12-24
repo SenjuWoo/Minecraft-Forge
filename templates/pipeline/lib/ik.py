@@ -27,9 +27,12 @@ def bone_point(pose, bone: str, rest_point) -> tuple:
 
 
 def bone_box(bone: str):
-    """Rest-pose bounds (lo, hi) of a bone's own cubes."""
+    """Rest-pose bounds (lo, hi) of a bone's own cubes and mesh."""
     b = A.model().bones[bone]
     cubes, mats = b["cubes"], b.get("cube_mats") or [None] * len(b["cubes"])
+    if A.model().bones[bone].get("mesh") is not None:
+        P = A.model().corners(bone)[:, :3]
+        return tuple(float(v) for v in P.min(0)), tuple(float(v) for v in P.max(0))
     if all(C is None for C in mats):
         return (tuple(min(c[0][i] for c in cubes) for i in range(3)), tuple(max(c[1][i] for c in cubes) for i in range(3)))
     pts = []     # rotated cubes (oriented parts): bounds of their turned corners

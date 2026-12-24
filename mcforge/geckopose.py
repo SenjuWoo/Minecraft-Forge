@@ -62,6 +62,29 @@ IDENTITY = _translate(0, 0, 0)
 
 
 # ------------------------------------------------------------------ geometry
+def mesh_quads(data: dict, width: float, height: float) -> list[tuple]:
+    """A bone's poly_mesh as quads of four (point, normal, (u, v) texels), in Blockbench space (the file has x mirrored)."""
+    rows = []
+    for key, size in (("positions", 3), ("normals", 3), ("uvs", 2)):
+        values = data.get(key)
+        if not isinstance(values, list) or any(not isinstance(v, (int, float)) for v in values) or len(values) % size:
+            raise ValueError(f"poly_mesh {key} must be one flat list of numbers, {size} per entry: GeckoLib fails on nested rows")
+        rows.append([tuple(values[i:i + size]) for i in range(0, len(values), size)])
+    points = [(-x, y, z) for x, y, z in rows[0]]
+    normals = [(-x, y, z) for x, y, z in rows[1]]
+    scale = (width, height) if data.get("normalized_uvs") else (1, 1)
+    uvs = [(u * scale[0], v * scale[1]) for u, v in rows[2]]
+    polys = data.get("polys")
+    if not isinstance(polys, list) or any(not isinstance(poly, list) or len(poly) != 4 for poly in polys):
+        raise ValueError("poly_mesh polys must be a list of quads (a triangle repeats its last corner)")
+    try:
+        if any(int(i) < 0 for poly in polys for corner in poly for i in corner):
+            raise IndexError("negative index")
+        return [tuple((points[p], normals[n], uvs[t]) for p, n, t in poly) for poly in polys]
+    except (IndexError, TypeError, ValueError) as error:
+        raise ValueError(f"poly_mesh polys: every corner is [position, normal, uv] indices into the lists ({error})") from None
+
+
 def load_geometry(path: Path) -> dict:
     """Bones in parent-first order, in Blockbench space."""
     data = _load(path)
@@ -69,6 +92,8 @@ def load_geometry(path: Path) -> dict:
     if not isinstance(geometries, list) or not geometries:
         raise ValueError("Not a Bedrock/GeckoLib geometry file: no minecraft:geometry list")
     raw = geometries[0].get("bones", [])
+    description = geometries[0].get("description") or {}
+    texture = (description.get("texture_width") or 16, description.get("texture_height") or 16)
     bones = {}
     for bone in raw:
         pivot = bone.get("pivot", [0, 0, 0])
@@ -90,6 +115,8 @@ def load_geometry(path: Path) -> dict:
                           "faces": uv if isinstance(uv, dict) else None, "box_uv": uv if isinstance(uv, list) else None})
         bones[bone["name"]] = {"name": bone["name"], "parent": bone.get("parent"), "pivot": (-pivot[0], pivot[1], pivot[2]),
                                "rotation": (-rotation[0], -rotation[1], rotation[2]), "cubes": cubes}
+        if bone.get("poly_mesh"):
+            bones[bone["name"]]["mesh"] = mesh_quads(bone["poly_mesh"], *texture)
     order, seen = [], set()
 
     def visit(name, stack=()):
@@ -239,8 +266,11 @@ def lowest_point(geometry: dict, matrices: dict, bones) -> float:
             for corner in corners(cube):
                 y = _point(matrices[name], corner)[1]
                 low = y if low is None or y < low else low
+        for point in {corner[0] for quad in geometry["bones"][name].get("mesh", ()) for corner in quad}:
+            y = _point(matrices[name], point)[1]
+            low = y if low is None or y < low else low
     if low is None:
-        raise ValueError("The leg bones have no cubes")
+        raise ValueError("The leg bones have no cubes or meshes")
     return low
 
 

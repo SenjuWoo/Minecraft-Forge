@@ -1,7 +1,7 @@
 """Blockbench round trip: an edited .bbmodel becomes this mob's model and texture source.
 
 The generators build the model (mob/model.py) and paint it (mob/paint.py); `texture` writes media/<mob>.bbmodel. Open
-that file in Blockbench (or the blockbench-live MCP), move, add or delete cubes, fix UVs and paint, save, then
+that file in Blockbench (or the blockbench-live MCP), move, add or delete cubes and meshes, fix UVs and paint, save, then
 
     python -I asset-pipeline/build_assets.py bbimport [FILE]     # FILE defaults to media/<mob>.bbmodel
     python -I asset-pipeline/build_assets.py all --validate
@@ -14,8 +14,9 @@ it and the generators are the source again (the edit is kept as mob/edited/<mob>
 mob/rig.py stays the authority for bones: Java constants, procedural bones, springs and clips are built from it. Every
 Blockbench group must be a rig bone with the rig's pivot and rest rotation (to move a joint, change rig.py, rerun
 `rig` and `texture`, and edit the new media file). Blockbench formats: the generic model the painter writes and
-GeckoLib/Bedrock entity projects; a cube saved without face UVs is refused with a reason. This importer
-writes cubes only and refuses meshes (`guide modelling draws` has the mesh route); locators and null objects are skipped.
+GeckoLib/Bedrock entity projects; a cube saved without face UVs is refused with a reason. Meshes (generic model format) come back
+with their UVs; Blockbench stores no corner normals, so edges sharper than lib/mesh.py CREASE are lit hard. Locators and
+null objects are skipped.
 """
 from __future__ import annotations
 
@@ -26,6 +27,9 @@ import json
 import shutil
 from pathlib import Path
 
+import numpy as np
+
+from . import mesh as meshes_lib
 from . import paths
 from .voxel import FACES, Cube, Frame
 
@@ -97,8 +101,60 @@ def _num(value: float):
     return int(value) if float(value).is_integer() else value
 
 
+def _face_loop(keys: list, at: dict) -> list:
+    """A mesh face's corners in drawing order (Blockbench's own rule: it stores them in any order and sorts when it draws)."""
+    if len(keys) < 4:
+        return keys
+
+    def opposite(a, b, top, check):
+        """Whether check lies on the other side of the line a-b than top."""
+        a, b, top, check = (np.asarray(at[k], float) for k in (a, b, top, check))
+        line = b - a
+        sides = [p - a - line * ((p - a) @ line) / max(line @ line, 1e-12) for p in (top, check)]
+        return float(sides[0] @ sides[1]) < 0
+    if opposite(keys[1], keys[2], keys[0], keys[3]):
+        return [keys[2], keys[0], keys[1], keys[3]]
+    if opposite(keys[0], keys[1], keys[2], keys[3]):
+        return [keys[0], keys[2], keys[1], keys[3]]
+    return keys
+
+
+def _mesh_element(element: dict, label: str, bone: str, texture_of) -> tuple[dict | None, str]:
+    """(mesh row, "") or (None, reason) from one Blockbench mesh element."""
+    at = {k: [float(x) for x in v] for k, v in (element.get("vertices") or {}).items()}
+    index = {k: i for i, k in enumerate(at)}
+    Q, T = [], []
+    for data in (element.get("faces") or {}).values():
+        keys = [k for k in data.get("vertices") or [] if k in at]
+        if len(keys) < 3 or data.get("texture") is None or data["texture"] is False:
+            continue
+        texture_of(data["texture"])
+        loop = _face_loop(keys[:4], at)
+        loop += [loop[-1]] * (4 - len(loop))
+        uv = data.get("uv") or {}
+        Q.append([index[k] for k in loop])
+        T.append([[float(x) for x in uv.get(k, (0, 0))] for k in loop])
+    if not Q:
+        return None, "has no textured face"
+    V = np.array(list(at.values())) + np.asarray(element.get("origin") or (0, 0, 0), float)
+    turn = tuple(float(v) for v in element.get("rotation") or (0, 0, 0))
+    if any(turn):
+        V = Frame(tuple(float(v) for v in element.get("origin") or (0, 0, 0)), turn).to_world(V)
+    n, area = meshes_lib.face_normals(V, np.array(Q))
+    keep = area > 1e-7
+    if not keep.any():
+        return None, "has only faces without an area"
+    Q, T = np.array(Q)[keep], np.array(T)[keep]
+    side = (n[keep] @ meshes_lib._AXES.T).argmax(1)
+    low, high = np.floor(T.min(1) + 1e-6), np.ceil(T.max(1) - 1e-6)
+    charts = [{"face": FACES[side[i]], "uv": [*map(int, low[i]), *(max(1, int(v)) for v in high[i] - low[i])], "quads": [i]} for i in range(len(Q))]
+    return {"name": label, "blob": label, "bone": bone, "mat": "edited", "tpp": 1.0, "lo": V.min(0).round(4).tolist(), "hi": V.max(0).round(4).tolist(),
+            "V": V.round(5).tolist(), "Q": Q.tolist(), "N": meshes_lib.corner_normals(meshes_lib.Mesh(V, Q)).round(4).tolist(),
+            "T": T.round(4).tolist(), "charts": charts}, ""
+
+
 def convert(bb: dict, manifest: dict, base: Path = Path(".")):
-    """(cubes, W, H, base image, glow image or None, notes, errors) from a Blockbench project."""
+    """(cubes, W, H, base image, glow image or None, notes, errors, mesh rows) from a Blockbench project."""
     errors, notes = [], []
     res = bb.get("resolution") or {}
     W, H = int(res.get("width", 16)), int(res.get("height", 16))
@@ -122,19 +178,32 @@ def convert(bb: dict, manifest: dict, base: Path = Path(".")):
     textures = bb.get("textures") or []
     glow_index = next((i for i, t in enumerate(textures) if "glow" in (t.get("name") or "").lower()), None)
     used = set()
-    cubes = []
+    cubes, meshes = [], []
+
+    def texture_of(value):
+        index = int(value) if str(value).lstrip("-").isdigit() else \
+            next((i for i, t in enumerate(textures) if t.get("uuid") == value or t.get("id") == value), 0)
+        if index != glow_index:
+            used.add(index)
     for element in bb.get("elements") or []:
         kind = element.get("type", "cube")
         label = element.get("name", "?")
         if kind in ("locator", "null_object"):
             notes.append(f"{kind} {label} skipped")
             continue
-        if kind != "cube":
-            errors.append(f"element {label!r} is a {kind}; this importer writes cubes only (guide modelling draws has the mesh route)")
+        if kind not in ("cube", "mesh"):
+            errors.append(f"element {label!r} is a {kind}; the geometry file holds cubes and meshes")
             continue
         bone = owner.get(element.get("uuid"))
         if bone is None:
-            errors.append(f"cube {label!r} is outside every group (put it in a bone)")
+            errors.append(f"{kind} {label!r} is outside every group (put it in a bone)")
+            continue
+        if kind == "mesh":
+            row, why = _mesh_element(element, label, bone, texture_of)
+            if row is None:
+                errors.append(f"mesh {label!r} {why}")
+            else:
+                meshes.append(row)
             continue
         lo = tuple(float(v) for v in element["from"])
         hi = tuple(float(v) for v in element["to"])
@@ -143,10 +212,7 @@ def convert(bb: dict, manifest: dict, base: Path = Path(".")):
             data = (element.get("faces") or {}).get(face)
             if not data or data.get("texture") is None:
                 continue
-            index = int(data["texture"]) if str(data["texture"]).lstrip("-").isdigit() else \
-                next((i for i, t in enumerate(textures) if t.get("uuid") == data["texture"] or t.get("id") == data["texture"]), 0)
-            if index != glow_index:
-                used.add(index)
+            texture_of(data["texture"])
             u1, v1, u2, v2 = (float(v) for v in data["uv"])
             if u1 == u2 or v1 == v2:
                 continue                  # a zero-area face draws nothing
@@ -176,12 +242,12 @@ def convert(bb: dict, manifest: dict, base: Path = Path(".")):
                 errors.append(f"{label} is {image.width}x{image.height}; the project UV size is {W}x{H} (use the same size or a whole multiple)")
         if glow_image is not None and glow_image.size != base_image.size:
             errors.append("glow texture size differs from the base texture (GeckoLib rejects it)")
-    if not cubes:
-        errors.append("no cubes in the project")
-    return cubes, W, H, base_image, glow_image, notes, errors
+    if not cubes and not meshes:
+        errors.append("no cubes or meshes in the project")
+    return cubes, W, H, base_image, glow_image, notes, errors, meshes
 
 
-def faces_rows(cubes, W, H) -> dict:
+def faces_rows(cubes, W, H, meshes=()) -> dict:
     """build/<mob>_faces.json rows: texel rectangles (mirrored UVs normalised) for the uvtest and UV checks."""
     import math
     rows = []
@@ -196,7 +262,7 @@ def faces_rows(cubes, W, H) -> dict:
         if c.inflate:
             row["inflate"] = round(c.inflate, 4)
         rows.append(row)
-    return {"texture": [W, H], "cubes": rows, "edited": True}
+    return {"texture": [W, H], "cubes": rows, "edited": True, **({"meshes": list(meshes)} if meshes else {})}
 
 
 def source(name: str | None = None):
@@ -205,11 +271,11 @@ def source(name: str | None = None):
     if not path.is_file():
         return None
     from . import rigtools
-    cubes, W, H, base_image, glow_image, notes, errors = convert(load(path), rigtools.manifest(), path.parent)
+    cubes, W, H, base_image, glow_image, notes, errors, meshes = convert(load(path), rigtools.manifest(), path.parent)
     if errors:
         raise SystemExit(f"{path} no longer fits the rig or GeckoLib:\n  " + "\n  ".join(errors)
                          + "\n(fix it in Blockbench and bbimport again, or bbimport drop to go back to the generators)")
-    return {"path": path, "cubes": cubes, "W": W, "H": H, "base": base_image, "glow": glow_image, "notes": notes}
+    return {"path": path, "cubes": cubes, "meshes": meshes, "W": W, "H": H, "base": base_image, "glow": glow_image, "notes": notes}
 
 
 def run(args) -> int:
@@ -229,7 +295,7 @@ def run(args) -> int:
         print(f"bbimport: no Blockbench project at {path} (run texture first, then edit and save it in Blockbench)")
         return 1
     from . import rigtools
-    cubes, W, H, base_image, glow_image, notes, errors = convert(load(path), rigtools.manifest(), path.parent)
+    cubes, W, H, base_image, glow_image, notes, errors, meshes = convert(load(path), rigtools.manifest(), path.parent)
     for note in notes:
         print("bbimport:", note)
     for error in errors:
@@ -243,8 +309,8 @@ def run(args) -> int:
     if path == media_path():
         # the media file is now the imported source, not an unimported Blockbench save
         paths.write_text(stamp_path(), digest(path.read_bytes()) + "\n")
-    bones = len({c.bone for c in cubes})
-    print(f"bbimport: {len(cubes)} cubes on {bones} bones, UV {W}x{H}, texture {base_image.width}x{base_image.height}"
+    bones = len({c.bone for c in cubes} | {row["bone"] for row in meshes})
+    print(f"bbimport: {len(cubes)} cubes" + (f", {len(meshes)} mesh(es) of {sum(len(r['Q']) for r in meshes)} quads" if meshes else "") + f" on {bones} bones, UV {W}x{H}, texture {base_image.width}x{base_image.height}"
           f"{', glow mask' if glow_image is not None else ''} -> {target.relative_to(paths.PIPE)}")
     print("bbimport: model and texture now come from this file (mob/model.py and mob/paint.py are not used for it); "
           "next: build_assets.py all --validate")

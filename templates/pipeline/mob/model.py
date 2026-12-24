@@ -4,8 +4,8 @@ writes the GeckoLib geometry.
 Coordinates are Blockbench pixels (y up, front -Z, +X the model's own right side); 16 px is one block at renderer
 scale 1. Every part belongs to one bone of mob/rig.py and one material of mob/paint.py.
 
-The design decides the construction. lib/boxes.py (turned boxes, tubes of plates, cut-out planes) and lib/sdf.py (implicit shapes
-cut into boxes) are an inventory (`build_assets.py helpers`), not a list to choose a body from; a shape they do not make is a function
+The design decides the construction. lib/boxes.py (turned boxes, tubes of plates, cut-out planes), lib/sdf.py (implicit shapes
+cut into boxes) and lib/mesh.py (surfaces of quads with smooth or hard edges) are an inventory (`build_assets.py helpers`), not a list to choose a body from; a shape they do not make is a function
 you write here. If a render shows how the model was put together before it shows the creature, and the brief did not ask for that
 look, build that part another way.
 
@@ -16,7 +16,7 @@ look, build that part another way.
 
 The two boxes below only make the pipeline run. They are not a start for the design: delete them.
 """
-from lib import boxes, sdf  # noqa: F401
+from lib import boxes, mesh, sdf  # noqa: F401
 from lib.modeltools import Frame, Part  # noqa: F401
 
 # Bones that must carry geometry (the validator fails when a build loses one).

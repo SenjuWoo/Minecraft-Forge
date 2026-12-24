@@ -460,7 +460,7 @@ def mirror(parts) -> list:
     shapes: dict = {}
     for p in parts:
         if p.kind != "box":
-            raise ValueError(f"mirror takes box parts; {p.name} is a {p.kind} (give the other side shape=sdf.mirror_x(shape) and frame=frame.mirror())")
+            raise ValueError(f"mirror takes box parts; {p.name} is a {p.kind} (give the other side shape=sdf.mirror_x(shape) or mesh=mesh.mirror_x(), and frame=frame.mirror())")
         name = _swap(p.name)
         out.append(dataclasses.replace(
             p, name=name if name != p.name else p.name + "_r", bone=_swap(p.bone), lo=(-p.hi[0], p.lo[1], p.lo[2]),

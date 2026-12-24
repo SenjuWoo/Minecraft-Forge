@@ -36,7 +36,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import modeltools, palette, paths, sdf
+from . import mesh, modeltools, palette, paths, sdf
+from . import voxel
 from .voxel import FACE_AXES, FACES, NORMALS, Cube, face_normal, face_points  # noqa: F401  (Cube kept for mob code)
 
 _OFFSETS27 = np.array(list(itertools.product((-1, 0, 1), repeat=3)), np.int64)
@@ -87,6 +88,8 @@ class Ctx:
     ao: np.ndarray       # (h, w) 0.25..1 ambient occlusion from the neighbouring body
     light: np.ndarray    # (h, w) 0..1 baked light (key + fill + sky) times ao
     ramps: dict          # palette ramps as float arrays (steps, 3)
+    bend: np.ndarray | None = None   # mesh parts: (h, w) mean curvature of the surface, 1/px
+    mask: np.ndarray | None = None   # mesh parts: (h, w) texels the surface shows; the rest of the rectangle is unused
 
     def ramp(self, name, light=None, thresholds=None, shift=None, smooth=False):
         """Quantise light to the steps of a ramp (hard bands). thresholds: ascending cut points in 0..1.
@@ -134,10 +137,11 @@ class Ctx:
         """Mean curvature per texel (1/px; positive on convex edges and bumps, negative in creases) from the
         Laplacian of the part's smooth shape at the texel's surface point, evaluated in the part's own frame. 3D, not
         per face: cube faces are only a few texels wide, so in-face differences would just trace the voxel steps.
+        A mesh without a shape has the curvature of its own faces.
         Box parts are flat (zeros); edge_wear handles their edges."""
-        shp = (self.part.normal_shape or self.part.shape) if getattr(self.part, "kind", "box") == "blob" else None
+        shp = (self.part.normal_shape or self.part.shape) if getattr(self.part, "kind", "box") in ("blob", "mesh") else None
         if shp is None:
-            return np.zeros(self.P.shape[:-1], np.float32)
+            return np.zeros(self.P.shape[:-1], np.float32) if self.bend is None else self.bend
         Q = self.positions("local")
         NL = self.normals("local")
         Q = Q - NL * shp(Q[..., 0], Q[..., 1], Q[..., 2])[..., None]
@@ -160,10 +164,10 @@ class Ctx:
 
     def edge_wear(self, radius=1.6, amount=1.0, seed=0):
         """Mask of exposed convex edges (rims, ridges, plate corners) to lighten by one ramp step, the worn look of
-        handled surfaces. Blobs: curvature above 1 / radius (tighter edges than radius px); box parts: the outer texel
+        handled surfaces. Blobs and meshes: curvature above 1 / radius (tighter edges than radius px); box parts: the outer texel
         row of every edge shared with another visible face of the cube. amount < 1 keeps that fraction, broken up by
         stable noise, so the wear reads as chips rather than an outline."""
-        if getattr(self.part, "kind", "box") == "blob":
+        if getattr(self.part, "kind", "box") in ("blob", "mesh"):
             mask = self.curvature() > 1.0 / radius
         else:
             h, w = self.P.shape[:2]
@@ -262,7 +266,7 @@ class Painter:
         self.parts = {p.name: p for p in modeltools.load_parts() if p.geo == geo}
         # local parts live in another frame; oriented parts join the union in model space (sdf.transformed)
         blobs = [p.shape if getattr(p, "frame", None) is None else sdf.transformed(p.shape, p.frame)
-                 for p in self.parts.values() if p.kind == "blob" and not p.local]
+                 for p in self.parts.values() if p.kind in ("blob", "mesh") and p.shape is not None and not p.local]
         self.body = sdf.union(*blobs) if blobs else None
         # contact shadows of box parts with round > 0: every solid part of the model, boxes included (cards cast none)
         solids = [sdf.box(p.lo, p.hi) if p.frame is None else sdf.transformed(sdf.box(p.lo, p.hi), p.frame)
@@ -344,6 +348,109 @@ class Painter:
         return np.clip((0.2 + 0.8 * lam) * ao, 0, 1)
 
 
+REACH = 10.0         # px within which one surface shades another
+TILE = 2.5           # px: cube faces count as tiles of this size
+
+
+def _surroundings(fj):
+    """What can shade a mesh: tiles of every cube face and mesh quad. Returns centres, normals, areas, part numbers, bone names
+    and whether each is seen (a buried cube face only tells inside from outside)."""
+    hidden = {m for group in modeltools.rigtools.manifest().get("swap_groups", {}).values() for m in group[1:]}
+    P, N, A, part, bone, seen, names = [], [], [], [], [], [], {}
+    for c in fj["cubes"]:
+        if c["bone"] in hidden:
+            continue
+        cube = modeltools.cube_from_json(c)
+        size = cube.size()
+        for face in FACES:
+            fw, fh = voxel.face_dims(face, size)
+            if fw * fh < 1e-6:
+                continue
+            w, h = max(1, round(fw / TILE)), max(1, round(fh / TILE))
+            Q = face_points(cube, face, w, h).reshape(-1, 3)
+            P.append(Q)
+            N.append(np.broadcast_to(face_normal(cube, face), Q.shape))
+            A.append(np.full(len(Q), fw * fh / len(Q)))
+            part += [names.setdefault(c["blob"], len(names))] * len(Q)
+            bone += [c["bone"]] * len(Q)
+            seen += [face in c["uv"]] * len(Q)
+    for row in fj.get("meshes", []):
+        if row["bone"] in hidden:
+            continue
+        V, Q = np.asarray(row["V"], float), np.asarray(row["Q"])
+        n, area = mesh.face_normals(V, Q)
+        P.append(V[Q].mean(1))
+        N.append(n)
+        A.append(area)
+        part += [names.setdefault(row["blob"], len(names))] * len(Q)
+        bone += [row["bone"]] * len(Q)
+        seen += [True] * len(Q)
+    return (np.concatenate(P).astype(np.float32), np.concatenate(N).astype(np.float32), np.concatenate(A).astype(np.float32),
+            np.array(part), np.array(bone, dtype=object), np.array(seen), names)
+
+
+def surface_ao(fj, parts) -> dict:
+    """{mesh part: ambient occlusion per point (n,)}: the share of the open sky each point loses to the surfaces around it, its
+    own folds included. Points inside another part are dark, so a joint darkens toward the seam. Parts authored in a turned
+    bone's own frame are shaded by their bone alone."""
+    out = {}
+    if not fj.get("meshes"):
+        return out
+    P, N, A, part, bone, seen, names = _surroundings(fj)
+    turned = {names[p.name] for p in parts.values() if p.local and p.name in names}
+    for row in fj["meshes"]:
+        V, Q = np.asarray(row["V"], np.float32), np.asarray(row["Q"])
+        normal = np.zeros_like(V)
+        for i in range(4):
+            np.add.at(normal, Q[:, i], np.asarray(row["N"], np.float32)[:, i])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        own = names.get(row["blob"], -1)
+        use = bone == row["bone"] if parts[row["blob"]].local else ~np.isin(part, list(turned))
+        lo, hi = V.min(0) - REACH, V.max(0) + REACH
+        use &= ((P > lo) & (P < hi)).all(1) | (part != own)
+        E, M, S, other, shown = P[use], N[use], A[use], part[use] != own, seen[use]
+        ao = np.empty(len(V), np.float32)
+        for start in range(0, len(V), 256):
+            v, n = V[start:start + 256], normal[start:start + 256]
+            d = E[None] - v[:, None]
+            r2 = np.maximum((d * d).sum(-1), 1e-4)
+            r = np.sqrt(r2)
+            facing = (d * M[None]).sum(-1) / r                    # below 0: its front looks at the point
+            within = (S * facing / (4 * np.pi * r2 + S) * other).sum(1) > 0.5
+            over = np.clip((d * n[:, None]).sum(-1) / r, 0, 1)
+            near = np.clip(1 - r / REACH, 0, 1)
+            loss = (S * over * np.clip(-facing, 0, 1) / (np.pi * r2 + S) * near * shown).sum(1)
+            ao[start:start + 256] = np.where(within, 0.25, np.clip(1 - 1.1 * loss, 0.25, 1))
+        out[row["name"]] = ao
+    return out
+
+
+def mesh_faces(pt, fj) -> list:
+    """The Ctx of every chart of every mesh part, as contexts() lists cube faces."""
+    out, shade = [], surface_ao(fj, pt.parts)
+    for row in fj.get("meshes", []):
+        part = pt.parts[row["blob"]]
+        frame = part.frame
+        V, Q, N = np.asarray(row["V"], float), np.asarray(row["Q"]), np.asarray(row["N"], float)
+        bend = mesh.curvature(V, Q, N)
+        lo, hi = tuple(row["lo"]), tuple(row["hi"])
+        for texel in mesh.texels(row):
+            P = mesh.blend(V[Q], texel)
+            n = mesh.blend(N, texel)
+            if part.normal_shape is not None:                     # shade a light mesh as the finer shape it stands for
+                L = P if frame is None else frame.to_local(P)
+                fine = sdf.gradient(part.normal_shape, L[..., 0], L[..., 1], L[..., 2])
+                fine = fine if frame is None else frame.vec_to_world(fine)
+                n = np.where(((fine * n).sum(-1) > 0)[..., None], fine, n)
+            n = (n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)).astype(np.float32)
+            ao = np.clip(mesh.blend(shade[row["name"]][Q], texel), 0.25, 1).astype(np.float32)
+            face, uv = texel["face"], texel["uv"]
+            cube = Cube(row["name"], row["blob"], row["bone"], lo, hi, [face], row["tpp"], row["mat"], {face: uv}, frame)
+            out.append((row, Ctx(part, cube, face, P, n, ao, pt.light(n, ao), pt.ramps, mesh.blend(bend, texel).astype(np.float32),
+                                 texel["mask"]), uv))
+    return out
+
+
 def load_faces(geo=""):
     return json.loads((paths.BUILD / f"{modeltools.geo_name(geo)}_faces.json").read_text(encoding="utf-8"))
 
@@ -352,7 +459,7 @@ _CTX_CACHE: dict = {}
 
 
 def contexts(geo=""):
-    """Every painted cube face once: (faces json, [(cube dict, Ctx, (u, v, w, h)), ...]). Normals and AO are the slow
+    """Every painted cube face and mesh chart once: (faces json, [(cube dict, Ctx, (u, v, w, h)), ...]). Normals and AO are the slow
     part, so the main texture, overlays, PBR maps and tone variants share one pass (cached per geometry for the life
     of the process; a new model build needs a new process, which build_assets.py gives every command). Oriented parts
     arrive with model-space P and N like every other part. Materials must not write into ctx arrays in place."""
@@ -400,12 +507,16 @@ def contexts(geo=""):
     for index, (c, cube, part, face, P, N, (u, v, w, h)) in enumerate(faces):
         ao = aos[index] if index in aos else np.ones((h, w), np.float32)
         out.append((c, Ctx(part, cube, face, P, N, ao, pt.light(N, ao), pt.ramps), (u, v, w, h)))
+    out += mesh_faces(pt, fj)
     _CTX_CACHE[geo] = (fj, out)
     return fj, out
 
 
 def trimmed(ctx):
-    """Mask of the texels a plate keeps (Part.trim): inside its outline or within the margin of it; None for all."""
+    """Mask of the texels a plate keeps (Part.trim): inside its outline or within the margin of it; the texels a mesh chart
+    shows; None for all."""
+    if ctx.mask is not None:
+        return ctx.mask
     trim = getattr(ctx.part, "trim", ())
     if not trim or ctx.face not in ("north", "south"):
         return None
@@ -481,14 +592,15 @@ def paint_uvtest(fj):
     -X with the band at its front edge (-Z)."""
     W, H = fj["texture"]
     img = np.zeros((H, W, 4), np.uint8)
-    for c in fj["cubes"]:
-        for face, (u, v, w, h) in c["uv"].items():
-            ramp = 0.25 + 0.75 * (np.arange(w) + 0.5) / w
-            col = (np.array(UV_HUES[face], np.float32)[None, None, :] * ramp[None, :, None]).repeat(h, 0)
-            if h > 1:
-                col[:max(1, int(round(h * 0.18)))] = 255
-            img[v:v + h, u:u + w, :3] = col.astype(np.uint8)
-            img[v:v + h, u:u + w, 3] = 255
+    rects = [item for c in fj["cubes"] for item in c["uv"].items()]
+    rects += [(chart["face"], chart["uv"]) for row in fj.get("meshes", []) for chart in row["charts"]]
+    for face, (u, v, w, h) in rects:
+        ramp = 0.25 + 0.75 * (np.arange(w) + 0.5) / w
+        col = (np.array(UV_HUES[face], np.float32)[None, None, :] * ramp[None, :, None]).repeat(h, 0)
+        if h > 1:
+            col[:max(1, int(round(h * 0.18)))] = 255
+        img[v:v + h, u:u + w, :3] = col.astype(np.uint8)
+        img[v:v + h, u:u + w, 3] = 255
     return img
 
 
@@ -519,6 +631,19 @@ def bbmodel(name, fj, png: bytes, glow_png: bytes | None = None) -> dict:
         elements.append(e)
         groups.setdefault(c["bone"], []).append(e["uuid"])
 
+    for row in fj.get("meshes", []):
+        V, origin = np.asarray(row["V"], float), np.asarray(pivots[row["bone"]], float)
+        used = sorted({v for q in row["Q"] for v in q})
+        faces = {}
+        for i, (q, uv) in enumerate(zip(row["Q"], row["T"])):
+            keys = {f"v{v}": [round(x, 4) for x in t] for v, t in zip(q, uv)}
+            faces[f"f{i}"] = {"uv": keys, "vertices": list(keys), "texture": 0}
+        e = {"name": row["name"], "type": "mesh", "uuid": uid(row["name"], "mesh"), "origin": origin.tolist(), "rotation": [0, 0, 0],
+             "color": 0, "visibility": True, "locked": False,
+             "vertices": {f"v{v}": (V[v] - origin).round(5).tolist() for v in used}, "faces": faces}
+        elements.append(e)
+        groups.setdefault(row["bone"], []).append(e["uuid"])
+
     def outline(parent):
         return [{"name": b["name"], "uuid": uid(b["name"], "group"), "origin": list(b["pivot"]), "rotation": list(b.get("rotation", [0, 0, 0])), "isOpen": False,
                  "children": groups.get(b["name"], []) + outline(b["name"])} for b in m["bones"] if b["parent"] == parent]
@@ -538,10 +663,15 @@ def _png(arr) -> bytes:
 
 
 def geometry_signature(project: dict) -> tuple[int, str]:
-    """(cube count, digest of every cube's from/to/origin/rotation) of a Blockbench project. Names, groups, paint and
-    float spelling (1 vs 1.0) do not count: two projects with the same signature hold the same cubes."""
+    """(element count, digest of every cube's from/to/origin/rotation and every mesh's points) of a Blockbench project. Names, groups, paint and
+    float spelling (1 vs 1.0) do not count: two projects with the same signature hold the same geometry."""
     rows = []
     for e in project.get("elements", []):
+        if e.get("type") == "mesh":
+            o = e.get("origin") or (0, 0, 0)
+            rows.append(tuple(sorted(tuple(round(float(p[i]) + float(o[i]), 3) + 0.0 for i in range(3))
+                                     for p in e.get("vertices", {}).values())))
+            continue
         if e.get("type", "cube") != "cube":
             continue
         rows.append(tuple(tuple(round(float(x), 3) + 0.0 for x in e.get(key) or (0, 0, 0))
@@ -680,6 +810,17 @@ def symmetry_problems(fj, img, pal, asymmetric=()) -> list[str]:
             entry = texels.setdefault(c["blob"], ([], []))
             entry[0].append(P[keep])
             entry[1].extend(fam)
+    for row in fj.get("meshes", []):
+        corners = np.asarray(row["V"], float)[np.asarray(row["Q"])]
+        for texel in mesh.texels(row):
+            u, v, w, h = texel["uv"]
+            patch = img[v:v + h, u:u + w]
+            if patch.shape[:2] != (h, w):
+                continue
+            keep = texel["mask"] & (patch[..., 3] > 0)
+            entry = texels.setdefault(row["blob"], ([], []))
+            entry[0].append(mesh.blend(corners, texel)[keep])
+            entry[1].extend(family(tuple(int(x) for x in px[:3])) for px in patch[keep])
     problems = []
     for left in sorted(n for n in texels if n.endswith("_l")):
         right = left[:-2] + "_r"
@@ -726,7 +867,9 @@ def validate(args) -> int:
         W, H = fj["texture"]
         edited = fj.get("edited", False)    # a Blockbench edit: hand paint, mirrored/shared UVs and whole-multiple textures are allowed
         occ = np.zeros((H, W), np.int32)
-        for c in fj["cubes"]:
+        charts = [{"name": row["name"], "uv": {f"{c['face']} chart {i}": c["uv"] for i, c in enumerate(row["charts"])}}
+                  for row in fj.get("meshes", [])]
+        for c in fj["cubes"] + charts:
             for f, (u, v, w, h) in c["uv"].items():
                 if u < 0 or v < 0 or u + w > W or v + h > H:
                     errs.append(f"{c['name']} {f}: UV outside {W}x{H}")

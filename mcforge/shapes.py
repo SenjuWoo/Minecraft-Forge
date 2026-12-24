@@ -224,7 +224,21 @@ def read_bbmodel(model: dict) -> dict:
     resolution = model.get("resolution") or {}
     return {"format": meta.get("model_format", "java_block"), "box_uv": bool(meta.get("box_uv")), "name": model.get("name", "model"),
             "resolution": (resolution.get("width", 16), resolution.get("height", 16)), "tree": walk(model.get("outliner", [])),
-            "cubes": list(cubes.values()), "textures": textures}
+            "cubes": list(cubes.values()), "textures": textures,
+            "meshes": sum(element.get("type") == "mesh" for element in model.get("elements", []))}
+
+
+def need_cubes(project: dict) -> None:
+    """A clear error for a project that holds meshes and nothing a cube-only reader could take."""
+    if project.get("meshes") and not project["cubes"]:
+        raise ValueError(f"The Blockbench project holds only meshes ({project['meshes']}), and this command reads its cubes. A GeckoLib mob "
+                         "keeps meshes: the pipeline's bbimport takes this file, and preview draws the exported .geo.json (guide modelling meshes)")
+
+
+def skipped_meshes(project: dict, what: str) -> dict:
+    """{"skipped_meshes", "warning"} when the project has mesh elements a cube-only reader leaves out, else {}."""
+    count = project.get("meshes", 0)
+    return {"skipped_meshes": count, "warning": f"{count} mesh element(s) of the Blockbench project are not in {what}"} if count else {}
 
 
 def _texture_refs(project: dict) -> set:

@@ -402,6 +402,17 @@ def _role(name: str) -> str | None:
 
 
 def import_bbmodel(project: Path, source: Path, *, block: str | None = None, entity: str | None = None, force: bool = False) -> dict:
+    """Bring a Blockbench project into the mod; says so when the project has meshes, which neither target format can hold."""
+    result = _import_bbmodel(project, source, block=block, entity=entity, force=force)
+    lost = shapes.skipped_meshes({"meshes": sum(element.get("type") == "mesh" for element in json.loads(
+        Path(source).read_text(encoding="utf-8-sig")).get("elements", []))}, "the result: block models and vanilla entity classes hold cubes only "
+        "(a GeckoLib mob keeps meshes, guide modelling meshes)")
+    if lost and "warning" in result:
+        lost["warning"] = result["warning"] + "; " + lost["warning"]
+    return result | lost
+
+
+def _import_bbmodel(project: Path, source: Path, *, block: str | None = None, entity: str | None = None, force: bool = False) -> dict:
     """Bring a Blockbench project into the mod: a block model, or an entity model class with its texture."""
     project = Path(project).resolve()
     guard_output(project)
@@ -414,6 +425,7 @@ def import_bbmodel(project: Path, source: Path, *, block: str | None = None, ent
     if source.stat().st_size > 64 * 1024 * 1024:
         raise ValueError("Blockbench project exceeds the 64 MiB inspection limit")
     parsed = shapes.read_bbmodel(json.loads(source.read_text(encoding="utf-8-sig")))
+    shapes.need_cubes(parsed)
     lock = json.loads((project / "mcforge-project.json").read_text(encoding="utf-8-sig"))
     mod_id, package = lock["mod_id"], lock["package"]
     manifest_path = project / "mcforge-content.json"

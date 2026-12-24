@@ -7,18 +7,14 @@ and traps that cost earlier builders time. It recommends no construction for any
 references and your own judgement of the render; where you know better than a line here, do that. `mob/` is plain Python and
 yours, so a shape no helper makes is a function you write.
 
-One part at a time, `guide modelling SECTION`: `draws`, `helpers`, `joints`, `faces`, `layers`, `texture`, `brushes`, `reference`, `glow`, `engine`.
+One part at a time, `guide modelling SECTION`: `draws`, `helpers`, `meshes`, `joints`, `faces`, `layers`, `texture`, `brushes`, `reference`, `glow`, `engine`.
 
 ## What the engine draws
 
 - Cubes of any size, each turned freely on all three axes about its own pivot, in any number, down to zero thickness; a texture
   of any resolution with its own UV rectangle per face; alpha cut-outs, translucency and glow.
-- Not only cubes. A bone in the geometry file may carry a Bedrock `poly_mesh`: GeckoLib 4.9.3 parses it (`Bone.polyMesh()`) and its
-  default baker drops it. The renderer draws whatever quads the baked model holds, and a `GeoQuad` takes any four vertices with
-  their own UVs. `BakedModelFactory.register(MOD_ID, factory)` swaps the baker for your namespace, so a factory that turns
-  `poly_mesh` into quads gives real meshes on the same bones, clips and springs. The normal is one per quad; smooth shading needs an
-  override of `GeoRenderer.createVerticesOfQuad`. Read from the 4.9.3 classes; this toolkit has not built it yet: the
-  pipeline, its checks and `bbimport` handle cubes, so a mesh needs its own export, UVs and paint.
+- Meshes: quads with any corners, in any number, with their own UVs and a normal per corner, so light runs smoothly over a curve
+  or breaks at an edge. They sit on the same bones, clips and springs as cubes, and one bone may hold both (`guide modelling meshes`).
 - A render layer can draw any geometry on a bone through a `VertexConsumer`, with or without GeckoLib's model format.
 
 ## Helpers
@@ -32,6 +28,7 @@ functions, and none is the default. Mix them, change them, or use none.
 | `loft`, `horn` | a tube along a line: one flat trimmed plate per side and segment | facets, straight ring edges and seams between plates; it reads as slabs or a barrel |
 | `Part(kind="blob")` with `lib/sdf.py` | an implicit shape cut into upright boxes on a grid of `cell` px | steps on every slope, at any cell size |
 | `card`, `fringe`, `tufts`, `blade`, `panel` | cut-out planes: one, rows along an edge, one per `loft` plate, a strip along a line, any outline | no thickness from the side |
+| `Part(kind="mesh")` with `lib/mesh.py` | a surface of quads: from an implicit shape at `cell` px, a tube, a turned profile, a grid of points, an OBJ file, or your own points | straight segments on the outline when the quads are large; soft, puffy forms when nothing has a hard edge |
 | `modeltools.surface_plates` | plates laid on the front of an implicit shape | flat pieces with straight edges |
 | `mirror`, `curve` | the other side of `_l` parts, points along a smooth line | - |
 
@@ -41,6 +38,39 @@ functions, and none is the default. Mix them, change them, or use none.
 **Judge the render, not the method.** When a view shows how the model was put together (steps, slabs, seams, tubes, stacked
 boxes) before it shows the creature, and the brief did not ask for that look, the construction is wrong for that part, whichever
 function made it. Change the construction; finer settings of the same one keep the same look.
+
+## Meshes
+
+`Part("name", "bone", "mesh", "material", mesh=...)`, or `shape=` (any `lib/sdf.py` shape) with `cell`. `lib/mesh.py` makes them:
+
+| Maker | Gives |
+|---|---|
+| `surface(shape, cell)` | the skin of an implicit shape; cuts and box edges in the shape stay sharp |
+| `tube(points, radii, sides, caps, steps, around)` | a tube along a line; one radius per point, each a number or a pair (toward `up`, across it), 0 closes to a point, `around(s, angle)` shapes the section |
+| `lathe(profile, sides, centre, squash)` | a profile of (radius, y) turned about the upright axis |
+| `sheet(grid, thick, closed)` | a surface through rows of points, one layer or with thickness; `closed` joins it into a ring |
+| `load_obj("file.obj#Object")` | a model made in Blender or another editor |
+| `Mesh(points, quads)` | your own; corners counter-clockwise seen from outside, a triangle repeats its last corner |
+
+A mesh can be `moved`, `turned`, `mirror_x()`ed, `flipped()`, bent by a function (`mapped`), smoothed (`subdivided(n)`, Catmull-Clark) and
+`merged`. `surface`, `tube`, `lathe` and OBJ files bring their own normals. `crease` on the part replaces them: the angle from which an
+edge is lit hard, 180 smooth everywhere, 0 faceted.
+
+- UVs and paint need nothing from you. The build cuts the surface into charts by the direction it faces, so `ctx.face`, `ctx.P`,
+  `ctx.N`, `tpp`, the brushes and glow work as on cubes. `ctx.curvature()` and `edge_wear` use the shape, or the mesh's own bend. A coarse
+  mesh with `normal_shape=` is painted with the light of the finer shape (the light in game follows the mesh).
+- A mesh is rigid on its bone, like a cube: it does not bend inside itself. A part that bends is two meshes that overlap at the
+  joint, or a chain of short ones; round ends inside each other hide the turn.
+- One layer (`sheet` without `thick`) shows from both sides with one paint and one light, those of its front. When the wrong side is
+  dark, `.flipped()` turns the front over; use `thick` when the two sides must differ.
+- The vertices are drawn every frame: four per quad, the same as one cube face. `model` prints the total and the largest parts; `cell`, `sides` and
+  `steps` set them.
+- `jointcheck`, `posecheck`, `covercheck`, `sheets`, `preview`, the culling size, grounding, `bbimport` and the glow passes include meshes.
+  `model --validate` reports mesh quads that lie in the plane of a cube face on the same bone; two meshes in one plane are not checked.
+- In the mod, `kit/MeshModels.java` draws them. `kit PROJECT geomob` wires it in; for a mob from an older kit, `kit PROJECT mesh` writes
+  the class and prints the two lines to add. Without them GeckoLib skips every mesh and logs nothing; the `model` step says so.
+- By hand or from another tool: `poly_mesh` on the bone with flat `positions`, `normals` and `uvs` lists, x mirrored like cube origins, and
+  `polys` of four `[position, normal, uv]` index triples. GeckoLib fails on Bedrock's nested rows.
 
 ## Joints
 

@@ -1,13 +1,14 @@
 """`build_assets.py jointcheck [--validate]`: parts that come apart from the part they hang on, measured, not judged by eye.
 
 posecheck finds parts driven into each other; this finds the opposite: a forearm that leaves its elbow in a clip, a tail
-tip that floats behind the tail when its spring reaches its clamp. For every bone with cubes, the nearest bone above it
-that also has cubes is its host (a torso beside its hips under one empty root: the earlier bone it touches most). A pair
+tip that floats behind the tail when its spring reaches its clamp. For every bone with cubes or a mesh, the nearest bone above it
+that also has geometry is its host (a torso beside its hips under one empty root: the earlier bone it touches most). A pair
 that touches at rest must still touch
 - on sampled frames of every clip, and
 - with every spring at its clamp extremes (up, down, side, squash), whatever the clips do.
 The gap is the exact separation of the two sets of posed boxes along their best separating axis (it never overstates a
-gap), in model pixels: 16 px is one block at renderer scale 1. A pair that does not touch at rest is floating by design
+gap), in model pixels: 16 px is one block at renderer scale 1. A mesh is measured by points on its surface against the
+distance to the other part (good to about 0.2 px; the opening counts from the rest pose). A pair that does not touch at rest is floating by design
 and is not checked. mob/rig.py may set:
     JOINT_GAP = 0.5                                         # px a joint may open (default GAP)
     JOINT_FREE = {"halo", ("death", "head")}                # bones that may leave their host, or (clip, bone)
@@ -30,6 +31,7 @@ GAP = 0.5             # px
 TOUCH = 0.05          # px between two parts that still count as touching at rest
 FRAMES = 12           # sampled frames per clip
 BLOCK = 4096          # box pairs per batch
+MESH_TOUCH = 0.4      # px: the same for a pair with a mesh in it, whose distances come from a grid
 
 
 def boxes(model, mats, bone):
@@ -74,30 +76,50 @@ def gap(first, second, pairs=None):
 
 
 def hosts(model) -> dict:
-    """{bone with cubes: its candidate hosts}: the nearest bone above it that has cubes, else every earlier such bone."""
+    """{bone with geometry: its candidate hosts}: the nearest bone above it that has some, else every earlier such bone."""
     out, seen = {}, []
     for name in model.order:
-        if not model.bones[name]["cubes"]:
+        if not model.shaped(name):
             continue
         above = model.bones[name]["parent"]
-        while above and not model.bones[above]["cubes"]:
+        while above and not model.shaped(above):
             above = model.bones[above]["parent"]
         out[name] = [above] if above else list(seen)
         seen.append(name)
     return out
 
 
+def solid_gap(model, mats, first, second) -> float:
+    """Distance in px between two bones of which one or both carry a mesh; 0 when they meet."""
+    best = np.inf
+    for one, other in ((first, second), (second, first)):
+        solid = model.solid(other)
+        M = np.linalg.inv(mats[other]) @ mats[one]
+        spots = model.solid(one).spots
+        scale = float(np.cbrt(abs(np.linalg.det(mats[other][:3, :3]))))
+        best = min(best, float(solid.distance(spots @ M[:3, :3].T + M[:3, 3]).min()) * scale)
+        if best <= 0:
+            return 0.0
+    return best
+
+
 def joints(model) -> dict:
-    """{bone: (host, index pairs that touch at rest)} for every pair in contact at rest."""
+    """{bone: (host, index pairs that touch at rest)} for every pair in contact at rest; for a pair with a mesh the second
+    item is its distance at rest instead of pairs."""
     mats, out = model.matrices({}), {}
     for bone, candidates in hosts(model).items():
         for host in candidates:
+            if model.bones[bone]["mesh"] is not None or model.bones[host]["mesh"] is not None:
+                rest = solid_gap(model, mats, bone, host)
+                if rest <= MESH_TOUCH and (bone not in out or (isinstance(out[bone][1], float) and rest < out[bone][1])):
+                    out[bone] = (host, rest)
+                continue
             a, b = boxes(model, mats, bone), boxes(model, mats, host)
             pairs = np.stack(np.meshgrid(np.arange(len(a[0])), np.arange(len(b[0])), indexing="ij"), -1).reshape(-1, 2)
             apart = np.concatenate([separation(a[0][i], a[1][i], b[0][j], b[1][j])
                                     for i, j in (pairs[s:s + BLOCK].T for s in range(0, len(pairs), BLOCK))])
             touching = pairs[apart <= TOUCH]
-            if len(touching) > (len(out[bone][1]) if bone in out else 0):
+            if len(touching) > (len(out[bone][1]) if bone in out and not isinstance(out[bone][1], float) else 0):
                 out[bone] = (host, touching)
     return out
 
@@ -106,6 +128,11 @@ def open_joints(model, pairs, pose, limit) -> dict:
     """{bone: gap px} of the joints that open by more than `limit` in this pose."""
     mats, out = model.matrices(pose), {}
     for bone, (host, touching) in pairs.items():
+        if isinstance(touching, float):
+            apart = solid_gap(model, mats, bone, host) - touching
+            if apart > limit:
+                out[bone] = apart
+            continue
         a, b = boxes(model, mats, bone), boxes(model, mats, host)
         if gap(a, b, touching)[0] <= limit:      # the contacts of the rest pose still hold: the usual case, and cheap
             continue
@@ -116,15 +143,22 @@ def open_joints(model, pairs, pose, limit) -> dict:
 
 
 def levers(model, springs) -> dict:
-    """Each spring's lever arm r next to the volume centre of its cubes (its children's too), both from the hinge."""
+    """Each spring's lever arm r next to the volume centre of its cubes (its children's too; the middle of the surface when a
+    mesh is among them), both from the hinge."""
     mats, out = model.matrices({}), {}
     for s in springs:
-        parts = [boxes(model, mats, b) for b in model.descendants([s["bone"]]) if model.bones[b]["cubes"]]
+        hinge = np.asarray(model.bones[s["bone"]]["pivot"], float)
+        below = [b for b in model.order if b in model.descendants([s["bone"]]) and model.shaped(b)]
+        if any(model.bones[b]["mesh"] is not None for b in below):
+            P = np.concatenate([model.solid(b).spots @ mats[b][:3, :3].T + mats[b][:3, 3] for b in below])
+            out[s["bone"]] = {"r": s["r"], "centre_of_cubes": [round(float(v), 2) for v in P.mean(0) - hinge]}
+            continue
+        parts = [boxes(model, mats, b) for b in below]
         if not parts:
             continue
         centres = np.concatenate([p[0] for p in parts])
         volume = np.abs(np.linalg.det(np.concatenate([p[1] for p in parts])))
-        centre = (centres * volume[:, None]).sum(0) / max(volume.sum(), 1e-9) - np.asarray(model.bones[s["bone"]]["pivot"], float)
+        centre = (centres * volume[:, None]).sum(0) / max(volume.sum(), 1e-9) - hinge
         out[s["bone"]] = {"r": s["r"], "centre_of_cubes": [round(float(v), 2) for v in centre]}
     return out
 

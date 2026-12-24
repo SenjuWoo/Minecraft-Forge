@@ -161,6 +161,17 @@ def _hidden(plane: float, axis: int, sign: int, rect: list[tuple[float, float]],
     return False
 
 
+def _mesh_quads(path: Path) -> int:
+    """Quads in the file's poly_mesh lists; a layout GeckoLib cannot read is an error."""
+    from .geckopose import mesh_quads
+    total = 0
+    for geometry in json.loads(path.read_text(encoding="utf-8-sig")).get("minecraft:geometry") or []:
+        for bone in geometry.get("bones", []):
+            if bone.get("poly_mesh"):
+                total += len(mesh_quads(bone["poly_mesh"], 1, 1))
+    return total
+
+
 def check_model(path: Path, eps: float = 0.01) -> dict:
     """Report same-facing coplanar overlapping faces (z-fighting) in a model file.
 
@@ -175,6 +186,10 @@ def check_model(path: Path, eps: float = 0.01) -> dict:
     except _Elementless as skipped:
         return {"file": str(path), "format": "block", "cubes": 0, "frames": 0, "eps": eps,
                 "z_fighting": [], "status": "skipped", "reason": str(skipped)}
+    quads = _mesh_quads(path) if kind == "geo" else 0
+    if kind == "bbmodel":
+        quads = sum(len(element.get("faces") or {}) for element in json.loads(path.read_text(encoding="utf-8-sig")).get("elements", [])
+                    if element.get("type") == "mesh")
     frames: dict[tuple, list[dict]] = {}
     for box in boxes:
         frames.setdefault(box["frame"], []).append(box)
@@ -210,7 +225,9 @@ def check_model(path: Path, eps: float = 0.01) -> dict:
             **({"double_sided_planes": len(doubled), "double_sided_examples": doubled[:5],
                 "double_sided_note": "zero-thickness cubes with both faces: they flicker in game under a no-cull render type; "
                                      "delete one face of each"} if doubled else {}),
-            "note": "Cubes are compared within one rigid frame (same rotations about the same pivots) at the rest pose; "
+            **({"mesh_quads": quads} if quads else {}),
+            "note": ("Meshes are not compared: the asset pipeline's model step reports quads lying on a cube face. " if quads else "") +
+                    "Cubes are compared within one rigid frame (same rotations about the same pivots) at the rest pose; "
                     "posed frames and cubes in different frames are not checked. Every cube counts as opaque, so an overlap "
                     "covered by another cube is skipped."}
 

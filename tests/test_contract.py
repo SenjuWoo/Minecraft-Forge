@@ -132,6 +132,11 @@ class Truthful(unittest.TestCase):
         done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(done.stdout.strip(), "['mcforge.__main__', 'mcforge.names', 'mcforge.workbench']", done.stderr)
 
+    def test_every_kit_can_be_asked_for(self):
+        from mcforge.kit import KITS
+        actions = next(a for a in cli.parser()._actions if getattr(a, "choices", None)).choices["kit"]._actions
+        self.assertEqual(set(next(a for a in actions if a.dest == "kit").choices), set(KITS))
+
     def test_documented_guides_exist(self):
         for name, file in cli.GUIDES.items():
             self.assertTrue((ROOT / "docs" / file).is_file(), name)

@@ -8,7 +8,8 @@ Optional per row: "depth" (px, default DEPTH) and "springs" (bone names whose ex
 of the rig). Probe points on every covered cube are tested against every covering cube of every geometry of this mob
 (build/<mob>*_faces.json), at rest and with the springs at their clamp extremes (up, down, side, squash), the
 followers (FOLLOWS) written the way SpringBones.follow writes them. A thin plate fails on a probe inside its footprint
-that reaches past its inner face (the face toward the covered part's hinge); a thick cube fails on a probe inside it.
+that reaches past its inner face (the face toward the covered part's hinge); a thick cube fails on a probe inside it. Meshes
+are probed at points on their surface; a mesh as the cover fails on a probe beyond its outer side.
 Report: build/<mob>/covercheck.json; --validate fails on any probe deeper than the row's depth. No COVERS: nothing to
 check, exit 0.
 """
@@ -20,7 +21,7 @@ import re
 import numpy as np
 
 from . import animtools as A
-from . import paths, rigtools
+from . import mesh, paths, rigtools
 from .voxel import Frame
 
 DEPTH = 0.05
@@ -29,7 +30,8 @@ DEPTH = 0.05
 def rows() -> list[dict]:
     out = []
     for path in sorted(paths.BUILD.glob(f"{paths.MOB}*_faces.json")):
-        out += json.loads(path.read_text(encoding="utf-8"))["cubes"]
+        faces = json.loads(path.read_text(encoding="utf-8"))
+        out += faces["cubes"] + faces.get("meshes", [])
     return out
 
 
@@ -68,6 +70,12 @@ def check(model, mats, probes, covers, depth) -> dict:
     """{cover part: [worst depth px, probes deeper than depth]} for one set of bone matrices."""
     pts, hinges = [], []
     for c in probes:
+        if "V" in c:
+            P, _ = mesh.spots(np.asarray(c["V"], float), np.asarray(c["Q"]), 1.0)
+            M = mats[c["bone"]]
+            pts.append(P @ M[:3, :3].T + M[:3, 3])
+            hinges.append((M @ np.append(np.asarray(model.bones[c["bone"]]["pivot"], float), 1.0))[:3])
+            continue
         lo, hi = np.array(c["lo"], float), np.array(c["hi"], float)
         g = np.stack(np.meshgrid(*[np.linspace(lo[i], hi[i], 3) for i in range(3)], indexing="ij"), -1).reshape(-1, 3)
         w = _frame(c).to_world(g) if "rotation" in c else g
@@ -80,6 +88,12 @@ def check(model, mats, probes, covers, depth) -> dict:
     hinges = np.array(hinges)
     out = {}
     for c in covers:
+        if "V" in c:
+            d = beyond(c, mats[c["bone"]], Pw, hinges)
+            row = out.setdefault(re.sub(r"_\d+$", "", c["blob"]), [0.0, 0])
+            row[0] = max(row[0], round(float(d.max()), 3))
+            row[1] += int((d > depth).sum())
+            continue
         lo, hi = np.array(c["lo"], float), np.array(c["hi"], float)
         f = _frame(c)
         M = mats[c["bone"]]
@@ -105,6 +119,33 @@ def check(model, mats, probes, covers, depth) -> dict:
         row[0] = max(row[0], round(float(d.max()), 3))
         row[1] += int((d > depth).sum())
     return out
+
+
+def beyond(c, M, P, hinges) -> np.ndarray:
+    """How far each point lies outside a covering mesh, past the side that looks away from the covered part's hinge."""
+    V, Q = np.asarray(c["V"], float), np.asarray(c["Q"])
+    single = mesh.open_quads(V, Q)
+    groups = [(side, mesh.spots(V, Q[single == side], 0.75)) for side in (True, False) if (single == side).any()]
+    layer = np.concatenate([np.full(len(found[0]), side) for side, found in groups])
+    S, N = (np.concatenate([found[i] for _, found in groups]) for i in range(2))
+    S = S @ M[:3, :3].T + M[:3, 3]
+    N = N @ np.linalg.inv(M[:3, :3])
+    N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    hinge = hinges[int(np.argmin(np.linalg.norm(hinges - S.mean(0), axis=1)))]
+    out = ((S - hinge) * N).sum(1)
+    N = np.where((layer & (out < 0))[:, None], -N, N)           # a single layer: its outside is the far side
+    S, N = S[layer | (out > 0)], N[layer | (out > 0)]
+    d = np.zeros(len(P))
+    if not len(S):
+        return d
+    for start in range(0, len(P), 512):
+        gap = P[start:start + 512, None] - S[None]
+        near = (gap * gap).sum(-1).argmin(1)
+        g = gap[np.arange(len(near)), near]
+        up = (g * N[near]).sum(1)
+        aside = np.sqrt(np.maximum((g * g).sum(1) - up ** 2, 0))
+        d[start:start + 512] = np.where((up > 0) & (aside < 0.75), up, 0.0)
+    return d
 
 
 def run(args) -> int:

@@ -38,7 +38,7 @@ minecraft-forge devlog <Mod>/source                               # numbers from
 ```
 
 Around it: `kit PROJECT actions` (one-shot actions), `kit PROJECT home --mob NAME` (home block and structure), `kit PROJECT layer` (a
-second geometry on the same bones), `texture-check`, `audio-check`.
+second geometry on the same bones), `kit PROJECT mesh` (draws meshes in a mob from an older kit), `texture-check`, `audio-check`.
 
 Project layout: `<Mod>/source/` (the Gradle project), `asset-pipeline/` (generators, never shipped), `media/` (review images),
 `mod/` (staged release), `docs/`, `reference/` (supplied material, read-only). `quickstart` commits into its own repository unless
@@ -97,13 +97,13 @@ place and keeps events it never wrote, with a warning.
 Scripts are exact, mirrored and rerunnable; Blockbench is the better place to look from every side and touch up by hand.
 
 1. `texture` writes `media/<mob>.bbmodel`: geometry, bone groups at the rig pivots, the texture, the glow mask as a second texture.
-2. Open it in Blockbench, or through the `blockbench-live` MCP (`ai-tools blockbench-live --install`): move, add or delete cubes, fix
-   UVs, paint, save to the same path.
+2. Open it in Blockbench, or through the `blockbench-live` MCP (`ai-tools blockbench-live --install`): move, add or delete cubes and meshes,
+   fix UVs, paint, save to the same path.
 3. `build_assets.py bbimport [FILE]` checks it against the rig and GeckoLib and makes it the source of geometry and texture; rig,
    clips and every validator run as before. `bbimport drop` returns to the generators.
 
-`mob/rig.py` stays the authority for bones: every group must be a rig bone with the rig's pivot and rest rotation. Meshes are
-refused (the importer writes cubes only; `guide modelling draws` has the mesh route), locators skipped; colours outside the palette, shared or mirrored UVs and textures at a whole multiple of
+`mob/rig.py` stays the authority for bones: every group must be a rig bone with the rig's pivot and rest rotation. Meshes come
+back with their UVs; Blockbench keeps no normals, so their edges are lit by the default crease. Locators are skipped; colours outside the palette, shared or mirrored UVs and textures at a whole multiple of
 the UV size are fine. `extra_textures()` overlays are not regenerated from an edit. `texture` never overwrites a file
 saved in Blockbench since it last wrote it. Do shape work in code first: once an edit is imported it is the model.
 

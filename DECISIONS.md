@@ -1,5 +1,13 @@
 # Decisions
 
+## 1.22.0
+
+- A mesh is one extra `GeoCube` at the end of its bone's cube list, not a new render path. Hidden bones, clips, springs, layers and the cube filter of the glow passes then work without knowing about it. The corner normals live beside it, because a `GeoQuad` holds one.
+- The kit class wraps the namespace's baker instead of replacing it, so cubes are still baked by GeckoLib and another mod's models are not touched.
+- UVs are straight views along one axis on the cubes' own texel grid, not a minimal-stretch unwrap. A texel can cover up to 1.7 times its length on a slanted face, and up to 2.9 times on a speck joined to the chart beside it; in return every material, face name, UV test and mirrored part works as on cubes, and charts line up without seams in the pattern.
+- Whether a surface has an inside is decided per connected piece. One open-ended spike on a trunk made the whole bone count as open and hid everything pushed into it.
+- Meshes are one more entry in the inventory of constructions, with what they leave (straight outline segments, puffy forms). They are not the default and no text ties them to a body part: that was the lock of 1.19 and of 1.20.
+
 ## 1.21.0
 
 - No default construction. 1.20.0 replaced "everything goes to the voxeliser" with a table that sent every organic part to `loft`; the next mobs were plated tubes, and one project's plan quoted the guide as its design decision. A cure that names the other method is the same lock. The helpers are now an inventory with the artefact each one leaves, no text maps a body part to a function, and a test scans for it.

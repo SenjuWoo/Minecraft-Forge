@@ -638,14 +638,17 @@ def pack(rects, max_size=4096):
     return pos, width, height
 
 
-def assign_uv(cubes):
+def assign_uv(cubes, charts=()):
+    """Place every cube face, and every mesh chart (lib/mesh.py unwrap), in one atlas. Returns its size."""
     rects, owners = [], []
     for c in cubes:
         for f in c.faces:
             fw, fh = face_dims(f, c.size())
             rects.append((max(1, round(fw * c.tpp)), max(1, round(fh * c.tpp))))
             owners.append((c, f))
-    pos, W, H = pack(rects)
+    pos, W, H = pack(rects + [c["size"] for c in charts])
     for (c, f), (x, y), (w, h) in zip(owners, pos, rects):
         c.uv[f] = (x, y, w, h)
+    for chart, at in zip(charts, pos[len(rects):]):
+        chart["at"] = at
     return W, H

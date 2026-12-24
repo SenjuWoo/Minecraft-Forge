@@ -5,7 +5,8 @@ through the chest, a thigh through the other thigh, a held prop through a hip. T
 geometry (and of any `<mob>_*.geo.json` overlay that shares the skeleton) on sampled frames of every clip and counts
 the cube centres of one body group lying more than DEPTH px inside a cube of another group. The rest pose is its own
 row and nothing is subtracted from it: a hand sunk into a thigh at rest stays sunk through every clip that keeps it
-there, so a rest baseline would hide the clipping that is on screen longest.
+there, so a rest baseline would hide the clipping that is on screen longest. A mesh counts by spots about 2 px apart on
+its surface, inside another group's cubes or closed mesh.
 
 Groups are the subtrees hanging from the trunk: by default the root bones and their children are the trunk, so a
 `root > body > arm_l > ...` rig gets the groups arm_l, leg_l, head... (a trailing `_phys` dropped). Every group meets
@@ -25,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import animtools as A
-from . import paths, rigtools
+from . import mesh, paths, rigtools
 
 DEPTH = 0.75          # px a cube centre must be inside another group's cube to count as buried
 ALLOW = 2             # buried cubes per pair per frame tolerated (a palm pressed flat squashes a little)
@@ -88,6 +89,44 @@ def buried(inv, lo, hi, cen, grp, depth=DEPTH) -> dict:
     return {k: len(v) for k, v in out.items()}
 
 
+def buried_spots(model, mats, hidden, group_of, depth=DEPTH) -> dict:
+    """The same count for the pairs that involve a mesh: surface spots of one bone more than `depth` px inside another
+    group's bone, spots of a mesh in cubes or a mesh, and cube centres in a mesh."""
+    hid = model.hidden_closure(hidden)
+    bones = [b for b in model.order if b in group_of and b not in hid and model.shaped(b)]
+    if not any(model.bones[b]["mesh"] is not None for b in bones):
+        return {}
+    points, reach = {}, {}
+    for b in bones:
+        bone = model.bones[b]
+        P = [np.array([(np.asarray(l, float) + h) / 2 if C is None else (C @ np.append((np.asarray(l, float) + h) / 2, 1))[:3]
+                       for (l, h, _), C in zip(bone["cubes"], bone["cube_mats"])]).reshape(-1, 3)]
+        own = 0 if bone["mesh"] is None else 1
+        if own:
+            P.append(mesh.spots(bone["mesh"]["V"], bone["mesh"]["Q"])[0])
+        points[b] = (np.concatenate(P) @ mats[b][:3, :3].T + mats[b][:3, 3], len(P[0]))
+        box = (model.corners(b) @ mats[b].T)[:, :3]
+        reach[b] = (box.min(0), box.max(0))
+    out = {}
+    for host in bones:
+        closed = model.bones[host]["mesh"] is not None and not model.bones[host]["mesh"]["open"].all()
+        inverse = np.linalg.inv(mats[host])
+        for b in bones:
+            if group_of[b] == group_of[host] or (reach[b][0] > reach[host][1]).any() or (reach[b][1] < reach[host][0]).any():
+                continue
+            P, cubes = points[b]
+            if not closed:                     # cube centres in cubes are counted above
+                P = P[cubes:]
+            if not len(P):
+                continue
+            near = ((P > reach[host][0]) & (P < reach[host][1])).all(1)
+            n = int((model.solid(host).distance(P[near] @ inverse[:3, :3].T + inverse[:3, 3]) < -depth).sum()) if near.any() else 0
+            if n:
+                key = (group_of[b], group_of[host])
+                out[key] = out.get(key, 0) + n
+    return out
+
+
 def models():
     """The main geometry plus overlays (<mob>_*.geo.json) whose bones all belong to the rig."""
     from .render import Model
@@ -116,7 +155,11 @@ def run(args) -> int:
     def count(pose):
         parts = [_cubes(m, m.matrices(pose), hidden, group_of) for m in geos]
         inv, lo, hi, cen, grp = (np.concatenate([p[i] for p in parts]) for i in range(5))
-        return buried(inv, lo, hi, cen, grp, depth)
+        found = buried(inv, lo, hi, cen, grp, depth)
+        for m in geos:
+            for key, n in buried_spots(m, m.matrices(pose), hidden, group_of, depth).items():
+                found[key] = found.get(key, 0) + n
+        return found
 
     report = {"mob": paths.MOB, "depth": depth, "allow": allow, "groups": sorted(set(group_of.values())), "clips": {}}
     worst = []
@@ -147,7 +190,7 @@ def run(args) -> int:
     paths.write_json(out, report)
     worst.sort(reverse=True)
     for n, clip, key, t in worst[:40]:
-        print(f"posecheck {paths.MOB}: {clip} t={t}: {key} {n} buried cubes")
+        print(f"posecheck {paths.MOB}: {clip} t={t}: {key} {n} buried cubes" + (" or mesh spots" if any(m.bones[b]["mesh"] is not None for m in geos for b in m.order) else ""))
     print(f"posecheck {paths.MOB}: {len(report['groups'])} groups, rest pose and {len(jobs) - 1} clips x {frames} frames, {len(worst)} pair(s) over {allow} "
           f"outside joints and contacts; report {out}")
     return 1 if (strict and worst) else 0

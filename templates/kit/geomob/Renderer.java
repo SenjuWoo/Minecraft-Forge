@@ -2,6 +2,7 @@ package @PACKAGE@.@NAME@.client;
 
 import @PACKAGE@.@NAME@.@PASCAL@Entity;
 import @PACKAGE@.kit.CubePasses;
+import @PACKAGE@.kit.MeshModels;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.Set;
@@ -46,7 +47,8 @@ public class @PASCAL@Renderer extends GeoEntityRenderer<@PASCAL@Entity> implemen
 
     @Override
     public void renderCube(PoseStack poseStack, GeoCube cube, VertexConsumer buffer, int packedLight, int packedOverlay, int colour) {
-        if (cubeFilter == null || cubeFilter.contains(cube)) {
+        if ((cubeFilter == null || cubeFilter.contains(cube))
+                && !MeshModels.render(poseStack, cube, buffer, packedLight, packedOverlay, colour)) {
             super.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, colour);
         }
     }

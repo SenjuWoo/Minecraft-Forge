@@ -209,9 +209,12 @@ GUTTER = 6
 
 
 def corner_points(boxes: list[dict]) -> list[Vector]:
-    """The eight posed corners of every box, in scene space."""
+    """The eight posed corners of every box and the points of every mesh, in scene space."""
     points = []
     for box in boxes:
+        if "quads" in box:
+            points += [corner[0] for quad in box["quads"] for corner in quad]
+            continue
         for x in (box["min"][0], box["max"][0]):
             for y in (box["min"][1], box["max"][1]):
                 for z in (box["min"][2], box["max"][2]):
@@ -240,7 +243,55 @@ def measure(boxes: list[dict], *, y_down: bool = False, ground: float = 0.0, cen
     bottom = ground - high[1] if y_down else low[1] - ground
     return {"size_px": [round(v, 3) for v in extent], "size_blocks": [round(v / 16, 3) for v in extent],
             "lowest_above_ground_px": round(bottom, 3), "front_fill": round(min(1.0, solid / area), 3) if area else 0.0,
-            "front_asymmetry": round(lone / solid, 3) if solid else 0.0, "front_colours": len(colours), "boxes": len(boxes)}
+            "front_asymmetry": round(lone / solid, 3) if solid else 0.0, "front_colours": len(colours),
+            "boxes": sum("quads" not in box for box in boxes)} | mesh_count(boxes)
+
+
+def mesh_count(boxes: list[dict]) -> dict:
+    quads = sum(len(box["quads"]) for box in boxes if "quads" in box)
+    return {"mesh_quads": quads} if quads else {}
+
+
+def _mesh_layer(quads, texture: Image, size: int, axes, frame, light: str, light_direction) -> list[dict]:
+    """The nearest mesh texel of every pixel, one {column: (depth, colour)} per picture row. Both sides of a face show, with the
+    light of its own normals, as the kit's no-cull render type draws them."""
+    right, upward, forward = axes
+    centre_x, centre_y, span, near = frame
+    scale, width, height = size / span, len(texture[0]) // 4, len(texture)
+    rows = [{} for _ in range(size)]
+    for quad in quads:
+        corners = []
+        for point, normal, (u, v) in quad:
+            shade = vanilla_shade(normal) if light == "vanilla" else 0.58 + 0.42 * max(0.0, _dot(normal, light_direction))
+            corners.append(((_dot(point, right) - centre_x) * scale + size / 2 - 0.5, size / 2 - 0.5 - (_dot(point, upward) - centre_y) * scale,
+                            _dot(point, forward) - near, u, v, shade))
+        for a, b, c in ((corners[0], corners[1], corners[2]), (corners[0], corners[2], corners[3])):
+            area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            if abs(area) < 1e-9:
+                continue
+            low, high = min(a[1], b[1], c[1]), max(a[1], b[1], c[1])
+            for py in range(max(0, math.ceil(low)), min(size - 1, math.floor(high)) + 1):
+                cut = []
+                for p, q in ((a, b), (b, c), (c, a)):
+                    if p[1] != q[1] and min(p[1], q[1]) <= py <= max(p[1], q[1]):
+                        cut.append(p[0] + (q[0] - p[0]) * (py - p[1]) / (q[1] - p[1]))
+                if not cut:
+                    continue
+                row = rows[py]
+                for px in range(max(0, math.ceil(min(cut) - 1e-6)), min(size - 1, math.floor(max(cut) + 1e-6)) + 1):
+                    wb = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / area
+                    wc = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / area
+                    wa = 1 - wb - wc
+                    depth = wa * a[2] + wb * b[2] + wc * c[2]
+                    if px in row and row[px][0] <= depth:
+                        continue
+                    u, v = wa * a[3] + wb * b[3] + wc * c[3], wa * a[4] + wb * b[4] + wc * c[4]
+                    pixel = _texel(texture, min(max(u, 0), width - 1e-4), min(max(v, 0), height - 1e-4))
+                    if pixel is None or pixel[3] < 16:
+                        continue
+                    shade = wa * a[5] + wb * b[5] + wc * c[5]
+                    row[px] = (depth, (pixel[0] * shade, pixel[1] * shade, pixel[2] * shade))
+    return rows
 
 
 def picture(boxes: list[dict], view: str, size: int, *, quarter: Vector, y_down: bool = False, light: str = "soft") -> Image:
@@ -305,16 +356,20 @@ def render(boxes: list[dict], *, size: int = 256, direction: Vector = (-0.62, -0
     if frame is not None:
         centre_x, centre_y, span = _dot((frame[0], frame[1], 0.0), right), _dot((frame[0], frame[1], 0.0), upward), frame[2]
     near = min(depth) - 10.0
-    prepared = []
+    prepared, layers = [], []
+    light_direction = _unit((-forward[0] + upward[0] * 0.9 - right[0] * 0.35, -forward[1] + upward[1] * 0.9 - right[1] * 0.35,
+                             -forward[2] + upward[2] * 0.9 - right[2] * 0.35))
     for box in boxes:
+        if "quads" in box:
+            layers.append(_mesh_layer(box["quads"], box["texture"], size, (right, upward, forward), (centre_x, centre_y, span, near),
+                                      light, light_direction))
+            continue
         inverse = box.get("inverse") or _transpose(box["matrix"])
         points = corner_points([box])
         # Screen rectangle of the box: each pixel only tests the boxes that can cover it.
         rect = (min(_dot(p, right) for p in points), max(_dot(p, right) for p in points),
                 min(_dot(p, upward) for p in points), max(_dot(p, upward) for p in points))
         prepared.append((box, inverse, _apply(inverse, forward), box["offset"], rect))
-    light_direction = _unit((-forward[0] + upward[0] * 0.9 - right[0] * 0.35, -forward[1] + upward[1] * 0.9 - right[1] * 0.35,
-                             -forward[2] + upward[2] * 0.9 - right[2] * 0.35))
     image = blank(size, size)
     for py in range(size):
         sy = centre_y + (0.5 - (py + 0.5) / size) * span
@@ -325,6 +380,10 @@ def render(boxes: list[dict], *, size: int = 256, direction: Vector = (-0.62, -0
             origin = (right[0] * sx + upward[0] * sy + forward[0] * near, right[1] * sx + upward[1] * sy + forward[1] * near,
                       right[2] * sx + upward[2] * sy + forward[2] * near)
             best, colour = None, None
+            for layer in layers:
+                hit = layer[py].get(px)
+                if hit is not None and (best is None or hit[0] < best):
+                    best, colour = hit
             for box, inverse, local_direction, offset, rect in row:
                 if not rect[0] <= sx <= rect[1]:
                     continue
@@ -464,6 +523,13 @@ def geo_boxes(geometry: dict, texture: Image, texture_size, matrices: dict) -> l
 
             boxes.append({"matrix": matrix, "inverse": _inverse(matrix), "offset": (m[0][3], m[1][3], m[2][3]),
                           "min": low, "max": high, "sample": sample, "names": ("west", "east", "down", "up", "north", "south")})
+        mesh = geometry["bones"][name].get("mesh")
+        if mesh:
+            turn = tuple(tuple(bone_matrix[i][j] for j in range(3)) for i in range(3))
+            normal_turn = _transpose(_inverse(turn))
+            boxes.append({"texture": texture, "quads": [
+                tuple((tuple(_apply(turn, p)[i] + bone_matrix[i][3] for i in range(3)), _unit(_apply(normal_turn, n)), (u * scale_u, v * scale_v))
+                      for p, n, (u, v) in quad) for quad in mesh]})
     return boxes
 
 
@@ -486,8 +552,8 @@ def preview_geo(geo_path: Path, texture: Image, output: Path, size: int = 256, *
     # Blockbench space: y up, the model faces north (-Z); look at its front from above and to one side.
     done = _finish(boxes, output, size, view, quarter=(-0.55, -0.45, 0.7), light=light)
     uv = "box (Blockbench layout, approximate)" if any(c["box_uv"] is not None for b in geometry["bones"].values() for c in b["cubes"]) else "per-face"
-    return done | {
-            "bones": len(geometry["order"]), "cubes": len(boxes), "light": light, "uv": uv,
+    return done | mesh_count(boxes) | {
+            "bones": len(geometry["order"]), "cubes": sum("quads" not in box for box in boxes), "light": light, "uv": uv,
             "pose": {"clip": clip_name, "time": time} if clip_name else "rest",
             "note": "Software preview: no translucency, tint or glow layers; missing faces are skipped as GeckoLib skips them."}
 

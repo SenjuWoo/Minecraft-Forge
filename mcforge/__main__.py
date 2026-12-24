@@ -459,6 +459,7 @@ def preview_file(project: Path, source: Path, output: Path | None, size: int, *,
         raise ValueError("--animation poses GeckoLib geometry (.geo.json) only")
     if source.suffix == ".bbmodel":
         parsed = shapes.read_bbmodel(json.loads(source.read_text(encoding="utf-8-sig")))
+        shapes.need_cubes(parsed)
         if not parsed["textures"]:
             raise ValueError("The Blockbench project embeds no texture to render with")
         texture = read_png(parsed["textures"][0]["png"])
@@ -468,7 +469,8 @@ def preview_file(project: Path, source: Path, output: Path | None, size: int, *,
             model = shapes.bbmodel_to_block_model(parsed, "preview:texture")
             return preview.finish_block(model, {"preview:texture": texture}, output, size, view) | {
                 "format": parsed["format"], "elements": len(model["elements"])}
-        return preview.preview_rig(shapes.bbmodel_to_rig(parsed), texture, output, size, view) | {"format": parsed["format"]}
+        return preview.preview_rig(shapes.bbmodel_to_rig(parsed), texture, output, size, view) | {
+            "format": parsed["format"]} | shapes.skipped_meshes(parsed, "this picture; the exported .geo.json previews with its meshes")
     lock = json.loads((project / "mcforge-project.json").read_text(encoding="utf-8-sig"))
     return preview.preview_block_model(project, lock["mod_id"], source, output, size, view)
 
@@ -819,9 +821,10 @@ def parser() -> argparse.ArgumentParser:
     devlog.add_argument("--gate", help="run only this gate of the rules (default: all)")
     devlog.add_argument("--run", help="read an archived client run by its scenes and world (verify --client keeps "
                         "build/mcforge/logs/<scenes>-<world>.log), e.g. lay-flat or all-normal; checks with \"world\" skip other worlds")
-    kit = commands.add_parser("kit", help="copy a Java kit for GeckoLib mobs: bonemath, trace, springs, layer, passes, actions, geomob, home, boss")
+    kits = ("bonemath", "trace", "springs", "layer", "passes", "mesh", "actions", "geomob", "home", "boss")      # kit.KITS, without loading it for --help
+    kit = commands.add_parser("kit", help=f"copy a Java kit for GeckoLib mobs: {', '.join(kits)}")
     kit.add_argument("path", type=Path, help="project directory")
-    kit.add_argument("kit", choices=("bonemath", "trace", "springs", "layer", "passes", "actions", "geomob", "home", "boss"))
+    kit.add_argument("kit", choices=kits)
     kit.add_argument("--mob", help="geomob, home, boss: the mob's id, e.g. cave_stalker")
     kit.add_argument("--hitbox", help="geomob: WIDTHxHEIGHT in blocks (default 0.7x1.9)")
     kit.add_argument("--force", action="store_true", help="replace kit classes that already exist (generated gen/ placeholders are kept)")

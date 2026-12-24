@@ -21,7 +21,7 @@ import json
 import numpy as np
 from PIL import Image
 
-from . import paths
+from . import mesh, paths
 
 SKIP = {"uvtest", "n", "s"}
 
@@ -55,6 +55,11 @@ def layers() -> list[tuple[str, str, str]]:
 def cube_rows(geo: str, alpha: np.ndarray) -> dict[str, list[int]]:
     data = json.loads((paths.GEO / f"{geo}.geo.json").read_text(encoding="utf-8"))
     hits: dict[str, list[int]] = {}
+    width = data["minecraft:geometry"][0].get("description", {}).get("texture_width") or alpha.shape[1]
+    k = alpha.shape[1] // int(width)
+    if k > 1:                                  # a texture at a whole multiple of the UV size (a Blockbench edit)
+        h, w = alpha.shape[0] // k, alpha.shape[1] // k
+        alpha = alpha[:h * k, :w * k].reshape(h, k, w, k).max((1, 3))
     for bone in data["minecraft:geometry"][0]["bones"]:
         for i, cube in enumerate(bone.get("cubes", [])):
             for face in cube.get("uv", {}).values():
@@ -64,6 +69,12 @@ def cube_rows(geo: str, alpha: np.ndarray) -> dict[str, list[int]]:
                 if alpha[v:v + h, u:u + w].any():
                     hits.setdefault(bone["name"], []).append(i)
                     break
+        if bone.get("poly_mesh"):              # the kit's MeshModels bakes a bone's meshes as one cube after its own
+            T = mesh.from_poly(bone["poly_mesh"], alpha.shape[1], alpha.shape[0])["T"]
+            slots, quad = mesh.triangles(np.arange(T.shape[0] * 4).reshape(-1, 4))
+            _, x, y, _, _ = mesh._samples(T[quad[:, None], slots])
+            if alpha[np.clip(y, 0, alpha.shape[0] - 1), np.clip(x, 0, alpha.shape[1] - 1)].any():
+                hits.setdefault(bone["name"], []).append(len(bone.get("cubes", [])))
     return hits
 
 

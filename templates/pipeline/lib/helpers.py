@@ -7,7 +7,7 @@ import re
 
 MODULES = ("boxes", "brushes", "sdf", "animtools", "ik")
 # Modules that are mostly machinery: only what a mob's files call. A class stands for its constructor and public methods.
-PICKED = {"modeltools": ("Part", "quad_plate", "surface_plates"), "voxel": ("Frame",), "painter": ("Ctx",),
+PICKED = {"mesh": ("surface", "tube", "lathe", "sheet", "load_obj", "merged", "Mesh"), "modeltools": ("Part", "quad_plate", "surface_plates"), "voxel": ("Frame",), "painter": ("Ctx",),
           "palette": ("ramp_from_image", "ramp_from_bands", "hsv_filter")}
 
 

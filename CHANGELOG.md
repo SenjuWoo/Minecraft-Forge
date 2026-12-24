@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.22.0 - 2026-12-24
+
+Real meshes in the mob pipeline: curved surfaces with smooth light, on the same bones, clips and springs as cubes. Until now the pipeline could export boxes only.
+
+- `Part(kind="mesh")` in `mob/model.py`. `lib/mesh.py` makes the surfaces: any implicit shape (cuts stay sharp), tubes, turned profiles, sheets through a grid of points (one layer or thick), OBJ files, or your own points and quads; they can be moved, mirrored, bent, smoothed and merged. Cubes, plates and voxels work as before, and one bone may mix them.
+- UVs and paint are automatic. The surface is cut into charts by direction, every texel is painted from its place in 3D, so the brushes, markings, glow and mirrored paint work unchanged; ambient occlusion comes from the surfaces around each point.
+- New kit class `MeshModels` (NeoForge 1.21.1, GeckoLib 4.9): GeckoLib parses `poly_mesh` and its own baker drops it. `kit PROJECT geomob` wires the class in; `kit PROJECT mesh` adds it to an existing mob and prints the two lines to add. The `model` step says when a mod still lacks them, because GeckoLib logs nothing.
+- `jointcheck`, `posecheck`, `covercheck`, look sheets, clip sheets, grounding, culling size and the glow passes include meshes. `model --validate` reports mesh quads that lie in the plane of a cube face on the same bone.
+- `preview`, `model-check` and `study` read meshes in `.geo.json` files; the first two name a layout GeckoLib cannot load (nested rows). `preview`, `model-check` and `bbmodel` say when a Blockbench project holds meshes they leave out.
+- `bbimport` takes Blockbench meshes back with their UVs instead of refusing them.
+- Fixed: `cubes` found no glow texels after `bbimport` of a texture at a multiple of the UV size.
+- `guide modelling meshes`.
+- Existing pipelines: `pipeline PROJECT --mob NAME --force` refreshes `lib/` and keeps `mob/`; then `kit PROJECT mesh`. Models without meshes build byte-identical output.
+
 ## 1.21.0 - 2026-12-23
 
 Nothing in the toolkit tells an agent how to build a creature any more. 1.20.0 replaced one default construction (voxels) with another (tubes of flat plates), and mobs went from blocky to slabby.

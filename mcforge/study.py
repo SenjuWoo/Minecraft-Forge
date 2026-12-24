@@ -105,6 +105,8 @@ def _geo(data: dict, name: str) -> list[dict]:
                                        if isinstance(cube.get("size"), list) and len(cube["size"]) == 3
                                        and all(isinstance(v, (int, float)) for v in cube["size"])), default=None),
             "cube_volume": round(volume, 1),
+            "mesh_quads": sum(len(bone["poly_mesh"]["polys"]) for bone in bones
+                              if isinstance(bone.get("poly_mesh"), dict) and isinstance(bone["poly_mesh"].get("polys"), list)),
         })
     return rows
 
@@ -372,12 +374,13 @@ def summarise(result: dict) -> dict:
     by_file: dict[str, list] = {}
     for clip in clips:
         by_file.setdefault(clip["file"], []).append(clip)
-    top = sorted(models, key=lambda row: -row["cubes"])[:8]
+    top = sorted(models, key=lambda row: -(row["cubes"] + row["mesh_quads"]))[:8]
     return {
         "geo_models": len(models), "cubes_total": sum(row["cubes"] for row in models),
         "cubes_median": _median([row["cubes"] for row in models]), "cubes_max": max((row["cubes"] for row in models), default=0),
+        "models_with_meshes": sum(1 for row in models if row["mesh_quads"]),
         "bones_median": _median([row["bones"] for row in models]), "bones_max": max((row["bones"] for row in models), default=0),
-        "largest_models": [{key: row[key] for key in ("model", "bones", "cubes", "depth", "rotated_cubes", "texture")} for row in top],
+        "largest_models": [{key: row[key] for key in ("model", "bones", "cubes", "mesh_quads", "depth", "rotated_cubes", "texture")} for row in top],
         "animation_files": len(by_file), "clips_total": len(clips),
         "clips_per_file_median": _median([len(rows) for rows in by_file.values()]),
         "clips_per_file_max": max((len(rows) for rows in by_file.values()), default=0),

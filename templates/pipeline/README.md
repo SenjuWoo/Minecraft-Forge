@@ -68,7 +68,8 @@ moves the first mob there.
 ## Modelling and paint helpers
 
 `build_assets.py helpers [WORD]` lists every function with its signature. `lib/boxes.py` returns lists of parts to add up in
-`mob/model.py`, `Part(kind="blob", shape=...)` cuts an implicit shape of `lib/sdf.py` into boxes, `lib/brushes.py` paints surfaces and
+`mob/model.py`, `Part(kind="blob", shape=...)` cuts an implicit shape of `lib/sdf.py` into boxes, `Part(kind="mesh", ...)` takes a surface
+from `lib/mesh.py`, `lib/brushes.py` paints surfaces and
 cuts planes. They are an inventory: none belongs to a body part, none is the default, and `mob/` may hold any function of your own.
 `minecraft-forge guide modelling` says what each construction looks like up close and what the engine draws besides cubes.
 
