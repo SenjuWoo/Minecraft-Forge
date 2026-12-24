@@ -22,11 +22,11 @@ from tests.test_v100 import ROOT, Temp
 from tests.test_v140 import HAVE_NUMPY
 
 
-def library_snippet(code: str):
-    """Run code beside the shipped lib/ (no project needed); its last line is JSON."""
+def library_snippet(code: str, folder=ROOT / "templates/pipeline"):
+    """Run code beside the shipped lib/ (no project needed) or a pipeline's own; its last line is JSON."""
     done = subprocess.run([sys.executable, "-W", "error::RuntimeWarning", "-c",
                            "import sys, json, math\nsys.path.insert(0, %r)\nsys.dont_write_bytecode = True\nimport numpy as np\n"
-                           "from lib import mesh, sdf, voxel\n" % str(ROOT / "templates/pipeline") + textwrap.dedent(code)],
+                           "from lib import mesh, sdf, voxel\n" % str(folder) + textwrap.dedent(code)],
                           capture_output=True, text=True, timeout=300, env=dict(os.environ, PIPELINE_NO_VENV="1"))
     if done.returncode:
         raise AssertionError(done.stdout[-2000:] + done.stderr[-3000:])

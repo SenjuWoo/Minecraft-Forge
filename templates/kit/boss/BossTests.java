@@ -112,6 +112,9 @@ public final class @PASCAL@BossTests {
             boss.hurt(boss.damageSources().playerAttack(player), boss.getMaxHealth() * 10f);
             helper.assertTrue(boss.isDeadOrDying(), "the boss survived a lethal hit");
         });
+        // The client blends into the clip before it plays, so the body has to outlast the clip's own length.
+        helper.runAfterDelay(2 + @PASCAL@Clips.DEATH_TICKS + 3, () ->
+                helper.assertFalse(boss.isRemoved(), "the body left before the death clip had played"));
         helper.runAfterDelay(2 + @PASCAL@Clips.DEATH_TICKS + 10, () -> {
             try {
                 helper.assertTrue(boss.isRemoved(), "the body is still there after the death clip");

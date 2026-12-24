@@ -51,8 +51,9 @@ shockwave from phase 2), a leap (contact 0 take-off, contact 1 landing ring), an
 The asset pipeline exports each clip twice: the animation for GeckoLib and `gen/<Mob>Clips.java` for the server.
 `X_TICKS = round(seconds * 20)`; `X_CONTACT` exists only when the clip has `events={"contact": [...]}`, one entry per
 hit, in seconds. Use lengths and event times in multiples of 0.05 s so the rounding is exact. Tick 0 is the tick the
-attack starts on (frame 0 of the clip); contact tick c fires c ticks later, while the client shows the clip's contact
-frame. The server never waits for the client. The boss placeholder timings, as `mob/clips.py` lines:
+attack starts on; contact tick c fires c ticks later. The client blends into the clip for the `action` controller's 2 ticks
+first, so the drawn contact frame shows 2 ticks after the hit unless the event sits 0.1 s behind it (`guide animation clips`). The
+server never waits for the client. The boss placeholder timings, as `mob/clips.py` lines:
 
 ```python
 @clip("slam", 1.6, loop=False, ground=None, events={"contact": [0.85]}, group="action")     # SLAM_TICKS 32, SLAM_CONTACT {17}

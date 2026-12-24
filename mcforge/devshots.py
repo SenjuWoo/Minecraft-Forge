@@ -16,7 +16,7 @@ import os
 from pathlib import Path
 import re
 
-from .workbench import ROOT, guard_output, read_json
+from .workbench import DEVSHOTS_RUN, GAMETEST_RUN, ROOT, guard_output, ignore_run_folder, read_json
 
 TEMPLATE = "templates/devshots/DevShots.java"
 SCENES_TEMPLATE = "templates/devshots/DevScenes.java"
@@ -93,6 +93,8 @@ def _write_block(project: Path, mod_id: str):
     else:
         text = text.rstrip("\n") + "\n\n" + block
     build.write_text(text, encoding="utf-8", newline="\n")
+    for run in (DEVSHOTS_RUN, GAMETEST_RUN):                 # devshots needs the test mod, so both game directories exist
+        ignore_run_folder(project, *run)
 
 
 def add_devshots(project: Path, subject: str | None = None, *, force: bool = False) -> dict:

@@ -56,6 +56,9 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
     private static final RawAnimation IDLE = RawAnimation.begin().thenLoop(@PASCAL@Clips.IDLE);
     private static final RawAnimation WALK = RawAnimation.begin().thenLoop(@PASCAL@Clips.WALK);
     private static final RawAnimation DEATH = RawAnimation.begin().thenPlayAndHold(@PASCAL@Clips.DEATH);
+    /** Ticks the base controller blends into a new clip. The clip itself starts after them, so a state read from ticks (a death
+     * face, the removal below) adds them: clip frame c shows at tick c + BASE_BLEND. */
+    private static final int BASE_BLEND = 4;
     /** Defined here, not in BossFight: synced data ids belong to the class that owns them. */
     private static final EntityDataAccessor<Boolean> ENGAGED = SynchedEntityData.defineId(@PASCAL@Entity.class, EntityDataSerializers.BOOLEAN);
     /** Health fractions at which phases 2 and 3 begin. */
@@ -156,7 +159,7 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
     /** Stay until the death clip has played (vanilla removes the body after 20 ticks). */
     @Override
     protected void tickDeath() {
-        if (++deathTime >= @PASCAL@Clips.DEATH_TICKS && !level().isClientSide() && !isRemoved()) {
+        if (++deathTime >= @PASCAL@Clips.DEATH_TICKS + BASE_BLEND && !level().isClientSide() && !isRemoved()) {
             level().broadcastEntityEvent(this, (byte) 60);
             remove(RemovalReason.KILLED);
         }
@@ -219,7 +222,7 @@ public class @PASCAL@Entity extends PathfinderMob implements GeoEntity, Enemy, B
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new AnimationController<>(this, "base", 4, this::baseState)
+        controllers.add(new AnimationController<>(this, "base", BASE_BLEND, this::baseState)
                 .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, event.getKeyframeData().getInstructions())));
         AnimationController<@PASCAL@Entity> action = new AnimationController<>(this, AttackMachine.CONTROLLER, 2, state -> PlayState.STOP)
                 .setCustomInstructionKeyframeHandler(event -> instructionSink.accept(this, event.getKeyframeData().getInstructions()));

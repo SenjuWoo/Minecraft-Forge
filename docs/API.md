@@ -77,7 +77,7 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 - `AnimationState<T>`: `setAndContinue(RawAnimation)`, `isMoving()` (true only when the mean of |x| and |z| motion per tick is 0.015 or more, so a slow stalker counts as standing; the kit reads `walkAnimation.speed()` instead), `getPartialTick()`, `getAnimationTick()`, `getController()`, `getData(DataTicket<D>)`, `getAnimatable()`.
 - `GeoEntity.triggerAnim(String controller, String anim)` and `stopTriggeredAnim(...)`: a server call syncs to clients. `GeckoLibUtil.createInstanceCache(GeoAnimatable)`.
 - `DataTickets.ENTITY_MODEL_DATA` -> `EntityModelData` record: `netHeadYaw()`, `headPitch()` in degrees, already signed for GeckoLib: add them to the rest rotation.
-- Clip `"timeline": {"0.275": "step_l#0;"}` (seconds) entries are custom instruction keyframes; the handler gets `CustomInstructionKeyframeEvent<T>` -> `getKeyframeData().getInstructions()`. They fire on the client only: time server effects with tick constants.
+- Clip `"timeline": {"0.275": "step_l#0;"}` (seconds) entries are custom instruction keyframes; the handler gets `CustomInstructionKeyframeEvent<T>` -> `getKeyframeData().getInstructions()`. They fire on the client only: time server effects with tick constants. The drawn pose runs `transitionTicks` behind them (`guide animation clips`).
 - One-shot clips hold their last frame after they finish until another clip plays on that controller.
 - Items: `GeoItem` (`SingletonGeoAnimatable`), `GeoItem.registerSyncedAnimatable(this)`, renderer through `createGeoRenderer(Consumer<GeoRenderProvider>)` and `GeoItemRenderer<T>`.
 
@@ -99,7 +99,7 @@ On the four side faces that reads left to right, top to bottom. No east/west swa
 | Knockback | `LivingEntity.knockback(double strength, double x, double z)`: direction is from the target toward the attacker (it subtracts); add lift to `deltaMovement.y` afterwards and set `hurtMarked = true` so players receive it |
 | Damage in | `LivingIncomingDamageEvent` (cancellable): `getSource()`, `getAmount()`, `setAmount(float)`, `setInvulnerabilityTicks(int)` |
 | Drops | `LivingDropsEvent` (cancellable): `getDrops()` -> `Collection<ItemEntity>`; `Mob.dropCustomDeathLoot(ServerLevel, DamageSource, boolean)` |
-| Death timing | `LivingEntity.tickDeath()` is protected: `deathTime++`, removal at 20; override to wait for a death clip |
+| Death timing | `LivingEntity.tickDeath()` is protected: `deathTime++`, removal at 20; override to wait for a death clip plus the blend ticks of its controller |
 | Boss bar | `ServerBossEvent(Component, BossEvent.BossBarColor, BossEvent.BossBarOverlay)`: `setProgress(float)`, `setName(Component)`, `addPlayer(ServerPlayer)`, `removePlayer(ServerPlayer)`, `removeAllPlayers()`; feed it from `Entity.startSeenByPlayer(ServerPlayer)` / `stopSeenByPlayer(ServerPlayer)`, update progress in `tick()` (not `customServerAiStep`, which stops while dying), clear it in `remove(RemovalReason)` |
 | One-shot signal to tracking clients | `Level.broadcastEntityEvent(Entity, byte)` -> `Entity.handleEntityEvent(byte)` on each client (60 is the vanilla death poof); no payload registration needed for a strength byte |
 | Camera shake | `ViewportEvent.ComputeCameraAngles` (game bus, client): `getYaw/setYaw`, `getPitch/setPitch`, `getRoll/setRoll`, `getPartialTick()`; add offsets, never replace |

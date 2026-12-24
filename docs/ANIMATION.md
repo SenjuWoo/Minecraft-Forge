@@ -19,6 +19,15 @@ wind-up are one attack to the player. The contact frame is a tick the server kno
 - A clip built around a fixed contact (a seat, a mount, a held partner or prop) is grounded once by its rest pose so the contact cannot drift; export the anchor points the entity code needs as constants alongside the clip ticks.
 - Something that changes hands between the world and the rig (a block the mob uproots, rides or picks up) is one definition: the same shape and paint function build the block model, its texture and the prop bone, the mob faces a cardinal direction, and the hand-off is a visibility flip of identical pixels on one tick (the server removes the block while the prop appears). World-lock the prop bone in the model for the sequence (cancel root motion and the render lift) or easing out of idle moves it.
 - Events carry timing: `events={"contact": [0.3]}` becomes a tick constant for the server and a timeline instruction for the client.
+- A clip starts late by its controller's blend. A controller made with `transitionTicks` N first eases from the current pose to the
+  clip's first frame for N ticks, then plays it, so frame c is on screen N + c ticks after the cause (GeckoLib 4.9.3 and 4.9.6
+  bytecode). Timeline instructions do not wait for it: one at tick c fires c ticks after the cause, together with the server's tick
+  constant and N ticks before the pose it was drawn on. One inside the first N ticks fires when the blend ends, at N. The kit blends 4 ticks on `base` and 2 on `action`. So:
+  - a face, part swap or removal driven by a synced tick counter (`deathTime`, an action tick) adds N to thresholds read off the
+    clip. A death face without it showed 4 ticks before the body got there; a body removed at `X_TICKS` loses its last N ticks.
+  - where the hit has to land on the drawn pose, put the event N ticks (N / 20 s) after that pose in the clip, or give the
+    controller 0 blend ticks and start the clip from a pose close to the idle.
+- `keyed(t, [(time, value), ...])` eases between poses, numbers (how far into a squat) or points (an IK target).
 - A channel whose keys all sit at rest is dropped, and the base loop then keeps moving that bone under a one-shot: name it in `@clip(..., keep=("prop",))` to hold it still for the clip.
 - Legs that bend backward (a bird's hock, a hind leg's lower joint) need the other flex range: `two_bone(..., flex=(-45, 135), pole=(0, 0, 1))`;
   the default suits a knee. Hang the legs beside the body bone, not under it, when a lunge must not drag planted feet.

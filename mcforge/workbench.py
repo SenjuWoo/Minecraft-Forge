@@ -230,6 +230,8 @@ def add_load_tests(project: Path) -> dict:
     lock_path = project / "mcforge-project.json"
     lock = read_json(lock_path)
     if lock.get("game_tests") or lock.get("with_tests"):
+        if "run-gametest" in (project / "build.gradle").read_text(encoding="utf-8"):
+            ignore_run_folder(project, *GAMETEST_RUN)        # projects from before 1.22.1
         testing = project.joinpath("src/gameTest/java", *lock["package"].split("."), "testing")
         if lock.get("with_tests") and (testing / "TestMod.java").is_file() and not (testing / "TestFilter.java").exists():
             # Projects from before 1.17.0: add the filter verify --tests needs; nothing else is touched.
@@ -268,6 +270,25 @@ def progress(message: str, stream=None):
     print(message, file=stream or sys.stderr, flush=True)
 
 
+def ignore_run_folder(project: Path, folder: str, why: str) -> bool:
+    """Name a generated game directory in the project's .gitignore once: worlds, logs and configs of a run are never source."""
+    path = Path(project) / ".gitignore"
+    data = path.read_bytes() if path.is_file() else b""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):          # UTF-16: git cannot read it either
+        return False
+    name = folder.encode()                                   # bytes: the file may be in any 8-bit encoding
+    if any(line.strip().lstrip(b"!").strip(b"/") == name for line in data.removeprefix(b"\xef\xbb\xbf").split(b"\n")):
+        return False                                         # there already, or kept in git on purpose (!folder/)
+    end = b"\r\n" if b"\r\n" in data else b"\n"
+    data = data.rstrip(b"\r\n")
+    path.write_bytes(data + (end * 2 if data else b"") + b"# " + why.encode() + end + name + b"/" + end)
+    return True
+
+
+GAMETEST_RUN = ("run-gametest", "minecraft-forge game-test server directory")
+DEVSHOTS_RUN = ("run-devshots", "minecraft-forge devshots game directory")
+
+
 def add_testing_starter(stage: Path, mod_id: str, package: str, *, load_only: bool = False):
     overlay = ROOT / "templates/testing"
     files = testing_templates()
@@ -291,6 +312,7 @@ def add_testing_starter(stage: Path, mod_id: str, package: str, *, load_only: bo
         target.write_bytes(data)
     with (stage / "build.gradle").open("a", encoding="utf-8") as stream:
         stream.write("\n" + snippet)
+    ignore_run_folder(stage, *GAMETEST_RUN)
 
 
 GRADLE_OPTIONS = ("--stacktrace", "--offline", "--info", "--all", "--rerun-tasks")

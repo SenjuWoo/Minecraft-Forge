@@ -136,7 +136,22 @@ ENTITY_BEFORE_1_20 = (
 )
 
 
+# What 1.22.1 changed in it: the text of 1.20.0 to 1.22.0.
+ENTITY_BEFORE_1_22_1 = (
+    ("DEATH_TICKS + BASE_BLEND &&", "DEATH_TICKS &&"),
+    ('(this, "base", BASE_BLEND, this::baseState)', '(this, "base", 4, this::baseState)'),
+)
+
+
+def entity_before_1_22_1(template: str) -> str:
+    for new, old in ENTITY_BEFORE_1_22_1:
+        template = template.replace(new, old)
+    start, constant = template.index("    /** Ticks the base controller blends"), "BASE_BLEND = 4;\n"
+    return template[:start] + template[template.index(constant) + len(constant):]
+
+
 def entity_before_1_20(template: str) -> str:
+    template = entity_before_1_22_1(template)
     for new, old in ENTITY_BEFORE_1_20:
         template = template.replace(new, old)
     return template[:template.index("\n    /** The model reaches past the hitbox:")] + "}\n"
@@ -145,7 +160,7 @@ def entity_before_1_20(template: str) -> str:
 def _untouched_geomob_entities(geomob: Path, values: dict[str, str]) -> set[str]:
     """The geomob entity exactly as this and earlier kit versions wrote it."""
     template = (geomob / "Entity.java").read_text(encoding="utf-8")
-    known = {_fill(template, values)}
+    known = {_fill(template, values), _fill(entity_before_1_22_1(template), values)}
     old = _fill(entity_before_1_20(template), values)
     head, action, tail = old.partition('"action", 2, state -> PlayState.STOP)\n' + ACTION_HANDLER_LINE)
     return known | {old, head + action.removesuffix(ACTION_HANDLER_LINE) + tail}

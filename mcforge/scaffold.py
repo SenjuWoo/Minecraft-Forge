@@ -16,7 +16,7 @@ import tempfile
 import zipfile
 
 from . import __version__
-from .workbench import JAVA_WORDS, add_testing_starter, digest, guard_output, publish_project, verify_vendor
+from .workbench import DEVSHOTS_RUN, JAVA_WORDS, add_testing_starter, digest, guard_output, ignore_run_folder, publish_project, verify_vendor
 
 VERSION_KEY = {"neoforge-mdg": "neo_version", "forge-fg": "forge_version", "fabric-loom": "loader_version"}
 GUIDE = {"neoforge-mdg": "neoforge", "forge-fg": "forge", "fabric-loom": "fabric"}
@@ -223,12 +223,8 @@ def stage_template(target: dict, stage: Path, mod_id: str, package: str, name: s
             path.write_bytes(data)
     if family == "fabric-loom":
         add_fabric_tests(stage, mod_id, package, name, target["minecraft"])
-    ignore = stage / ".gitignore"
     # devshots (verify --client) plays in run-devshots/: a whole game directory that must never be committed.
-    existing = ignore.read_text(encoding="utf-8") if ignore.is_file() else ""
-    if "run-devshots" not in existing:
-        ignore.write_text(existing.rstrip("\n") + ("\n\n" if existing else "") + "# minecraft-forge devshots game directory\nrun-devshots/\n",
-                          encoding="utf-8", newline="\n")
+    ignore_run_folder(stage, *DEVSHOTS_RUN)
     if (stage / "gradlew").is_file():
         (stage / "gradlew").chmod(0o755)
 

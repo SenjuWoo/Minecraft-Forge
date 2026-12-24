@@ -27,8 +27,8 @@ import software.bernie.geckolib.animatable.GeoEntity;
  * <p>Every attack is one row ({@link Attack}): a clip, its length in ticks and the ticks on which it connects, all taken
  * from the pipeline-generated {@code gen/<Mob>Clips} constants ({@code X}, {@code X_TICKS}, {@code X_CONTACT}). The
  * clip is triggered on the {@code action} controller when the attack starts; damage lands when the machine's own tick
- * counter reaches a contact tick, so the server never waits for the client. Tick 0 is the tick the attack started on,
- * which matches the clip's frame 0; contact tick c fires c ticks later.
+ * counter reaches a contact tick, so the server never waits for the client. Tick 0 is the tick the attack started on;
+ * contact tick c fires c ticks later. The client draws the clip behind that by the controller's blend ticks (guide animation).
  *
  * <p>Tick the machine once per server tick from the entity's {@code tick()} (server side, not while dying; a NoAI
  * subject never runs {@code customServerAiStep}); let {@link BossAttackGoal} start attacks.

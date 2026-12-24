@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.22.1 - 2026-12-24
+
+Clip timing, game-test files kept out of git, and eased numbers in clips.
+
+- Fixed: the kit removed a dying mob before its death clip had ended. A GeckoLib controller blends into a new clip first and plays it afterwards, 4 ticks later on the kit's base controller. `geomob` and `boss` now wait for the clip and the blend, and the boss GameTest checks it. In a mob made earlier, add the blend ticks of the controller that plays `death` to the limit in its `tickDeath()`.
+- `guide animation clips` explains that delay: which thresholds need the blend ticks, and where a contact event goes when the hit has to land on the drawn pose. `guide boss` said the hit and the drawn contact frame coincide; they are 2 ticks apart.
+- Fixed: new projects did not ignore `run-gametest/`, so `git add -A` after `verify` took the test world and logs. `tests PROJECT` adds the line to an existing project; files already committed need `git rm -r --cached run-gametest`.
+- `keyed()` in the pipeline eases numbers and points as well as poses. It crashed between two keys that were not poses.
+
 ## 1.22.0 - 2026-12-24
 
 Real meshes in the mob pipeline: curved surfaces with smooth light, on the same bones, clips and springs as cubes. Until now the pipeline could export boxes only.

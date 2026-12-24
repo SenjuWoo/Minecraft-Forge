@@ -97,12 +97,17 @@ def blend(a: Pose, b: Pose, k: float) -> Pose:
 
 
 def keyed(t, keys, ease=ease_in_out):
-    """Interpolate a list of (time, Pose) with easing between neighbours."""
+    """Interpolate a list of (time, value) with easing between neighbours; the first and last value hold outside it. A value is
+    a Pose, a number (how far into the squat: `k = keyed(t, [(0, 0), (0.4, 1), (1.2, 0)])`), or a point such as an IK target
+    (a tuple or array, returned as an array)."""
+    if not isinstance(keys[0][1], dict):
+        keys = [(at, np.array(value, float) if np.ndim(value) else float(value)) for at, value in keys]
     if t <= keys[0][0]:
         return keys[0][1]
     for (t0, p0), (t1, p1) in zip(keys, keys[1:]):
         if t <= t1:
-            return blend(p0, p1, ease((t - t0) / (t1 - t0) if t1 > t0 else 1.0))
+            k = ease((t - t0) / (t1 - t0) if t1 > t0 else 1.0)
+            return blend(p0, p1, k) if isinstance(p0, dict) else p0 + (p1 - p0) * k
     return keys[-1][1]
 
 
