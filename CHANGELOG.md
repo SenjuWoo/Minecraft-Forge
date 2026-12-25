@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.22.2 - 2026-12-25
+
+The Blockbench server for model files moves to its newest upstream state.
+
+- `ai-tools blockbench-headless --install --force` installs commit `ee06a2d` (still version 1.10.1). Compared with the previous pin on the same models: the same 24 tools, and byte-identical Bedrock geometry, animation, Java entity, Java block and rendered picture.
+- `docs/TOOLS.md` says what this server downloads by itself later: its render packages at the first render, and one of its skill texts when a client opens it. The text called the install the only download.
+- The server's licence is listed as its authors state it: GPL-3.0-only.
+
 ## 1.22.1 - 2026-12-24
 
 Clip timing, game-test files kept out of git, and eased numbers in clips.

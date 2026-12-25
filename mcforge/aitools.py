@@ -11,9 +11,10 @@ nothing is registered with any AI client: ``ai-tools --install`` fetches the
 pin into the per-user ai-tools root (``workbench.ai_tools_root``) - a git
 commit that is built there, or release assets checked against their sha256 -
 probes it over MCP stdio, and reports the exact server command for the client
-to register. Like ``setup-java``, provisioning is the only network operation
-and it never edits global PATH or another app's config; the live bridge's one
-outside write is Blockbench's own plugin list, done through Blockbench itself.
+to register. Like ``setup-java``, provisioning runs on request only (the
+blockbench-headless server itself fetches its render packages at the first
+render, and a skill text when a client opens one) and it never edits global PATH or another app's config; the live
+bridge's one outside write is Blockbench's own plugin list, done through Blockbench itself.
 """
 from __future__ import annotations
 
@@ -36,9 +37,9 @@ TOOLS = {
     "blockbench-headless": {
         "title": "Blockbench headless MCP (.bbmodel create/edit/animate/validate/render/export)",
         "upstream": "https://github.com/jasonjgardner/blockbench-mcp-plugin",
-        "commit": "97a8a80d3a37bf95c5e136d93d2c7da399fff753",
-        "version": "1.10.1+97a8a80",
-        "license": "GPL-3.0-or-later (external; never vendored into this MIT toolkit)",
+        "commit": "ee06a2d6acd8022ee5560e2f2c3c1b5e0f108ae1",
+        "version": "1.10.1+ee06a2d",
+        "license": "GPL-3.0-only (external; never vendored into this MIT toolkit)",
         "entry": "bin/blockbench-mcp-headless.mjs",
         "server_name": "blockbench-mcp-headless",
         "node_major": None,  # any Node; Bun comes from the tool's own npm dependency

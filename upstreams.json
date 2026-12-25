@@ -6,7 +6,7 @@
       "id": "blockbench-headless-mcp",
       "kind": "github-commit",
       "source": "jasonjgardner/blockbench-mcp-plugin",
-      "tested": "97a8a80d3a37bf95c5e136d93d2c7da399fff753",
+      "tested": "ee06a2d6acd8022ee5560e2f2c3c1b5e0f108ae1",
       "adopt": "mcforge/aitools.py",
       "note": "Cloned at the pinned commit by ai-tools (post-v1.10.1 main)."
     },
