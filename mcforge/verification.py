@@ -767,8 +767,8 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             # MCFORGE_TESTS is set only for a filtered run and removed otherwise (a stray shell value never filters a receipt).
             code = run_gradle(project, tasks, home, log_path=log, environment={"MCFORGE_TESTS": selected})
             step.update(exit_code=code, finished_at=_now())
+            report = _keep_server_report(project, run_dir) if name == "tests-build" else None
             if code != 0:
-                report = _keep_server_report(project, run_dir) if name == "tests-build" else None
                 raise ValueError(with_cause(f"Gradle {' '.join(tasks)} exited {code}; see {log}", log, report))
             if _inputs(project) != inputs:
                 raise ValueError("Project inputs changed during verification; rerun with stable sources")

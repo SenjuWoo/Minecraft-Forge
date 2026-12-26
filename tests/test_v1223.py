@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from mcforge import pipeline, verification
 from mcforge.audiocheck import check_audio
+from mcforge.failcause import with_cause
 from mcforge.scaffold import init_project
 from tests.test_v100 import Temp
 from tests.test_verification import VerificationTests
@@ -108,6 +109,8 @@ class SoundsBeforeAudio(Temp):
             self.assertNotEqual(done.returncode, 0)
             self.assertIn(f"event {names[1]!r} and ", done.stdout + done.stderr)
             self.assertEqual(self.java.read_text(encoding="utf-8"), before)
+        self.events("EVENTS = {'-': ('a', 'a', {})}\n")
+        self.assertIn("event '-' has no letter or digit", self.sounds().stderr)
 
     def test_no_events_no_class(self):
         self.events(EVENTS)
@@ -154,6 +157,14 @@ class EveryFailedGameTest(VerificationTests):
         report = verification.failure_report(self.project, {"run_id": "r1", "stage": "client", "commands": [{"log": str(run / "client.log")}]},
                                              "Client run failed\n  cause: GameTest Reload failed: atlas too big")
         self.assertEqual(report["failures"][0]["file"], str(run / "client.log"))
+
+    def test_a_message_of_several_lines_is_one_row_of_the_report(self):
+        path = self.write("build/mcforge/verification/r2/gametest-server.xml",
+                          '<testsuite><testcase name="nl"><failure message="line one&#10;  line two"/></testcase></testsuite>')
+        log = self.write("build/mcforge/verification/r2/tests-build.log", "nothing")
+        report = verification.failure_report(self.project, {"run_id": "r2", "stage": "tests-build", "commands": [{"log": str(log)}]},
+                                             with_cause("Gradle failed", log, path))
+        self.assertEqual(report["failures"], [{"check": "tests-build", "file": str(path), "cause": "GameTest nl: line one line two"}])
 
     def test_past_the_limit_the_last_row_names_the_file_with_the_rest(self):
         report = self.failing(45, 45)

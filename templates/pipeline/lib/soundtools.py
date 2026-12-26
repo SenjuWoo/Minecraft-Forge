@@ -50,6 +50,8 @@ def constants(events) -> dict:
     for event in events:
         name = re.sub(r"\W", "_", event.upper(), flags=re.ASCII)
         name = "_" + name if name[:1].isdigit() else name
+        if not name.strip("_"):
+            raise SystemExit(f"sounds: event {event!r} has no letter or digit for a Java name; rename it in mob/sounds.py")
         if name in fields:
             raise SystemExit(f"sounds: event {event!r} and {fields[name]} both become {name} in Java; rename one in mob/sounds.py")
         result[event] = name
