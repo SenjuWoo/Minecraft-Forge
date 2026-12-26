@@ -1,9 +1,9 @@
 """The sound events of this mob (lib/soundtools.py turns them into sounds.json, subtitles and
 gen/<Mob>Sounds.java).
 
-EVENTS are live: each needs its OGG files (`sounds --validate` fails on one without). PLANNED holds the events
-still being made: listed in the report, never an error, never in sounds.json. Move an entry from PLANNED to EVENTS
-in the same commit that adds its files.
+EVENTS are live: each is in the Java class and needs its OGG files in the end (`sounds --validate` fails on one
+without; until then it is silent). List an event here as soon as code names it. PLANNED holds the ones no code names
+yet: listed in the report, never an error, never in sounds.json or the Java class.
 
 event id -> (subtitle, file stem or glob under assets/<mod>/sounds/, options)
   options: {"stream": True} for music and other long files; {"volume": 0.8}; {"pitch": 1.0};

@@ -82,6 +82,11 @@ class FailureCauseTest(unittest.TestCase):
         self.assertTrue(any("InvalidAccessorException: No candidates" in line for line in cause))
         self.assertFalse(any("Wrapper" in line for line in cause))
 
+    def test_a_failed_optional_test_is_listed(self):
+        report = Path(self.enterContext(tempfile.TemporaryDirectory())) / "results.xml"
+        report.write_text('<testsuite><testcase name="a"><skipped message="boom"/></testcase><testcase name="b"/></testsuite>', encoding="utf-8")
+        self.assertEqual(gametest_failures(report), ["GameTest a (not required): boom"])
+
     def test_report_messages_and_missing_files(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         report = folder / "results.xml"

@@ -427,7 +427,6 @@ class VerificationFailed(ValueError):
         self.report = report
 
 
-GAMETEST_ROW = re.compile(r"GameTest \S|\+\d+ more failed GameTests")   # rows whose messages are in the GameTest report
 FILE_LINE = re.compile(r"^([\w$.-]+\.(?:java|kt|groovy|json|toml|gradle)):(\d+): (.+)$")
 
 
@@ -438,7 +437,8 @@ def failure_report(project: Path, receipt: dict, message: str) -> dict:
     logs = [step["log"] for step in receipt.get("commands", [])]
     log = logs[-1] if logs else None
     run_dir = project / "build/mcforge/verification" / str(receipt.get("run_id"))
-    tests = str(run_dir / "gametest-server.xml") if (run_dir / "gametest-server.xml").is_file() else log
+    tests = run_dir / "gametest-server.xml"
+    from_tests = set(gametest_failures(tests))
     failures = []
     for line in rest:
         line = line.strip()
@@ -446,7 +446,7 @@ def failure_report(project: Path, receipt: dict, message: str) -> dict:
             continue
         cause = line[len("cause: "):]
         match = FILE_LINE.match(cause)
-        failures.append({"check": stage, "file": f"{match[1]}:{match[2]}" if match else tests if GAMETEST_ROW.match(cause) else log,
+        failures.append({"check": stage, "file": f"{match[1]}:{match[2]}" if match else str(tests) if cause in from_tests else log,
                          "cause": match[3] if match else cause})
     if not failures:
         failures.append({"check": stage, "file": log, "cause": head})

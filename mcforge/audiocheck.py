@@ -32,6 +32,9 @@ JAVA_PATTERNS = (
     re.compile(r"SoundEvent\s*\.\s*(?:createVariableRangeEvent|createFixedRangeEvent|of)\s*\(\s*\w+\s*\(\s*\"([a-z0-9_./-]+)\""),
 )
 
+# The pipeline's `sounds` step names in its class the events whose files are still to come.
+AWAITING = re.compile(r"(?m)^\s*// Awaiting audio: (.+)$")
+
 
 def ogg_info(path: Path) -> dict:
     """Channels, sample rate and duration of an Ogg Vorbis file from its headers and last page."""
@@ -180,11 +183,13 @@ def check_audio(project: Path, *, measure: bool = True, levels: bool = False, ta
         path = root / "assets" / mod_id / "lang/en_us.json"
         if path.is_file():
             lang.update(json.loads(path.read_text(encoding="utf-8-sig")))
-    registered = set()
+    registered, awaiting = set(), set()
     for source in (project / "src").rglob("*.java"):
         text = source.read_text(encoding="utf-8", errors="replace")
         for pattern in JAVA_PATTERNS:
             registered.update(pattern.findall(text))
+        awaiting.update(event for line in AWAITING.findall(text) for event in line.split())
+    awaiting -= set(events)      # `sounds --validate` of their mob fails on these
     files_on_disk = {}
     for root in resources:
         folder = root / "assets" / mod_id / "sounds"
@@ -193,7 +198,7 @@ def check_audio(project: Path, *, measure: bool = True, levels: bool = False, ta
                 files_on_disk[path.relative_to(folder).with_suffix("").as_posix()] = path
     problems, warnings, files, used = [], [], [], set()
     if sounds_json is None:
-        (problems if registered else warnings).append(f"assets/{mod_id}/sounds.json is missing")
+        (problems if registered - awaiting else warnings).append(f"assets/{mod_id}/sounds.json is missing")
     for event, entry in events.items():
         if event not in registered:
             warnings.append(f"sounds.json event {event!r} has no SoundEvent registration found in Java (heuristic scan)")
@@ -209,7 +214,9 @@ def check_audio(project: Path, *, measure: bool = True, levels: bool = False, ta
             used.add(path)
             if path not in files_on_disk:
                 problems.append(f"{event!r} plays {namespace}:{path}, but assets/{mod_id}/sounds/{path}.ogg does not exist")
-    for event in sorted(registered - set(events)):
+    if awaiting:
+        warnings.append(f"{len(awaiting)} event(s) of a mob pipeline have no audio yet and are silent: {', '.join(sorted(awaiting))}")
+    for event in sorted(registered - set(events) - awaiting):
         problems.append(f"SoundEvent {mod_id}:{event} is registered but sounds.json has no entry: it will play nothing")
     for path, file in sorted(files_on_disk.items()):
         info = ogg_info(file)

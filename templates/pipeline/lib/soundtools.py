@@ -9,6 +9,7 @@ generator never wrote (an event registered by hand) is kept and reported, not dr
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -42,6 +43,20 @@ def collect():
     return found, missing
 
 
+def constants(events) -> dict:
+    """Event name -> its Java field; two events that would share one, or that take a name of the class, stop the step."""
+    fields = {"LENGTH_TICKS": "the class's own LENGTH_TICKS"}
+    result = {}
+    for event in events:
+        name = re.sub(r"\W", "_", event.upper(), flags=re.ASCII)
+        name = "_" + name if name[:1].isdigit() else name
+        if name in fields:
+            raise SystemExit(f"sounds: event {event!r} and {fields[name]} both become {name} in Java; rename one in mob/sounds.py")
+        result[event] = name
+        fields[name] = f"event {event!r}"
+    return result
+
+
 def java(events: dict) -> str:
     """The class for `events`: name -> its files (an empty list while there are none)."""
     cls = paths.PASCAL + "Sounds"
@@ -53,10 +68,12 @@ def java(events: dict) -> str:
              f"/** Sound events of the {paths.MOB} mob; registers itself on the mod bus. */",
              f'@EventBusSubscriber(modid = "{paths.MOD}")',
              f"public final class {cls} {{", f"    private {cls}() {{}}", ""]
-    for event in events:
-        const = event.upper().replace(".", "_")
+    for event, const in constants(events).items():
         lines.append(f"    public static final DeferredHolder<SoundEvent, SoundEvent> {const} = "
                      f'DeferredHolder.create(Registries.SOUND_EVENT, ResourceLocation.fromNamespaceAndPath("{paths.MOD}", "{paths.MOB}.{event}"));')
+    silent = [f"{paths.MOB}.{name}" for name, files in events.items() if not files]
+    if silent:       # read by `audio-check`
+        lines.append("    // Awaiting audio: " + " ".join(silent))
     lines += ["", "    @SubscribeEvent", "    public static void register(RegisterEvent event) {"]
     for name in events:
         rl = f'ResourceLocation.fromNamespaceAndPath("{paths.MOD}", "{paths.MOB}.{name}")'
@@ -117,18 +134,20 @@ def run(args) -> int:
         print(f"sounds: kept {key} in sounds.json: it is in this mob's namespace but not in mob/sounds.py EVENTS "
               f"(registered by hand?); add it to EVENTS, or name it outside '{prefix}'")
     java_path = paths.JAVA_GEN / f"{paths.PASCAL}Sounds.java"
+    code = java({event: found[event][1] if event in found else [] for event in MS.EVENTS})      # first: it may refuse a name
     if merged != existing:
         paths.write_json(target, merged)
     if lang != lang_before:
         paths.write_json(lang_path, lang)
     if MS.EVENTS:
-        paths.write_text(java_path, java({event: found[event][1] if event in found else [] for event in MS.EVENTS}))
+        paths.write_text(java_path, code)
     elif java_path.exists():
         java_path.unlink()
     paths.write_json(record, {"sounds": sorted(generated), "lang": sorted(subtitles)})
     planned = list(getattr(MS, "PLANNED", {}))
-    print(f"sounds: {len(found)} event(s) with files, {len(missing)} without" + (f" ({', '.join(missing[:8])}{', ...' if len(missing) > 8 else ''}: in the Java class, silent until their OGG files are in)"
-             if missing else "")
+    some = ", ".join(missing[:8]) + (", ..." if len(missing) > 8 else "")
+    print(f"sounds: {len(found)} event(s) with files, {len(missing)} without"
+          + (f" ({some}: in the Java class, silent until their OGG files are in)" if missing else "")
           + (f"; {len(planned)} planned" if planned else ""))
     return 0
 

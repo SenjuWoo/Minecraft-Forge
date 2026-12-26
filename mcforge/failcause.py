@@ -141,10 +141,13 @@ def gametest_failures(report: Path, limit: int = MAX_GAMETESTS) -> list[str]:
         if case.tag.rsplit("}", 1)[-1] != "testcase":
             continue
         for child in case:
-            if child.tag.rsplit("}", 1)[-1] in ("failure", "error"):
+            tag = child.tag.rsplit("}", 1)[-1]
+            if tag in ("failure", "error", "skipped"):
                 message = (child.get("message") or (child.text or "").strip().splitlines()[0:1] or [""])
                 message = message if isinstance(message, str) else message[0]
-                rows.append(_cut(f"GameTest {case.get('name', '?')}: {message}" if message else f"GameTest {case.get('name', '?')} failed"))
+                # The game writes a failed test with required = false as "skipped".
+                name = f"GameTest {case.get('name', '?')}" + (" (not required)" if tag == "skipped" else "")
+                rows.append(_cut(f"{name}: {message}" if message else f"{name} failed"))
                 break
     return rows[:limit] + ([f"+{len(rows) - limit} more failed GameTests; every message is in {report}"] if len(rows) > limit else [])
 

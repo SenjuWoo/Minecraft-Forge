@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from mcforge import pipeline, verification
+from mcforge.audiocheck import check_audio
 from mcforge.scaffold import init_project
 from tests.test_v100 import Temp
 from tests.test_verification import VerificationTests
@@ -76,6 +77,38 @@ class SoundsBeforeAudio(Temp):
         self.assertEqual(re.findall(r"SoundEvent> (\w+) =", java), constants)
         self.assertEqual(self.table(), {})
 
+    def test_a_mob_without_audio_does_not_fail_the_finished_one(self):
+        self.events(EVENTS.replace('"hiss_*"', '"ding"'))
+        folder = self.assets / "sounds/imp"
+        folder.mkdir(parents=True)
+        (folder / "ding.ogg").write_bytes(b"OggS")
+        self.build()
+        before = check_audio(self.project, measure=False)
+        pipeline.add_pipeline(self.project, "bat", add=True)
+        (self.pipe / "mobs/bat/sounds.py").write_text(EVENTS, encoding="utf-8")
+        done = self.sounds("--mob", "bat")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        after = check_audio(self.project, measure=False)
+        self.assertEqual(after["problems"], before["problems"])
+        self.assertIn("2 event(s) of a mob pipeline have no audio yet and are silent: bat.ding, bat.hiss.long", after["warnings"])
+        # an entry taken out of sounds.json by hand is still a problem: its event has a file
+        table = self.table()
+        del table["imp.ding"]
+        (self.assets / "sounds.json").write_text(json.dumps(table), encoding="utf-8")
+        self.assertTrue(any("probe:imp.ding is registered" in row for row in check_audio(self.project, measure=False)["problems"]))
+
+    def test_names_that_java_cannot_take(self):
+        self.events("EVENTS = {'step-left/2': ('a', 'a', {}), '2nd': ('b', 'b', {})}\n")
+        _, java = self.build()
+        self.assertEqual(re.findall(r"SoundEvent> (\w+) =", java), ["STEP_LEFT_2", "_2ND"])
+        before = java
+        for names in (("a.b", "a_b"), ("a", "length.ticks")):
+            self.events("EVENTS = {%r: ('a', 'a', {}), %r: ('b', 'b', {})}\n" % names)
+            done = self.sounds()
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(f"event {names[1]!r} and ", done.stdout + done.stderr)
+            self.assertEqual(self.java.read_text(encoding="utf-8"), before)
+
     def test_no_events_no_class(self):
         self.events(EVENTS)
         self.build()
@@ -114,6 +147,13 @@ class EveryFailedGameTest(VerificationTests):
                 kept = Path(report["receipt"]).parent / "gametest-server.xml"
                 self.assertEqual({row["file"] for row in self.rows(report)}, {str(kept)})
                 self.assertFalse(any("more failed" in row["cause"] for row in report["failures"]))
+
+    def test_a_row_of_another_log_keeps_its_own_file(self):
+        run = self.project / "build/mcforge/verification/r1"
+        self.write("build/mcforge/verification/r1/gametest-server.xml", '<testsuite><testcase name="ok"/></testsuite>')
+        report = verification.failure_report(self.project, {"run_id": "r1", "stage": "client", "commands": [{"log": str(run / "client.log")}]},
+                                             "Client run failed\n  cause: GameTest Reload failed: atlas too big")
+        self.assertEqual(report["failures"][0]["file"], str(run / "client.log"))
 
     def test_past_the_limit_the_last_row_names_the_file_with_the_rest(self):
         report = self.failing(45, 45)
