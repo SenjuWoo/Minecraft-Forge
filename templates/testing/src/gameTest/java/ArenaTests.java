@@ -23,7 +23,8 @@ public final class ArenaTests {
     /** The floor block under {@link #STAND}. */
     public static final BlockPos FLOOR = STAND.below();
 
-    // Tests of one batch run at the same time on neighbouring plots: a mob with a 16-24 block target or follow range
+    // Tests of one batch run at the same time on neighbouring plots, and all tests without a batch share one
+    // ("defaultBatch", whatever their class): a mob with a 16-24 block target or follow range
     // picks targets and players from the next plot. Give target-choice tests their own batch and clear leftover mock
     // players before it (NeoForge 1.21.1):
     //   @GameTest(template = "arena", batch = "targeting") ... on each target-choice test, and
@@ -31,6 +32,8 @@ public final class ArenaTests {
     //   public static void clearPlayers(ServerLevel level) {
     //       for (ServerPlayer p : List.copyOf(level.players())) level.removePlayerImmediately(p, Entity.RemovalReason.DISCARDED);
     //   }
+    // A set-up that discards every mob or player of the level wipes the tests beside it: give each of those tests its
+    // own batch (batch = "Class.method"), or clear only helper.getBounds().
     // makeMockServerPlayerInLevel() answers isCreative() == true in every game mode; a rule that exempts creative
     // players never fires against it. Hurt-by-player tests: makeMockPlayer(GameType.SURVIVAL). spawnWithNoFreeWill
     // removes goals but not target goals and does not set NoAI: a "passive" mob can still pick a target.

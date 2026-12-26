@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.22.3 - 2026-12-25
+
+A mob compiles before its sounds exist, a failed `verify` gives the message of every failed GameTest, and the Minecraft modding MCP moves to 9.1.0.
+
+- Fixed: the pipeline's `sounds` step deleted `gen/<Mob>Sounds.java` while no OGG file was in, and left events without files out of it, so the mod did not compile until its audio was made. The class now holds every event of `EVENTS`. One without files stays out of `sounds.json`, is silent with length 0, and still fails `sounds --validate`. Existing pipelines: `pipeline PROJECT --mob NAME --force` refreshes `lib/`.
+- Fixed: a failed `verify` listed the messages of the first 6 failed GameTests only; the log has just the names. It now lists up to 40, each with the report file as its `file`, and past that the last row names the report that has the rest. A failed run keeps its report (`gametest-server.xml`) in its run folder, as a passed one did.
+- Fixed: `verify` named `NoSuchFileException: server.properties` as a cause. Every server logs that line in a new game directory.
+- `guide testing` and the arena template: all GameTests without a `batch` share one batch, whatever their class. A set-up that clears the whole level removes the mobs and players of the tests beside it; give such tests a batch each, or clear only `helper.getBounds()`.
+- `ai-tools minecraft-modding`: adhi-jp/minecraft-modding-mcp 9.1.0 at `72dceb6` (was 9.0.0), the same 29 tools. It finds inherited members (`getHealth` on `Zombie` was "not found") and checks the parameters of `@Inject` handlers.
+
 ## 1.22.2 - 2026-12-25
 
 The Blockbench server for model files moves to its newest upstream state.

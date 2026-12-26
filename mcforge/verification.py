@@ -332,7 +332,17 @@ def _identity(project: Path):
     return lock, version
 
 
-def _test_result(project: Path) -> dict:
+def _keep_server_report(project: Path, run_dir: Path) -> Path | None:
+    """This run's copy of the server tier's GameTest report: a later run or the client tier rewrites the original."""
+    report = _relative(project, "build/reports/gametest/results.xml")
+    if not report.is_file():
+        return None
+    kept = run_dir / "gametest-server.xml"
+    shutil.copyfile(report, kept)
+    return kept
+
+
+def _test_result(project: Path, kept: Path | None) -> dict:
     path = _relative(project, "build/reports/gametest/results.xml")
     if not path.is_file() or path.stat().st_size > MAX_METADATA_BYTES:
         raise ValueError("Fresh GameTest XML report missing or exceeds inspection limit")
@@ -345,7 +355,7 @@ def _test_result(project: Path) -> dict:
         raise ValueError(f"GameTest report is not valid XML: {error}") from error
     tags = [node.tag.rsplit("}", 1)[-1] for node in report.iter()]
     if any(tag in {"failure", "error", "skipped"} for tag in tags):
-        failed = gametest_failures(path)
+        failed = gametest_failures(kept or path)
         raise ValueError("GameTest report contains failed, errored or skipped results" + "".join(f"\n  cause: {line}" for line in failed))
     cases = [node for node in report.iter() if node.tag.rsplit("}", 1)[-1] == "testcase"]
     if not cases:
@@ -417,6 +427,7 @@ class VerificationFailed(ValueError):
         self.report = report
 
 
+GAMETEST_ROW = re.compile(r"GameTest \S|\+\d+ more failed GameTests")   # rows whose messages are in the GameTest report
 FILE_LINE = re.compile(r"^([\w$.-]+\.(?:java|kt|groovy|json|toml|gradle)):(\d+): (.+)$")
 
 
@@ -426,6 +437,8 @@ def failure_report(project: Path, receipt: dict, message: str) -> dict:
     stage = receipt.get("stage", "setup")
     logs = [step["log"] for step in receipt.get("commands", [])]
     log = logs[-1] if logs else None
+    run_dir = project / "build/mcforge/verification" / str(receipt.get("run_id"))
+    tests = str(run_dir / "gametest-server.xml") if (run_dir / "gametest-server.xml").is_file() else log
     failures = []
     for line in rest:
         line = line.strip()
@@ -433,13 +446,14 @@ def failure_report(project: Path, receipt: dict, message: str) -> dict:
             continue
         cause = line[len("cause: "):]
         match = FILE_LINE.match(cause)
-        failures.append({"check": stage, "file": f"{match[1]}:{match[2]}" if match else log, "cause": match[3] if match else cause})
+        failures.append({"check": stage, "file": f"{match[1]}:{match[2]}" if match else tests if GAMETEST_ROW.match(cause) else log,
+                         "cause": match[3] if match else cause})
     if not failures:
         failures.append({"check": stage, "file": log, "cause": head})
     return {"status": receipt.get("status", "failed"), "run_id": receipt.get("run_id"), "project": str(project),
             "failed_check": stage, "error": head, "failures": failures,
             "tiers": receipt.get("tiers", {}), "log": log, "logs": logs,
-            "receipt": str(project / "build/mcforge/verification" / str(receipt.get("run_id")) / "receipt.json")}
+            "receipt": str(run_dir / "receipt.json")}
 
 
 def _summary(project: Path, receipt: dict) -> dict:
@@ -754,7 +768,7 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
             code = run_gradle(project, tasks, home, log_path=log, environment={"MCFORGE_TESTS": selected})
             step.update(exit_code=code, finished_at=_now())
             if code != 0:
-                report = _relative(project, "build/reports/gametest/results.xml") if name == "tests-build" else None
+                report = _keep_server_report(project, run_dir) if name == "tests-build" else None
                 raise ValueError(with_cause(f"Gradle {' '.join(tasks)} exited {code}; see {log}", log, report))
             if _inputs(project) != inputs:
                 raise ValueError("Project inputs changed during verification; rerun with stable sources")
@@ -771,11 +785,9 @@ def verify_project(project: Path, java_home: Path | None = None, *, starter: boo
                 receipt["tiers"]["server_load"] = "passed"
         if tested:
             receipt["stage"] = "gametests"
-            receipt["tests"] = _test_result(project)
+            server_report = _keep_server_report(project, run_dir)
+            receipt["tests"] = _test_result(project, server_report)
             receipt["tiers"]["server_load"] = "passed"
-            # The client tier writes its own GameTest pass into the same results.xml: keep the server tier's report.
-            server_report = run_dir / "gametest-server.xml"
-            shutil.copyfile(_relative(project, "build/reports/gametest/results.xml"), server_report)
             receipt["tests"]["report"] = server_report.relative_to(project).as_posix()
             if selected:
                 tests_log = Path(next(step["log"] for step in receipt["commands"] if "runGameTestServer" in step["tasks"]))

@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 
 MAX_LINES = 8
+MAX_GAMETESTS = 40
 MAX_WIDTH = 300
 MAX_LOG_BYTES = 32 * 1024 * 1024
 
@@ -29,6 +30,8 @@ PATTERNS = (
     re.compile(r"^Description: .*$"),
 )
 THROWABLE = re.compile(r"^(?:Caused by: |Exception in thread \"[^\"]*\" )?((?:[a-zA-Z_][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable)(?:: .*)?)$")
+# A game directory used for the first time: every server logs this once and goes on.
+HARMLESS = "java.nio.file.NoSuchFileException: server.properties"
 TIMESTAMP = re.compile(r"^\[[^\]]*\] \[[^\]]*\] (?:\[[^\]]*\]: )?")
 
 
@@ -85,7 +88,7 @@ def failure_cause(text: str, limit: int = MAX_LINES) -> list[str]:
                 break
         else:
             match = THROWABLE.match(plain.strip())
-            if match:
+            if match and match.group(1) != HARMLESS:
                 add(throwables, match.group(1))
         if line.startswith("* What went wrong:"):
             block = []
@@ -121,8 +124,9 @@ def log_cause(path: Path, limit: int = MAX_LINES) -> list[str]:
     return failure_cause(text, limit)
 
 
-def gametest_failures(report: Path, limit: int = 6) -> list[str]:
-    """`name: message` of the failed cases in a GameTest XML report (the game-test server logs only their names)."""
+def gametest_failures(report: Path, limit: int = MAX_GAMETESTS) -> list[str]:
+    """`name: message` of the failed cases in a GameTest XML report (the game-test server logs only their names).
+    Past `limit` the last row names the report, the one file that holds the other messages."""
     import xml.etree.ElementTree as ET
     try:
         report = Path(report)
@@ -142,7 +146,7 @@ def gametest_failures(report: Path, limit: int = 6) -> list[str]:
                 message = message if isinstance(message, str) else message[0]
                 rows.append(_cut(f"GameTest {case.get('name', '?')}: {message}" if message else f"GameTest {case.get('name', '?')} failed"))
                 break
-    return rows[:limit] + ([f"+{len(rows) - limit} more failed GameTests"] if len(rows) > limit else [])
+    return rows[:limit] + ([f"+{len(rows) - limit} more failed GameTests; every message is in {report}"] if len(rows) > limit else [])
 
 
 def with_cause(message: str, log: Path, report: Path | None = None) -> str:

@@ -70,6 +70,11 @@ class FailureCauseTest(unittest.TestCase):
         cause = failure_cause(GAMETEST_LOG)
         self.assertEqual(cause[0], "3 required GameTests failed: phasetwofiresonce, barfollowshealth, slamhitsoncontact")
 
+    def test_a_fresh_game_directory_is_no_cause(self):
+        cause = failure_cause("java.nio.file.NoSuchFileException: server.properties\n" + GAMETEST_LOG)
+        self.assertFalse(any("server.properties" in line for line in cause), cause)
+        self.assertIn("java.nio.file.NoSuchFileException: other.json", failure_cause("java.nio.file.NoSuchFileException: other.json\n"))
+
     def test_mixin_failure_and_innermost_exception(self):
         cause = failure_cause(CRASH_LOG)
         self.assertTrue(cause[0].startswith("Mixin apply for mod sky failed sky.mixins.json:PoseStackMixin"))
