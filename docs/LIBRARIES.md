@@ -35,7 +35,7 @@ For a mod meant for an existing pack, match the pack: `inventory --instance PATH
 
 ## Performance base and rendering boundaries (1.21.1 NeoForge, measured 2026-11-24/25)
 
-Two audits of a 221-mod 1.21.1 NeoForge pack (Sodium 0.8.13, Iris 1.8.14, Distant Horizons 3.3.3, BSL 10.1.1, RTX 4080 SUPER, 16-thread CPU, 2560x1440) produced these rules.
+Two audits of a 221-mod 1.21.1 NeoForge pack (Sodium 0.8.13, Iris 1.8.14, Distant Horizons 3.3.3, BSL 10.1.1, high-end GPU, 16-thread CPU, 1440p) produced these rules.
 
 **Measure in motion.** A fixed camera hides what players complain about. The runs that settled these rules flew a spectator camera about 1000 blocks out over new terrain at sprint-flight speed (22 blocks/s) and back, sampled the render thread's frame time every tick (`Minecraft.getFrameTimeNs()`), GPU load twice a second (`nvidia-smi`), how many chunks ahead the client had loaded, and six screenshots per leg; then repeated the route over a world where the same corridor already existed. Frame rate was never the limit (130-400 fps, GPU-bound); world streaming was.
 

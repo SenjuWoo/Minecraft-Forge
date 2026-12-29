@@ -980,7 +980,7 @@ def main(argv=None) -> int:
             pass
     try:
         if getattr(args, "instance", None) is not None:
-            # --instance accepts a bare instance name as written in plans (WooVoid), not only a full path.
+            # --instance accepts a bare instance name as written in plans (MyPack), not only a full path.
             from .launchers import resolve_instance
             args.instance = resolve_instance(args.instance)
         if args.command in ("preview", "bbmodel"):

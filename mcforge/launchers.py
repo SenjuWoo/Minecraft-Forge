@@ -201,8 +201,8 @@ def discover(launcher: str = "all", roots: list[Path] | None = None) -> list[dic
 def resolve_instance(value: Path, roots: list[Path] | None = None) -> Path:
     """An ``--instance`` argument: a path as given, or a bare instance name.
 
-    Plans and notes usually carry the folder name (``--instance WooVoid``), which as a
-    relative path silently meant ``./WooVoid`` and failed with "no mods folder". A value
+    Plans and notes usually carry the folder name (``--instance MyPack``), which as a
+    relative path silently meant ``./MyPack`` and failed with "no mods folder". A value
     with a separator, a drive or an existing folder is a path and stays untouched;
     anything else is looked up by instance name (or folder name) in the launcher roots.
     Unknown or ambiguous names fail naming the cure, never a guessed folder.

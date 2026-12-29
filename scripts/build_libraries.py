@@ -81,7 +81,7 @@ CURATED = {
     "prism-lib": ("ui", "Colour utility library"),
     "polymer": ("server", "Server-side content that vanilla clients can see"),
     "spark": ("diagnostics", "Profiler; use it to measure tick and memory cost of a mod"),
-    # Added 2026-11-24 from the WooVoid pack audit (what a 1.21.1 NeoForge pack actually ships).
+    # Added 2026-11-24 from the audit of a large pack (what a 1.21.1 NeoForge pack actually ships).
     "lithium": ("performance", "Vanilla tick/physics optimisations; overlaps ModernFix, disable its duplicate mixins if both are present"),
     "modernfix": ("performance", "Broad vanilla/bugfix optimiser; the usual base layer in a 1.21.1 pack"),
     "ferrite-core": ("performance", "Memory reduction (block states, model parts)"),

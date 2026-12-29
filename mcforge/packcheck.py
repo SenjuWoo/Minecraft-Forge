@@ -59,9 +59,17 @@ const service = new core.Service({
   },
 });
 service.project.on('documentErrored', ({ uri, errors: list }) => { if (!uri.startsWith('archive:')) errors.set(uri, list); });
-await service.project.init();
-await service.project.ready();
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+// Spyglass learns a project's files from its watcher. Without one it knew none of them, and every function, loot
+// table and predicate of the pack itself was reported as missing.
+class StaticFiles extends core.EventDispatcher {
+  constructor(uris) { super(); this.watchedFiles = new core.UriStore(); for (const uri of uris) this.watchedFiles.add(uri); }
+  async ready() {}
+  async close() {}
+}
+await service.project.init();
+await service.project.ready({ projectRootsWatcher: new StaticFiles(roots.flatMap(r => walk(path.resolve(r)))
+  .map(f => service.project.normalizeUri(url.pathToFileURL(f).toString()))) });
 const out = [];
 let count = 0;
 for (const root of roots) {

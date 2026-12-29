@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.22.4 - 2026-12-29
+
+- Fixed: `packcheck` reported functions, loot tables and predicates of the pack itself as missing, in every new pack, and real gaps drowned in them. The checker now knows the pack's own files; only what is truly missing is listed.
+- `docs/LIBRARIES.md` names the class of the PC the numbers were measured on.
+
 ## 1.22.3 - 2026-12-25
 
 A mob compiles before its sounds exist, a failed `verify` gives the message of every failed GameTest, and the Minecraft modding MCP moves to 9.1.0.
