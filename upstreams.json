@@ -6,17 +6,17 @@
       "id": "blockbench-headless-mcp",
       "kind": "github-commit",
       "source": "jasonjgardner/blockbench-mcp-plugin",
-      "tested": "ee06a2d6acd8022ee5560e2f2c3c1b5e0f108ae1",
+      "tested": "1425da71ea44eaab302a254fe719aff48eab1e2a",
       "adopt": "mcforge/aitools.py",
-      "note": "Cloned at the pinned commit by ai-tools (post-v1.10.1 main)."
+      "note": "Pinned at the v1.11.1 release commit. Proof: ai-tools blockbench-headless --install --force (MCP stdio probe), then the same edits, exports and render with the old and the new pin."
     },
     {
       "id": "minecraft-modding-mcp",
       "kind": "github-commit",
       "source": "adhi-jp/minecraft-modding-mcp",
-      "tested": "72dceb66a0313e0ff27bb035a04f634dcc5cc58a",
+      "tested": "6fc9ca338c7b75c4aa6f4bfa3a46edd2e49ff6da",
       "adopt": "mcforge/aitools.py",
-      "note": "Pinned at the 9.1.0 release commit. Proof: ai-tools minecraft-modding --install --force (MCP stdio probe)."
+      "note": "Pinned at the 9.2.0 release commit. Proof: ai-tools minecraft-modding --install --force (MCP stdio probe)."
     },
     {
       "id": "blockbench-live-mcp",
@@ -38,7 +38,7 @@
       "id": "spyglass-language-server",
       "kind": "npm",
       "source": "@spyglassmc/language-server",
-      "tested": "0.4.74",
+      "tested": "0.4.77",
       "adopt": "mcforge/aitools.py",
       "note": "Installed at exact versions with core, java-edition, mcdoc and locales."
     },
@@ -62,7 +62,7 @@
       "id": "template-neoforge-1.21.1",
       "kind": "github-commit",
       "source": "NeoForgeMDKs/MDK-1.21.1-ModDevGradle",
-      "tested": "ab094d0fa890a2c357bf603cba8d99b302504715",
+      "tested": "90b2b51b593c2dd1f03c6267000d2dd9c1f3cf66",
       "adopt": "vendor/targets.json",
       "note": "Vendored template archive pinned by commit and sha256; refresh with scripts/vendor_templates.py. The MDK repo's head moves with each NeoForge/ModDevGradle bump; the scaffold writes the loader version from vendor/targets.json (loader_version), not the template's neo_version."
     },
@@ -70,7 +70,7 @@
       "id": "template-neoforge-26.3",
       "kind": "github-commit",
       "source": "NeoForgeMDKs/MDK-26.3-ModDevGradle",
-      "tested": "9af29849350d374dcd9e4eeb990dd281dad78e06",
+      "tested": "bbcbcf7652715486e1824e19658ee06208608a38",
       "adopt": "vendor/targets.json",
       "note": "Vendored template archive pinned by commit and sha256; refresh with scripts/vendor_templates.py. The MDK repo's head moves with each NeoForge/ModDevGradle bump."
     },
@@ -128,7 +128,7 @@
       "source": "https://github.com/gradle/gradle/releases",
       "tested": "9.2.1",
       "adopt": "vendor/targets.json",
-      "note": "Not a Gradle-latest pin: the wrapper both NeoForge MDKs ship (gradle-wrapper.properties in vendor/neoforge-*-mdk.zip, distribution sha256 in vendor/targets.json). It moves only when those templates move it; scripts/vendor_templates.py reads it on each refresh (still 9.2.1 at MDK commits 6440947/63c5593)."
+      "note": "Not a Gradle-latest pin: the wrapper both NeoForge MDKs ship (gradle-wrapper.properties in vendor/neoforge-*-mdk.zip, distribution sha256 in vendor/targets.json). It moves only when those templates move it; scripts/vendor_templates.py reads it on each refresh (still 9.2.1 at MDK commits 90b2b51/bbcbcf7)."
     },
     {
       "id": "gradle-9.8.2",
@@ -176,7 +176,7 @@
       "source": "https://maven.neoforged.net/releases/net/neoforged/neoforge/",
       "tested": "21.1.265",
       "adopt": "vendor/targets.json",
-      "note": "Loader pin per target in vendor/targets.json. Kept at 21.1.265 while the 1.21.1 MDK defaults to 21.1.268: docs/API.md, ENTITIES, MOBS and TESTING facts were verified on 21.1.265; moving it means re-verifying them."
+      "note": "Loader pin per target in vendor/targets.json. Kept at 21.1.265 while the 1.21.1 MDK defaults to 21.1.269: docs/API.md, ENTITIES, MOBS and TESTING facts were verified on 21.1.265; moving it means re-verifying them."
     },
     {
       "id": "neoforge-26.3",
@@ -206,9 +206,9 @@
       "id": "moddevgradle",
       "kind": "manual",
       "source": "https://plugins.gradle.org/plugin/net.neoforged.moddev",
-      "tested": "2.0.151",
+      "tested": "2.0.152",
       "adopt": "vendor/targets.json",
-      "note": "Plugin pin in the NeoForge MDK build.gradle inside the vendored archives; follows the MDK template commits (both MDKs moved to 2.0.151 on 2026-12-20)."
+      "note": "Plugin pin in the NeoForge MDK build.gradle inside the vendored archives; follows the MDK template commits (both MDKs moved to 2.0.152 on 2026-12-27)."
     },
     {
       "id": "fabric-api",

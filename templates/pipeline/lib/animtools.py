@@ -340,8 +340,8 @@ def run(args) -> int:
     paths.write_text(paths.JAVA_GEN / f"{paths.PASCAL}Clips.java", java_clips(list(clips.values())))
     paths.write_json(paths.BUILD / "clip_floor.json", floor)
     if reaches:                                              # a lunge or a raised arm reaches past the rest pose
-        rigtools.write_bounds({"radius": round(max(r[0] for r in reaches) / 16, 2), "bottom": round(min(0.0, *(r[1] for r in reaches)) / 16, 2),
-                               "top": round(max(r[3] for r in reaches) / 16, 2)}, "clip")
+        rigtools.write_bounds(rigtools.in_blocks(max(r[0] for r in reaches), min(0.0, *(r[1] for r in reaches)),
+                                                 max(r[3] for r in reaches)), "clip")
     groups = {}
     for c in clips.values():
         groups.setdefault(c.group, []).append(c.name)

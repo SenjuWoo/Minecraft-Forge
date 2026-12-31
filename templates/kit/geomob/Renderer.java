@@ -18,7 +18,8 @@ import software.bernie.geckolib.renderer.GeoEntityRenderer;
 public class @PASCAL@Renderer extends GeoEntityRenderer<@PASCAL@Entity> implements CubePasses.Filtered {
     /**
      * Model pixels to blocks: 1 means 16 px per block, 16f / 27 a model drawn at 27 px per block. Springs and BoneMath need
-     * the same value, and so does modelBox in the entity: the pipeline measures the model at 16 px per block.
+     * the same value. Set PX_PER_BLOCK in the pipeline's mob/rig.py too: it measures the model for the entity's modelBox,
+     * at 16 px per block without it.
      */
     public static final float SCALE = 1.0f;
 

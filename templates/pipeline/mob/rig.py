@@ -26,6 +26,10 @@ BONES = [
     ("head", "head_look", (0, 12, 0)),
 ]
 
+# Model pixels in one block, when the model is not drawn at 16. gen/<Mob>Rig.java then gives MODEL_* and REACH_* in real
+# blocks; SCALE in <Mob>Renderer.java is 16 / this, and modelBox in the entity stays as the kit wrote it. Rerun `all` after a change.
+#   PX_PER_BLOCK = 24
+
 # The bone the head look is added to (pitch and yaw from the entity), never keyed.
 LOOK = "head_look"
 EXTRA_PROCEDURAL = {"head_look"}

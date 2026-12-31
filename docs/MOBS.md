@@ -54,8 +54,9 @@ Risk first, art last. Each stage has its own proof.
    reading what the helpers make: the design picks the construction, never the other way round. With references, name what
    each contributes. A plan that names a helper instead of a form ("body from lofts") has skipped this step.
 3. **Rig and blockout.** Bones, pivots, swap groups in `mob/rig.py`; flat-colour masses in `mob/model.py`. `all --validate`, then the client `turntable` and `uv` scenes: orientation, scale against the
-   hitbox, UV proof, once. Pixels per block are free: `SCALE` in `<Mob>Renderer.java` is 16 / (your px per block), and `modelBox` in
-   the entity takes the same factor.
+   hitbox, UV proof, once. Pixels per block are free: `SCALE` in `<Mob>Renderer.java` is 16 / (your px per block), and
+   `PX_PER_BLOCK` in `mob/rig.py` is the px per block: `<Mob>Rig.MODEL_*` and `REACH_*` are then real blocks. An entity whose `modelBox`
+   already multiplies by that scale keeps doing so without `PX_PER_BLOCK`; never both.
 4. **The riskiest mechanic.** Whatever defines the mob (a chain, a transformation, a ranged attack, a two-entity
    interaction): one working slice in a real client, measured with traces, before final art. If it fails twice, take the
    planned fallback.

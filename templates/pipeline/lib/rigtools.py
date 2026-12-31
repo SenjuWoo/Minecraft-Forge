@@ -64,7 +64,8 @@ def manifest() -> dict:
     follows = [{"bone": b, "a": a, "b": b2, "weight": float(w)} for b, a, b2, w in getattr(R, "FOLLOWS", [])]
     return {"bones": [{"name": n, "parent": p, "pivot": list(pv), "rotation": list(rt)} for n, p, pv, rt in bl],
             "procedural": procedural(names),
-            "swap_groups": R.SWAP_GROUPS, "springs": springs, "follows": follows, "look": R.LOOK, "legs": R.LEGS}
+            "swap_groups": R.SWAP_GROUPS, "springs": springs, "follows": follows, "look": R.LOOK, "legs": R.LEGS,
+            **({"px_per_block": px_per_block()} if px_per_block() != 16 else {})}
 
 
 def java(m: dict) -> str:
@@ -102,10 +103,26 @@ def java(m: dict) -> str:
     lines.append(",\n".join(rows) + ");")
     for names, text, reach in (("MODEL", "The model at rest, in blocks around the feet (radius at any yaw); 0 before the first model build.", bounds(clips=False)),
                                ("REACH", "The same over every clip: the entity's culling box.", bounds())):
+        if "px_per_block" in m:
+            text += f" Measured at {m['px_per_block']:g} px per block: the renderer's scale is in these numbers, do not multiply by it again."
         lines += ["", f"    /** {text} */", f"    public static final float {names}_RADIUS = {reach['radius']}f, "
                   f"{names}_BOTTOM = {reach['bottom']}f, {names}_TOP = {reach['top']}f;"]
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def px_per_block() -> float:
+    """Model pixels in one block: PX_PER_BLOCK of mob/rig.py, 16 without it."""
+    px = getattr(R, "PX_PER_BLOCK", 16)
+    if isinstance(px, bool) or not isinstance(px, (int, float)) or not 0 < px < float("inf"):
+        raise ValueError(f"PX_PER_BLOCK in mob/rig.py must be a number above 0, not {px!r}")
+    return float(px)
+
+
+def in_blocks(radius: float, bottom: float, top: float) -> dict:
+    """A reach measured in model pixels, as the blocks it fills in the game."""
+    px = px_per_block()
+    return {"radius": round(float(radius) / px, 2), "bottom": round(float(bottom) / px, 2), "top": round(float(top) / px, 2)}
 
 
 def bounds(clips: bool = True) -> dict:

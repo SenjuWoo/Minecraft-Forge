@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.22.5 - 2026-12-30
+
+The size of a model drawn at another density than 16 pixels per block is right, and five pins move.
+
+- Fixed: `MODEL_*` and `REACH_*` in `gen/<Mob>Rig.java` assumed 16 px per block, so a model drawn at 28.5 was measured 1.78 times too large. `PX_PER_BLOCK` in `mob/rig.py` sets the density; without it the output is unchanged. An entity whose `modelBox` already multiplies by the renderer's scale must drop that factor when you set it. Existing pipelines: `pipeline PROJECT --mob NAME --force` refreshes `lib/`, then `build_assets.py all`.
+- NeoForge templates for 1.21.1 and 26.3: newest MDK commits, ModDevGradle 2.0.152. The NeoForge versions stay.
+- `ai-tools blockbench-headless`: 1.11.1 (was 1.10.1), the same 24 tools and the same exports and pictures. One call takes at most 100,000 array items.
+- `ai-tools minecraft-modding`: 9.2.0 (was 9.1.0), the same 29 tools. It updates its cached index once; do not run it beside 9.1.0 on the same cache.
+- `ai-tools spyglass`: 0.4.77 (was 0.4.74), the same findings on the packs compared. It no longer caches symbols, so a repeated `packcheck` takes 1 to 4 seconds longer.
+
 ## 1.22.4 - 2026-12-29
 
 - Fixed: `packcheck` reported functions, loot tables and predicates of the pack itself as missing, in every new pack, and real gaps drowned in them. The checker now knows the pack's own files; only what is truly missing is listed.

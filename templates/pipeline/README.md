@@ -38,6 +38,7 @@ The first run creates `asset-pipeline/.venv` (numpy, pillow) with uv, or with ve
 | `audio/export/<voice\|sfx\|music>/` staged takes, `mob/sounds.py` `CUTS` | `audio export [DIR]`, `audio --validate` | levelled mono OGGs in `assets/<mod>/sounds/<mob>/` (onset cut, length cap, split per `CUTS`); silent, clipping, copied and 10 dB-too-quiet files fail |
 | `mob/commands.py` (optional) | your own commands | `COMMANDS` adds modules from `mob/`; `ALL_ORDER` puts them into `all` |
 | - | `springs [scene] [log=FILE ...]` | `spring_gains.json` from the client trace, mean of several logs, sensitivity pooled over the bone's last runs (`spring_history.json`; then `rig`); `--validate` only reads |
+| `mob/rig.py` `PX_PER_BLOCK` (optional, 16 without it) | `all` | `MODEL_*` and `REACH_*` in `gen/<Mob>Rig.java` in real blocks for a model drawn at another density |
 | `mob/rig.py` `POSE_*` (optional) | `posecheck` (in `all`) | `build/posecheck.json`: one body group buried in another on sampled clip frames; `--validate` fails over the allowance |
 | `mob/rig.py` `JOINT_GAP`, `JOINT_FREE` (optional) | `jointcheck` (in `all`) | `build/jointcheck.json`: a part that leaves the part it hangs on, on sampled clip frames and at the springs' clamps, in px |
 | `mob/rig.py` `COVERS` (optional) | `covercheck` (in `all`) | `build/covercheck.json`: covered parts poking through the cloth over them, at rest and at the springs' clamps |

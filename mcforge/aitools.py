@@ -37,8 +37,8 @@ TOOLS = {
     "blockbench-headless": {
         "title": "Blockbench headless MCP (.bbmodel create/edit/animate/validate/render/export)",
         "upstream": "https://github.com/jasonjgardner/blockbench-mcp-plugin",
-        "commit": "ee06a2d6acd8022ee5560e2f2c3c1b5e0f108ae1",
-        "version": "1.10.1+ee06a2d",
+        "commit": "1425da71ea44eaab302a254fe719aff48eab1e2a",
+        "version": "1.11.1",
         "license": "GPL-3.0-only (external; never vendored into this MIT toolkit)",
         "entry": "bin/blockbench-mcp-headless.mjs",
         "server_name": "blockbench-mcp-headless",
@@ -53,8 +53,8 @@ TOOLS = {
     "minecraft-modding": {
         "title": "Minecraft modding MCP (source/mapping lookup, jar inspect, mixin/access validation, version diff, NBT)",
         "upstream": "https://github.com/adhi-jp/minecraft-modding-mcp",
-        "commit": "72dceb66a0313e0ff27bb035a04f634dcc5cc58a",
-        "version": "9.1.0",
+        "commit": "6fc9ca338c7b75c4aa6f4bfa3a46edd2e49ff6da",
+        "version": "9.2.0",
         "license": "MIT (external; never vendored into this toolkit)",
         "entry": "dist/cli.js",
         "server_name": "@adhisang/minecraft-modding-mcp",
@@ -63,7 +63,7 @@ TOOLS = {
         "needs_root": False,
         "notes": "Complements `sources` (which reads a project's prepared artifacts): this server keeps its own "
                  "source cache and answers mapping translation, class/version diffs and mixin-target checks. "
-                 "Pinned at the 9.1.0 release commit.",
+                 "Pinned at the 9.2.0 release commit.",
     },
     "blockbench-live": {
         "kind": "release",
@@ -100,9 +100,9 @@ TOOLS = {
         "protocol": "lsp",
         "title": "Spyglass (data/resource pack validator and language server: mcfunction commands, pack JSON against vanilla schemas)",
         "upstream": "https://github.com/SpyglassMC/Spyglass",
-        "commit": "npm:@spyglassmc/language-server@0.4.74",
-        "version": "0.4.74",
-        "packages": {"@spyglassmc/language-server": "0.4.74"},
+        "commit": "npm:@spyglassmc/language-server@0.4.77",
+        "version": "0.4.77",
+        "packages": {"@spyglassmc/language-server": "0.4.77"},
         "license": "MIT (external; installed from npm, never vendored)",
         "entry": "node_modules/@spyglassmc/language-server/bin/server.js",
         "server_name": "spyglass",

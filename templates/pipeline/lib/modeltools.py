@@ -297,7 +297,7 @@ def model_bounds(cubes, bones, meshes=()) -> dict:
             q = frame.to_world(q)
         radius = max(radius, float(np.hypot(q[:, 0], q[:, 2]).max()))
         low, high = min(low, float(q[:, 1].min())), max(high, float(q[:, 1].max()))
-    return {"radius": round(float(radius) / 16, 2), "bottom": round(float(low) / 16, 2), "top": round(float(high) / 16, 2)}
+    return rigtools.in_blocks(radius, low, high)
 
 
 def build(geo: str = ""):
